@@ -1,0 +1,49 @@
+import { useEffect, useState } from "react";
+import { CREDIT_PACKAGES } from "../data";
+import { useStore, ui, emit } from "../lib/state";
+import * as B from "../lib/billing";
+import { Dialog } from "./ui";
+
+const fmt = (n: number) => n.toLocaleString("en-IN");
+
+export function BuyDialog() {
+  const { ui: u } = useStore(); const d = u.dlg.buy; const p = CREDIT_PACKAGES.find(x => x.id === d?.packageId);
+  const [f, setF] = useState({ name: "", email: "", phone: "", agree: false });
+  useEffect(() => { if (d) setF(x => ({ ...x, agree: false })); }, [d?.packageId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const ok = f.name.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(f.email.trim()) && /^\+?[0-9\s-]{10,16}$/.test(f.phone.trim()) && f.agree;
+  return (
+    <Dialog id="buyDlg" open={!!p} onClose={() => { ui.dlg.buy = undefined; emit(); }} labelledBy="buyTitle">
+      {p && <form className="sheet" id="buyForm" onSubmit={e => { e.preventDefault(); if (ok && !u.buying) B.buy(p.id, f.name.trim(), f.email.trim(), f.phone.trim()); }}>
+        <h2 id="buyTitle">{p.name} plan · ₹{fmt(p.price)}/month</h2>
+        <p className="lead">{fmt(p.credits)} credits every month for ChatGPT, Claude, Gemini and more. No API key needed — we set everything up the moment you pay. Pay by UPI or card.</p>
+        <div className="f"><label htmlFor="buyName">Your name</label><input id="buyName" autoComplete="name" required value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></div>
+        <div className="f"><label htmlFor="buyEmail">Email (for your receipt and to restore your plan)</label><input id="buyEmail" type="email" autoComplete="email" required value={f.email} onChange={e => setF({ ...f, email: e.target.value })} /></div>
+        <div className="f"><label htmlFor="buyPhone">Mobile number</label><input id="buyPhone" type="tel" autoComplete="tel" inputMode="tel" placeholder="+91 98765 43210" required value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} /></div>
+        <label className="switch" style={{ borderTop: 0 }}><span>I agree to the <a href="terms.html" target="_blank" rel="noopener">Terms</a>, <a href="refund.html" target="_blank" rel="noopener">Refund policy</a> and <a href="privacy.html" target="_blank" rel="noopener">Privacy policy</a>. The plan renews monthly until I cancel.</span>
+          <input type="checkbox" id="buyAgree" checked={f.agree} onChange={e => setF({ ...f, agree: e.target.checked })} /></label>
+        <div className="row"><span style={{ flex: 1 }} /><button type="button" className="btn" data-close onClick={() => { ui.dlg.buy = undefined; emit(); }}>Cancel</button>
+          <button className="btn primary" type="submit" id="buyGo" disabled={!ok || u.buying}>{u.buying ? "Opening payment…" : `Pay ₹${fmt(p.price)} & activate`}</button></div>
+      </form>}
+    </Dialog>);
+}
+
+export function RestoreDialog() {
+  const { ui: u } = useStore(); const [email, setEmail] = useState(""); const [sub, setSub] = useState("");
+  return (
+    <Dialog id="restoreDlg" open={!!u.dlg.restore} onClose={() => { ui.dlg.restore = undefined; emit(); }} labelledBy="restoreTitle">
+      <form className="sheet" onSubmit={e => { e.preventDefault(); B.restore(email.trim(), sub.trim()); }}>
+        <h2 id="restoreTitle">Restore your plan</h2>
+        <p className="lead">Use your plan on this device. Enter the email you paid with and the subscription ID from your Razorpay receipt (it starts with <code>sub_</code>).</p>
+        <div className="f"><label htmlFor="restoreEmail">Email</label><input id="restoreEmail" type="email" required value={email} onChange={e => setEmail(e.target.value)} /></div>
+        <div className="f"><label htmlFor="restoreSub">Subscription ID</label><input id="restoreSub" required placeholder="sub_…" value={sub} onChange={e => setSub(e.target.value)} /></div>
+        <div className="row"><span style={{ flex: 1 }} /><button type="button" className="btn" data-close onClick={() => { ui.dlg.restore = undefined; emit(); }}>Cancel</button><button className="btn primary" type="submit" id="restoreGo">Restore</button></div>
+      </form>
+    </Dialog>);
+}
+
+/** Small status line used in the sidebar, settings and plans page. */
+export function planLine(S: { plan: { packageName: string; status: string; credits: number } | null }, credits: { left: number; total: number } | null) {
+  if (!S.plan) return "";
+  if (S.plan.status !== "active") return `${S.plan.packageName} plan · not active — renew to keep chatting`;
+  return credits ? `${S.plan.packageName} plan · ${fmt(credits.left)} of ${fmt(credits.total)} credits left` : `${S.plan.packageName} plan · active`;
+}

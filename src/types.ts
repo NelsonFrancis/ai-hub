@@ -1,0 +1,58 @@
+/* Core data types for AI Hub. */
+export type Sector = [id: string, name: string, icon: string, color: string];
+
+export interface Bot {
+  id: string; emoji: string; name: string; desc: string; model: string;
+  prompt: string; starters: string[];
+}
+export interface Mode {
+  id: string; sector: string; icon: string; name: string; desc: string;
+  prompt?: string; starters: string[]; best?: string;
+  portable?: boolean; steps?: string; check?: string; out?: string;
+}
+/** A mode resolved for display (built-in, portable skill, custom skill or bot). */
+export interface ResolvedMode extends Mode { prompt: string; color: string; custom?: boolean }
+export interface Skill { id: string; icon: string; name: string; desc: string; steps: string; check: string; out: string; starters: string[] }
+export interface Palette { id: string; name: string; desc: string; accent: string; light: string[]; dark: string[] }
+export interface GuideModel { tag: string; name: string; gb: number; ramMin: number; ramGood: number; good: string; extra?: string; vision?: boolean }
+export interface OsInfo { label: string; app: number; appNote: string; osReq: string; where: string; ram: string; disk: string; term: string; origins: string; restart: string }
+export interface CreditPackage { id: string; name: string; price: number; credits: number; description: string }
+
+export interface Model {
+  id: string; name: string; created: number; pin: number; pout: number; ctx: number;
+  img: boolean; file: boolean; desc: string; local?: boolean;
+}
+export interface Attachment { kind: "image" | "pdf" | "text"; name: string; data: string }
+export interface Version { bot: string; model: string; mode?: string; content: string; cost?: number; error: boolean; ms?: number }
+export interface MultiItem { bot: string; model?: string; content: string; cost?: number; ms?: number; error?: boolean; streaming?: boolean; rev?: number }
+export interface Message {
+  role: "user" | "assistant" | "note" | "multi";
+  content: string;
+  atts?: Attachment[]; to?: string[];
+  bot?: string; model?: string; mode?: string; cost?: number; ms?: number;
+  error?: boolean; streaming?: boolean;
+  versions?: Version[]; vi?: number;
+  items?: MultiItem[]; chosen?: number;
+  rev?: number;
+}
+export interface Chat {
+  id: string; title: string; bot: string; mode: string; messages: Message[];
+  updated: number; draft: string; draftAtts: Attachment[]; pinned?: boolean;
+}
+export interface MemoryItem { id: string; text: string; added: number }
+
+export interface Plan { packageId: string; packageName: string; credits: number; subscriptionId: string; token: string; email: string; status: "created" | "active" | "halted" | "cancelled" | "completed" | "paused" }
+export interface AppState {
+  lastMode: string; voiceLang: string; apiKey: string; theme: "system" | "light" | "dark"; palette: string;
+  sysExtra: string; lastBot: string; favorites: string[]; recent: string[]; bots: Bot[]; skills: Skill[];
+  chats: Chat[]; current: string | null; memory: MemoryItem[]; useMem: boolean; autoMem: boolean;
+  spend: Record<string, number>;
+  localOn: boolean; localUrl: string; offline: boolean; guideRam?: number; guideStep?: number;
+  plan: Plan | null;
+}
+
+/** A "ref" is a model id ("openai/gpt-…"), a local model ("local/llama3.2") or a bot id ("bot_…"). */
+export interface Resolved {
+  ref: string; kind: "bot" | "model"; name: string; emoji: string; color: string; model: string;
+  prompt: string; desc: string; starters: string[]; sub: string;
+}

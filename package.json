@@ -1,0 +1,38 @@
+{
+  "name": "ai-hub",
+  "version": "13.0.0",
+  "description": "AI Hub \u2014 every AI in one place, plus free offline AI. React + TypeScript.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit -p . && vite build",
+    "typecheck": "tsc --noEmit -p . && tsc -p tsconfig.server.json",
+    "lint": "eslint src",
+    "preview": "vite preview",
+    "test": "tsx --test server/tests/*.test.ts",
+    "dev:billing": "vite build && tsx dev/mock-server.ts dist 8095"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^11.1.3",
+    "dompurify": "^3.4.16",
+    "marked": "^18.0.14",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@netlify/functions": "^6.0.2",
+    "@types/node": "^26.6.4",
+    "@types/react": "^18.3.31",
+    "@types/react-dom": "^18.3.7",
+    "@vitejs/plugin-react": "^4.7.0",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "globals": "^17.13.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.71.0",
+    "vite": "^5.4.21",
+    "vite-plugin-singlefile": "^2.3.3"
+  },
+  "private": true,
+  "type": "module"
+}
