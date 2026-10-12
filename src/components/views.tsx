@@ -204,7 +204,7 @@ export function Plans() {
           <p className="package-credit">{fmt(p.credits)} credits each month</p><p className="package-tax">≈ {fmt(p.credits)} tokens on typical models · taxes included</p>
           <ul className="package-features"><li>Use credits across all cloud models</li><li>Compare up to 3 model replies</li><li>Chats sync across your devices</li><li>Custom bots, memory &amp; file attachments</li></ul>
           {live && u.billing!.packages.some(x => x.id === p.id)
-            ? <button className={`btn ${p.featured ? "primary" : ""}`} data-buy={p.id} disabled={mine} onClick={() => { if (u.account.user) ui.dlg.buy = { packageId: p.id }; else ui.dlg.login = { then: p.id }; emit(); }}>{mine ? "Your current plan" : `Get ${p.name} · ${price}/month`}</button>
+            ? <button className={`btn ${p.featured ? "primary" : ""}`} data-buy={p.id} disabled={mine} onClick={() => { if (u.account.user) ui.dlg.buy = { packageId: p.id }; else ui.dlg.login = { then: p.id }; emit(); }}>{mine ? "Your current plan" : `Get ${p.name}`}</button>
             : <button className={`btn ${p.featured ? "primary" : ""}`} data-package={p.id} onClick={() => { ui.dlg.pkg = p.id; emit(); }}>View {p.name} package <span aria-hidden="true">↗</span></button>}
         </article>); })}</div>
       <p className="packages-caption">Each package is for one person. Prices include applicable taxes. Paying in a currency other than INR works with international cards. Offline AI on your own computer is always free.</p>

@@ -593,5 +593,9 @@ dialog{max-height:100dvh}.sheet{padding:25px;max-width:630px;max-height:90dvh;bo
 .currency-pick{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
 .currency-pick select{padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:inherit}
 .plans-badge{margin:0 0 14px}
-@media(min-width:1100px){.packages-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.package-price small{white-space:nowrap}
+@media(min-width:1100px){.packages-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+  .packages-grid .package-card{padding:22px}.packages-grid .package-card.featured{padding:21px}
+  .packages-grid .package-price{font-size:clamp(24px,2.1vw,32px);letter-spacing:-.8px;white-space:nowrap}
+  .packages-grid .package-credit{font-size:14px}}
 .dev-hint{font-size:12px;background:color-mix(in srgb,#f5b400 16%,var(--panel));border-radius:8px;padding:8px 10px;margin:10px 0 0}
