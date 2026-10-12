@@ -16,7 +16,6 @@ export interface Skill { id: string; icon: string; name: string; desc: string; s
 export interface Palette { id: string; name: string; desc: string; accent: string; light: string[]; dark: string[] }
 export interface GuideModel { tag: string; name: string; gb: number; ramMin: number; ramGood: number; good: string; extra?: string; vision?: boolean }
 export interface OsInfo { label: string; app: number; appNote: string; osReq: string; where: string; ram: string; disk: string; term: string; origins: string; restart: string }
-export interface CreditPackage { id: string; name: string; price: number; credits: number; description: string }
 
 export interface Model {
   id: string; name: string; created: number; pin: number; pout: number; ctx: number;
@@ -49,6 +48,8 @@ export interface AppState {
   spend: Record<string, number>;
   localOn: boolean; localUrl: string; offline: boolean; guideRam?: number; guideStep?: number;
   plan: Plan | null;
+  /** Currency chosen on the Plans page ("" = detect from the browser). */
+  currency: string;
 }
 
 /** A "ref" is a model id ("openai/gpt-…"), a local model ("local/llama3.2") or a bot id ("bot_…"). */

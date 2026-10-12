@@ -100,7 +100,7 @@ async function stream(model: string, messages: ApiMsg[], target: Target, onUpdat
       if (local) throw new Error(res.status === 404 || /not found/i.test(t) ? `That model isn't installed on this computer. In Terminal run: ollama pull ${model.slice(6)}` : (t || `Your local AI returned an error (${res.status}).`));
       if (S().plan && (res.status === 401 || res.status === 403)) { S().plan!.status = "halted"; save(); throw new Error("Your AI Hub plan isn't active right now — the payment may be pending or the plan was cancelled. Open Plans & credits to renew."); }
       if (S().plan && res.status === 402) throw new Error("You've used all of this month's credits. They refresh on your next renewal — or upgrade on Plans & credits.");
-      throw new Error(res.status === 401 ? "Your API key wasn't accepted. Check it in Settings." : res.status === 402 ? "You're out of OpenRouter credit. Top up at openrouter.ai/credits." : res.status === 429 ? "Rate limited — wait a moment and retry." : (t || `Request failed (${res.status}).`));
+      throw new Error(res.status === 401 || res.status === 402 ? "Cloud AI isn't available on this device right now. Open Plans & credits to check your plan." : res.status === 429 ? "Rate limited — wait a moment and retry." : (t || `Request failed (${res.status}).`));
     }
     const reader = res.body!.getReader(), dec = new TextDecoder(); let buf = "";
     for (;;) {
@@ -145,7 +145,11 @@ export async function send() {
   if (targets.some(t => !resolve(t).model)) { toast(S().offline ? "Offline mode: choose a model under “On this device”." : "Choose an available AI model first."); openPicker("switch"); return; }
   const cloud = targets.filter(t => !isLocal(resolve(t).model));
   if (cloud.length && S().offline) { toast("Offline mode is on — pick a model under “On this device”."); openPicker("switch"); return; }
-  if (cloud.length && !S().apiKey) { if (ui.billing?.enabled) { goView("plans"); toast("Choose a plan to start chatting — or use free offline AI."); } else { openSettings(); toast(LOCAL.length ? "Add your OpenRouter key, or pick a local model to stay free and offline." : "Save your OpenRouter key to send this message."); } return; }
+  // cloud models come only with a plan (its capped key is stored in S().apiKey automatically)
+  // signed out: sign in first — an existing plan then comes back with the account (and the message is sent)
+  const canSignIn = !!(ui.billing?.auth?.google || ui.billing?.auth?.email);
+  if (cloud.length && !S().apiKey && !ui.account.user && canSignIn) { ui.dlg.login = { resume: "send" }; emit(); return; }
+  if (cloud.length && !S().apiKey) { goView("plans"); toast(LOCAL.length ? "Choose a plan to use cloud models — or pick a free local model." : "Choose a plan to use cloud models — or set up free local AI in Settings."); return; }
   if (ui.pendingAtts.some(a => a.kind === "image") && targets.some(t => MODEL_MAP.get(resolve(t).model)?.img === false)) { toast("Choose a model with image support for this attachment."); return; }
   if (ui.editingMessage?.chatId === c.id) { c.messages = c.messages.slice(0, ui.editingMessage.index); ui.editingMessage = null; }
   const userMsg: Message = { role: "user", content: text, atts: ui.pendingAtts.slice() };
@@ -283,7 +287,6 @@ export function toggleCompare() { if (ui.view !== "chat") ui.view = "chat"; if (
 export async function routeTask() {
   const task = ui.input.trim();
   if (!task) { toast("Describe your task first, then tap ✦"); focusInput(); return; }
-  if (!S().apiKey && !LOCAL.length) { openSettings(); return; }
   ui.route = { state: "load", rec: null }; emit();
   const cands = routeCandidates();
   const skills = [...MODES.map(m => modeOf(m.id)), ...S().skills.map(k => modeOf(k.id))];
@@ -378,10 +381,8 @@ export function chatMenuAction(a: string) {
 
 /* ================= settings, local AI, backup ================= */
 export function openSettings() { ui.dlg.settings = true; ui.sideOpen = false; emit(); }
-export function saveSettings(key: string, sysExtra: string, voiceLang: string) {
-  key = key.trim();
-  if (key && (!/^sk-or-/.test(key) || /\s/.test(key))) { toast("Use an OpenRouter key beginning with sk-or-."); el("apiKey")?.focus(); return; }
-  S().apiKey = key; S().sysExtra = sysExtra; S().voiceLang = voiceLang; save(); ui.dlg.settings = undefined; emit(); toast("Settings saved");
+export function saveSettings(sysExtra: string, voiceLang: string) {
+  S().sysExtra = sysExtra; S().voiceLang = voiceLang; save(); ui.dlg.settings = undefined; emit(); toast("Settings saved");
 }
 export async function testLocal(url: string) {
   S().localOn = true; S().localUrl = url; const st = await loadLocal(); save(); emit();
@@ -404,7 +405,7 @@ export function startLocalChat(alsoOffline: boolean) {
   const c = chat(); if (c && !c.messages.length) c.bot = first; else newChat(first);
   S().lastBot = first; ui.dlg.guide = undefined; ui.dlg.settings = undefined; save(); emit();
 }
-export function backup() { download(`ai-hub-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ ...S(), apiKey: "", plan: null }), "application/json"); toast("Backup downloaded (your API key isn't included)"); }
+export function backup() { download(`ai-hub-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ ...S(), apiKey: "", plan: null }), "application/json"); toast("Backup downloaded (your plan isn't included — it comes back when you sign in)"); }
 export async function restore(f: File) {
   try {
     const d: unknown = JSON.parse(await f.text()); if (!validBackup(d)) throw 0;
@@ -413,7 +414,7 @@ export async function restore(f: File) {
     if (!chat()) newChat(); else { restoreDraft(); emit(); } applyTheme(); toast("Backup restored");
   } catch { toast("That file isn't an AI Hub backup"); }
 }
-export async function wipe() { if (!confirm(ui.account.user ? "Delete all chats, bots and memory from this browser AND from your synced account? This can't be undone." : "Delete all chats, bots, memory and your key from this browser?")) return; store.S = blank(); await kvSet("state", store.S); ui.dlg.settings = undefined; newChat(); applyTheme(); toast("All data deleted"); }
+export async function wipe() { if (!confirm(ui.account.user ? "Delete all chats, bots and memory from this browser AND from your synced account? This can't be undone." : "Delete all chats, bots and memory from this browser?")) return; store.S = blank(); await kvSet("state", store.S); ui.dlg.settings = undefined; newChat(); applyTheme(); toast("All data deleted"); }
 
 /* ================= share ================= */
 export const SITE_URL = "https://aihub-kapil.netlify.app/";
@@ -465,6 +466,7 @@ export async function boot() {
   const saved = await kvGet<AppState>("state");
   if (saved && Array.isArray(saved.chats)) {
     store.S = Object.assign(blank(), saved);
+    if (!store.S.plan) store.S.apiKey = ""; // only plan keys are used now; drop any key typed in older versions
     store.S.chats.forEach(c => { c.draftAtts = c.draftAtts || []; c.draft = c.draft || ""; c.messages.forEach(m => { delete m.streaming; }); });
   }
   applyTheme();

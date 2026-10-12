@@ -7,7 +7,7 @@ export const blank = (): AppState => ({
   lastMode: "general", voiceLang: "en-IN", apiKey: "", theme: "system", palette: "sand", sysExtra: "",
   lastBot: "", favorites: [], recent: [], bots: DEFAULT_BOTS.map(b => ({ ...b, starters: [...b.starters] })), skills: [],
   chats: [], current: null, memory: [], useMem: true, autoMem: false, spend: {},
-  localOn: false, localUrl: "http://localhost:11434", offline: false, plan: null,
+  localOn: false, localUrl: "http://localhost:11434", offline: false, plan: null, currency: "",
 });
 
 export type View = "chat" | "explore" | "plans";
@@ -31,10 +31,11 @@ export interface UiState {
     bot?: { id: string | null }; skill?: { id: string | null };
     mem?: boolean; settings?: boolean; appearance?: boolean; guide?: boolean;
     palette?: { q: string; idx: number }; pkg?: string; buy?: { packageId: string }; restore?: boolean;
-    login?: { then?: string }; account?: boolean;
+    /** then: continue buying this package after sign-in · resume: send the message that was waiting */
+    login?: { then?: string; resume?: "send" }; account?: boolean;
   };
   drop: boolean; rec: boolean; speaking: number | null;
-  billing: { enabled: boolean; keyId?: string; packages: { id: string; name: string; priceInr: number; credits: number }[]; auth?: { google: string | null; email: boolean } } | null;
+  billing: import("./billing").BillingConfig | null;
   credits: { left: number; total: number } | null; buying: boolean;
   account: { user: AccountUser | null; checked: boolean };
   sync: { state: "off" | "syncing" | "ok" | "error" | "paused"; at: number; msg?: string };

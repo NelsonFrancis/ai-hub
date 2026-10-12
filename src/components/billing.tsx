@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { CREDIT_PACKAGES } from "../data";
 import { useStore, ui, emit } from "../lib/state";
 import * as B from "../lib/billing";
 import { Dialog } from "./ui";
@@ -7,22 +6,23 @@ import { Dialog } from "./ui";
 const fmt = (n: number) => n.toLocaleString("en-IN");
 
 export function BuyDialog() {
-  const { ui: u } = useStore(); const d = u.dlg.buy; const p = CREDIT_PACKAGES.find(x => x.id === d?.packageId);
+  const { ui: u } = useStore(); const d = u.dlg.buy; const p = B.packages().find(x => x.id === d?.packageId);
+  const cur = B.currentCurrency(), price = p ? B.fmtPrice(p.prices[cur], cur) : "";
   const [f, setF] = useState({ name: "", email: "", phone: "", agree: false });
   useEffect(() => { if (d) setF(x => ({ ...x, agree: false, email: x.email || u.account.user?.email || "", name: x.name || u.account.user?.name || "" })); }, [d?.packageId]); // eslint-disable-line react-hooks/exhaustive-deps
   const ok = f.name.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(f.email.trim()) && /^\+?[0-9\s-]{10,16}$/.test(f.phone.trim()) && f.agree;
   return (
     <Dialog id="buyDlg" open={!!p} onClose={() => { ui.dlg.buy = undefined; emit(); }} labelledBy="buyTitle">
-      {p && <form className="sheet" id="buyForm" onSubmit={e => { e.preventDefault(); if (ok && !u.buying) B.buy(p.id, f.name.trim(), f.email.trim(), f.phone.trim()); }}>
-        <h2 id="buyTitle">{p.name} plan · ₹{fmt(p.price)}/month</h2>
-        <p className="lead">{fmt(p.credits)} credits every month for ChatGPT, Claude, Gemini and more. No API key needed — we set everything up the moment you pay. Pay by UPI or card.</p>
+      {p && <form className="sheet" id="buyForm" onSubmit={e => { e.preventDefault(); if (ok && !u.buying) B.buy(p.id, f.name.trim(), f.email.trim(), f.phone.trim(), cur); }}>
+        <h2 id="buyTitle">{p.name} plan · {price}/month</h2>
+        <p className="lead">{fmt(p.credits)} credits every month (about {fmt(p.credits)} tokens on typical models) for ChatGPT, Claude, Gemini and more. No API key needed — we set everything up the moment you pay. {cur === "INR" ? "Pay by UPI or card." : "Pay by card."}</p>
         <div className="f"><label htmlFor="buyName">Your name</label><input id="buyName" autoComplete="name" required value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></div>
         <div className="f"><label htmlFor="buyEmail">Email (for your receipt and to restore your plan)</label><input id="buyEmail" type="email" autoComplete="email" required value={f.email} onChange={e => setF({ ...f, email: e.target.value })} /></div>
-        <div className="f"><label htmlFor="buyPhone">Mobile number</label><input id="buyPhone" type="tel" autoComplete="tel" inputMode="tel" placeholder="+91 98765 43210" required value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} /></div>
+        <div className="f"><label htmlFor="buyPhone">Mobile number</label><input id="buyPhone" type="tel" autoComplete="tel" inputMode="tel" placeholder={cur === "INR" ? "+91 98765 43210" : "+ country code and number"} required value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} /></div>
         <label className="switch" style={{ borderTop: 0 }}><span>I agree to the <a href="terms.html" target="_blank" rel="noopener">Terms</a>, <a href="refund.html" target="_blank" rel="noopener">Refund policy</a> and <a href="privacy.html" target="_blank" rel="noopener">Privacy policy</a>. The plan renews monthly until I cancel.</span>
           <input type="checkbox" id="buyAgree" checked={f.agree} onChange={e => setF({ ...f, agree: e.target.checked })} /></label>
         <div className="row"><span style={{ flex: 1 }} /><button type="button" className="btn" data-close onClick={() => { ui.dlg.buy = undefined; emit(); }}>Cancel</button>
-          <button className="btn primary" type="submit" id="buyGo" disabled={!ok || u.buying}>{u.buying ? "Opening payment…" : `Pay ₹${fmt(p.price)} & activate`}</button></div>
+          <button className="btn primary" type="submit" id="buyGo" disabled={!ok || u.buying}>{u.buying ? "Opening payment…" : `Pay ${price} & activate`}</button></div>
       </form>}
     </Dialog>);
 }

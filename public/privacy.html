@@ -2,7 +2,7 @@
 <title>AI Hub · Privacy</title><link rel="icon" href="icons/icon-192.png">
 <style>body{font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;max-width:720px;margin:0 auto;padding:32px 20px;color:#1D2A24;background:#F3F8F5}h1{font-size:28px}h2{font-size:18px;margin-top:28px}a{color:#2D775C}.note{background:#fff3cd;border-radius:10px;padding:10px 14px;font-size:14px}</style></head><body>
 <h1>Privacy at AI Hub</h1><p class="note">Template — replace [Business name], [Address] and [Email], and have a lawyer or CA review before launch.</p>
-<p><b>Short version:</b> without an account, everything stays in your own browser. If you sign in, we store your chats, memory, bots and skills on our server so they sync across your devices. Your own API key never leaves your device.</p>
+<p><b>Short version:</b> without an account, everything stays in your own browser. If you sign in, we store your chats, memory, bots and skills on our server so they sync across your devices. Free local AI runs entirely on your own computer.</p>
 <p>AI Hub is operated by [Business name], [Address], India. Contact: [Email].</p>
 <h2>Without an account</h2>
 <p>Everything you create in AI Hub (chats, memory, bots, skills and settings) is saved in your browser's storage on your device. Clearing your browser data or using “Delete all data” in Settings removes it. Use “Download backup” to keep a copy.</p>
@@ -13,12 +13,12 @@
   <li>your chats, memory, bots, skills and appearance settings, so they sync to your other devices. Files larger than 1 MB stay only on the device where you added them;</li>
   <li>a sign-in session (a random code kept in a secure cookie), valid for 30 days or until you sign out.</li>
 </ul>
-<p>We never upload your own OpenRouter API key, your offline-AI settings or your spending figures. Data is kept in a MongoDB Atlas database and served by Render, both of which act as our processors.</p>
+<p>Synced data never includes your local-AI settings or spending figures. Your plan's OpenRouter key is stored encrypted on our server and sent only to your signed-in devices. Data is kept in a MongoDB Atlas database and served by Render, both of which act as our processors.</p>
 <p>You can delete your account at any time: sidebar → your name → Delete account. This removes your account and everything synced to it. Chats stay in your browser until you delete them there.</p>
 <h2>Paid plans</h2>
 <p>Payments are handled by <a href="https://razorpay.com/privacy/" target="_blank" rel="noopener">Razorpay</a>; we never see your card or UPI details. For each subscription we keep your name, email, mobile number, plan and payment IDs. These records are kept even after you delete your account, as required for tax, refunds and disputes.</p>
 <h2>Cloud AI models</h2>
-<p>When you chat with a cloud model (such as ChatGPT, Claude or Gemini), your message is sent through <a href="https://openrouter.ai/privacy" target="_blank" rel="noopener">OpenRouter</a> to the AI company that runs that model, using your own API key or your plan's key. Their privacy policies apply to those messages. Messages go from your browser straight to OpenRouter, not through our server.</p>
+<p>When you chat with a cloud model (such as ChatGPT, Claude or Gemini), your message is sent through <a href="https://openrouter.ai/privacy" target="_blank" rel="noopener">OpenRouter</a> to the AI company that runs that model, using your plan's key. Their privacy policies apply to those messages. Messages go from your browser straight to OpenRouter, not through our server.</p>
 <h2>Offline AI</h2>
 <p>When you use local models through Ollama or LM Studio, your messages go only to the AI app on your own computer. With Offline mode on, nothing is sent to the internet, and syncing pauses.</p>
 <h2>What we don't do</h2>

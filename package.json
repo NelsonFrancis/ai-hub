@@ -1,10 +1,11 @@
 {
   "name": "ai-hub",
-  "version": "14.0.0",
+  "version": "1.0.0",
   "description": "AI Hub — every AI in one place, plus free offline AI. React + TypeScript, Node server with MongoDB and Razorpay.",
   "scripts": {
-    "dev": "vite",
-    "dev:server": "tsx watch --env-file=.env server/index.ts",
+    "dev": "node dev/dev.mjs",
+    "dev:web": "vite",
+    "dev:server": "tsx watch server/index.ts",
     "dev:mock": "vite build && tsx dev/mock-server.ts dist 8095",
     "build": "tsc --noEmit -p . && vite build",
     "start": "tsx server/index.ts",

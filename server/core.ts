@@ -2,14 +2,11 @@
    Flow: customer pays (Razorpay Subscription) → we create a capped OpenRouter key →
    app receives it automatically → renewals refresh the allowance → non-payment disables the key. */
 import { createHmac, timingSafeEqual, randomBytes, createCipheriv, createDecipheriv, createHash } from "node:crypto";
+import { TIERS, isTier, tierUsd, isCurrency, visibleTiers, type TierId, type Currency, type Tier } from "./pricing";
 
-/* ---------- packages: price, OpenRouter limit (USD) and credits (1 credit = $0.001) ---------- */
-export const PACKAGES = {
-  basic: { name: "Basic", priceInr: 500, usd: 2.0, credits: 2000, planEnv: "RAZORPAY_PLAN_BASIC" },
-  creator: { name: "Creator", priceInr: 1500, usd: 7.0, credits: 7000, planEnv: "RAZORPAY_PLAN_CREATOR" },
-} as const;
-export type PackageId = keyof typeof PACKAGES;
-export const isPackage = (x: unknown): x is PackageId => typeof x === "string" && Object.prototype.hasOwnProperty.call(PACKAGES, x);
+/* ---------- packages: prices and credits live in pricing.ts ---------- */
+export type PackageId = TierId;
+const tier = (id: PackageId) => TIERS[id] as Tier;
 
 /* ---------- dependencies (injected so tests can fake them) ---------- */
 export interface Store {
@@ -20,13 +17,14 @@ export interface Store {
 }
 export interface Env {
   OPENROUTER_MANAGEMENT_KEY: string; RAZORPAY_KEY_ID: string; RAZORPAY_KEY_SECRET: string; RAZORPAY_WEBHOOK_SECRET: string;
-  KEY_ENCRYPTION_SECRET: string; RAZORPAY_PLAN_BASIC?: string; RAZORPAY_PLAN_CREATOR?: string;
+  KEY_ENCRYPTION_SECRET: string;
 }
 export interface Deps { store: Store; env: Env; fetch: typeof fetch; now?: () => number; sleep?: (ms: number) => Promise<void> }
 
 export type SubStatus = "created" | "active" | "halted" | "cancelled" | "completed" | "paused";
 export interface SubRecord {
   subscriptionId: string; packageId: PackageId; name: string; email: string; phone: string; userId?: string;
+  currency?: Currency; price?: number; // what the customer pays per month (absent on old records: INR)
   status: SubStatus; createdAt: number; updatedAt: number;
   keyHash?: string; keyEnc?: string; token?: string; periodsPaid: number; payments: string[];
 }
@@ -79,14 +77,15 @@ export async function orGetKey(d: Deps, hash: string): Promise<{ usage: number; 
 export const orUpdateKey = (d: Deps, hash: string, patch: { limit?: number; disabled?: boolean }) =>
   orFetch(d, "/keys/" + encodeURIComponent(hash), { method: "PATCH", body: JSON.stringify(patch) });
 
-async function rzpCreateSubscription(d: Deps, planId: string, notes: Record<string, string>) {
+async function rzpPost(d: Deps, path: string, body: unknown): Promise<string> {
   const auth = Buffer.from(d.env.RAZORPAY_KEY_ID + ":" + d.env.RAZORPAY_KEY_SECRET).toString("base64");
-  const r = await d.fetch("https://api.razorpay.com/v1/subscriptions", { method: "POST", headers: { Authorization: "Basic " + auth, "Content-Type": "application/json" },
-    body: JSON.stringify({ plan_id: planId, total_count: 120, quantity: 1, customer_notify: 1, notes }) });
+  const r = await d.fetch("https://api.razorpay.com/v1" + path, { method: "POST", headers: { Authorization: "Basic " + auth, "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.id) throw new HttpError(502, "Razorpay error: " + (j?.error?.description || r.status));
   return j.id as string;
 }
+const rzpCreateSubscription = (d: Deps, planId: string, notes: Record<string, string>) =>
+  rzpPost(d, "/subscriptions", { plan_id: planId, total_count: 120, quantity: 1, customer_notify: 1, notes });
 
 /* ---------- storage helpers ---------- */
 const subKey = (id: string) => "sub:" + id;
@@ -101,51 +100,70 @@ export async function rateLimit(d: Deps, ip: string, bucket: string, max: number
   if (n > max) throw new HttpError(429, "Too many attempts. Please try again in a while.");
 }
 
+/** Run `create` exactly once across concurrent requests: others wait for `existing` to appear.
+    The lock expires so a crash or an outage mid-creation can't block anyone forever. */
+async function createOnce<T>(d: Deps, lockKey: string, existing: () => Promise<T | null | undefined>, create: () => Promise<T>, busy: string): Promise<T> {
+  const got = await d.store.set(lockKey, { at: now(d) }, { onlyIfNew: true, ttlSec: 30 });
+  if (!got) { // someone else is creating it — wait for them
+    for (let i = 0; i < 20; i++) { await (d.sleep ? d.sleep(250) : new Promise(r => setTimeout(r, 250))); const v = await existing(); if (v) return v; }
+    throw new HttpError(503, busy);
+  }
+  try { return (await existing()) || (await create()); } finally { await d.store.del(lockKey); }
+}
+
 /** Create the customer's capped key exactly once, even if checkout and the webhook arrive together. */
 async function ensureKey(d: Deps, sub: SubRecord): Promise<SubRecord> {
   if (sub.keyHash) return sub;
-  const lockKey = "lock:" + sub.subscriptionId;
-  // the lock expires so a crash or OpenRouter outage mid-creation can't block this customer forever
-  const gotLock = await d.store.set(lockKey, { at: now(d) }, { onlyIfNew: true, ttlSec: 30 });
-  if (!gotLock) { // someone else is creating it — wait for them
-    for (let i = 0; i < 20; i++) { await (d.sleep ? d.sleep(250) : new Promise(r => setTimeout(r, 250))); const s = await loadSub(d, sub.subscriptionId); if (s?.keyHash) return s; }
-    throw new HttpError(503, "Activation is still in progress. Please try again in a moment.");
-  }
-  const fresh = (await loadSub(d, sub.subscriptionId)) || sub; if (fresh.keyHash) return fresh;
-  const p = PACKAGES[fresh.packageId];
-  try {
-    const { key, hash } = await orCreateKey(d, `AI Hub · ${p.name} · ${fresh.email}`, p.usd);
+  const reload = async () => { const s = await loadSub(d, sub.subscriptionId); return s?.keyHash ? s : null; };
+  return createOnce(d, "lock:" + sub.subscriptionId, reload, async () => {
+    const fresh = (await loadSub(d, sub.subscriptionId)) || sub;
+    const { key, hash } = await orCreateKey(d, `AI Hub · ${tier(fresh.packageId).name} · ${fresh.email}`, tierUsd(fresh.packageId));
     const updated: SubRecord = { ...fresh, keyHash: hash, keyEnc: encrypt(d.env.KEY_ENCRYPTION_SECRET, key), token: fresh.token || randomBytes(24).toString("hex") };
     await saveSub(d, updated); return updated;
-  } finally { await d.store.del(lockKey); }
+  }, "Activation is still in progress. Please try again in a moment.");
 }
+
+/** The Razorpay plan for a tier in a currency, created through the API the first time anyone buys it.
+    The amount is part of the key, so changing a price in pricing.ts makes a new plan; old subscribers keep theirs. */
+async function ensureRzpPlan(d: Deps, id: PackageId, currency: Currency): Promise<string> {
+  const t = tier(id), amount = Math.round(t.prices[currency] * 100); // all supported currencies have 2 decimals
+  const k = `rzpplan:${id}:${currency}:${amount}`;
+  const existing = await d.store.get<string>(k); if (existing) return existing;
+  return createOnce(d, "lock:" + k, () => d.store.get<string>(k), async () => {
+    const planId = await rzpPost(d, "/plans", { period: "monthly", interval: 1, notes: { tier: id, app: "ai-hub" },
+      item: { name: `AI Hub ${t.name}`, amount, currency, description: `${t.credits.toLocaleString("en-US")} credits every month` } });
+    await d.store.set(k, planId); return planId;
+  }, "Setting up this plan — please try again in a moment.");
+}
+
 const customerView = (d: Deps, s: SubRecord) => ({
-  token: s.token!, key: decrypt(d.env.KEY_ENCRYPTION_SECRET, s.keyEnc!), packageId: s.packageId, packageName: PACKAGES[s.packageId].name,
-  credits: PACKAGES[s.packageId].credits, subscriptionId: s.subscriptionId, email: s.email, status: s.status,
+  token: s.token!, key: decrypt(d.env.KEY_ENCRYPTION_SECRET, s.keyEnc!), packageId: s.packageId, packageName: tier(s.packageId).name,
+  credits: tier(s.packageId).credits, subscriptionId: s.subscriptionId, email: s.email, status: s.status,
 });
 
 /* ================= endpoints ================= */
 export function handleConfig(env: Partial<Env>) {
   const enabled = !!(env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET && env.OPENROUTER_MANAGEMENT_KEY && env.KEY_ENCRYPTION_SECRET);
   return { enabled, keyId: enabled ? env.RAZORPAY_KEY_ID : undefined,
-    packages: (Object.keys(PACKAGES) as PackageId[]).filter(id => !!env[PACKAGES[id].planEnv as keyof Env]).map(id => ({ id, name: PACKAGES[id].name, priceInr: PACKAGES[id].priceInr, credits: PACKAGES[id].credits })) };
+    packages: visibleTiers().map(id => { const t = tier(id); return { id, name: t.name, credits: t.credits, description: t.description, featured: !!t.featured, prices: t.prices }; }) };
 }
 
 /** 1. Start a subscription. Returns the Razorpay subscription id for Checkout. userId links it to an account. */
 export async function handleSubscribe(d: Deps, body: unknown, ip = "", userId?: string) {
   await rateLimit(d, ip, "subscribe", 20);
   const b = (body || {}) as Record<string, unknown>;
-  const packageId = b.packageId, name = clean(b.name, 80), email = clean(b.email, 254).toLowerCase(), phone = clean(b.phone, 16).replace(/[\s-]/g, "");
-  if (!isPackage(packageId)) throw new HttpError(400, "Choose a package.");
+  const packageId = b.packageId, currency = b.currency ?? "INR", name = clean(b.name, 80), email = clean(b.email, 254).toLowerCase(), phone = clean(b.phone, 16).replace(/[\s-]/g, "");
+  if (!isTier(packageId) || tier(packageId).hidden) throw new HttpError(400, "Choose a package.");
+  if (!isCurrency(currency)) throw new HttpError(400, "That currency isn't supported. Choose another currency on the Plans page.");
   if (!name || !EMAIL.test(email)) throw new HttpError(400, "Enter your name and a valid email.");
   if (!PHONE.test(phone)) throw new HttpError(400, "Enter a valid mobile number.");
-  const planId = d.env[PACKAGES[packageId].planEnv as keyof Env];
-  if (!planId) throw new HttpError(503, "This package isn't available yet.");
-  const subscriptionId = await rzpCreateSubscription(d, planId, { packageId, email, app: "ai-hub" });
-  const rec: SubRecord = { subscriptionId, packageId, name, email, phone, userId, status: "created", createdAt: now(d), updatedAt: now(d), periodsPaid: 0, payments: [] };
+  const planId = await ensureRzpPlan(d, packageId, currency);
+  const subscriptionId = await rzpCreateSubscription(d, planId, { packageId, currency, email, app: "ai-hub" });
+  const price = tier(packageId).prices[currency];
+  const rec: SubRecord = { subscriptionId, packageId, currency, price, name, email, phone, userId, status: "created", createdAt: now(d), updatedAt: now(d), periodsPaid: 0, payments: [] };
   await saveSub(d, rec);
   if (userId) { const ids = (await d.store.get<string[]>(userSubsKey(userId))) || []; await d.store.set(userSubsKey(userId), [...ids, subscriptionId].slice(-20)); }
-  return { subscriptionId, keyId: d.env.RAZORPAY_KEY_ID, packageName: PACKAGES[packageId].name, priceInr: PACKAGES[packageId].priceInr };
+  return { subscriptionId, keyId: d.env.RAZORPAY_KEY_ID, packageName: tier(packageId).name, price, currency };
 }
 
 /** 2+3. After Checkout: verify the payment, create the capped key, hand it to the app. */
@@ -182,7 +200,7 @@ export async function handleWebhook(d: Deps, rawBody: string, signature: string)
     s = await ensureKey(d, s);
     if (renewal) { // fresh allowance for the new month, no rollover: new limit = what's used so far + this month's allowance
       const k = await orGetKey(d, s.keyHash!);
-      await orUpdateKey(d, s.keyHash!, { limit: Math.round((k.usage + PACKAGES[s.packageId].usd) * 1e6) / 1e6, disabled: false });
+      await orUpdateKey(d, s.keyHash!, { limit: Math.round((k.usage + tierUsd(s.packageId)) * 1e6) / 1e6, disabled: false });
     } else await orUpdateKey(d, s.keyHash!, { disabled: false });
     return { ok: true, renewal };
   }
@@ -212,7 +230,7 @@ export async function handleStatus(d: Deps, body: unknown) {
   const b = (body || {}) as Record<string, unknown>; const subscriptionId = clean(b.subscriptionId, 40), token = clean(b.token, 64);
   const s = RZP_ID.test(subscriptionId) ? await loadSub(d, subscriptionId) : null;
   if (!s || !s.token || !safeEqualHex(s.token, token)) throw new HttpError(404, "Not found");
-  return { status: s.status, packageId: s.packageId, packageName: PACKAGES[s.packageId].name, credits: PACKAGES[s.packageId].credits };
+  return { status: s.status, packageId: s.packageId, packageName: tier(s.packageId).name, credits: tier(s.packageId).credits };
 }
 
 /** The plan to hand a logged-in user on any device: an active paid one first, otherwise their latest paid one. */

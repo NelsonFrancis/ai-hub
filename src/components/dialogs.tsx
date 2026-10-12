@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { PALETTES, SECTORS, MODES, CREDIT_PACKAGES } from "../data";
+import { PALETTES, SECTORS, MODES } from "../data";
 import { useStore, ui, emit, chat, ago, toast, save, store } from "../lib/state";
 import { resolve, MODELS, MODEL_MAP, LOCAL, LABS, labOf, newestOf, price, modeOf, sectorOf, shortName, defaultModel } from "../lib/catalog";
 import * as A from "../lib/actions";
@@ -150,7 +150,7 @@ export function MemoryDialog() {
       <div className="row" style={{ margin: "-4px 0 10px" }}><button className="btn primary" id="memAdd" onClick={() => { if (A.addMemory(text)) setText(""); }}>Save memory</button><button className="btn" id="memPasteBtn" onClick={() => setShowPaste(!showPaste)}>Paste a list</button></div>
       {showPaste && <div className="f" id="memPasteWrap"><label htmlFor="memPaste">One memory per line — from ChatGPT, Claude, or a Memory Hub export</label><textarea id="memPaste" rows={6} value={paste} onChange={e => setPaste(e.target.value)} /><div className="row" style={{ marginTop: 6 }}><button className="btn primary" id="memPasteGo" onClick={() => { A.importMemories(paste); setPaste(""); setShowPaste(false); }}>Add these</button></div></div>}
       <label className="switch"><span>Use memory<small>Send your memory with every message.</small></span><input type="checkbox" id="useMem" checked={S.useMem} onChange={e => { S.useMem = e.target.checked; save(); emit(); }} /></label>
-      <label className="switch"><span>Learn automatically<small>Optional extra AI requests save lasting facts as you chat. Uses OpenRouter credit; paused in offline mode.</small></span><input type="checkbox" id="autoMem" checked={S.autoMem} onChange={e => { S.autoMem = e.target.checked; save(); emit(); }} /></label>
+      <label className="switch"><span>Learn automatically<small>Optional extra AI requests save lasting facts as you chat. Uses a few of your plan's credits; paused in offline mode.</small></span><input type="checkbox" id="autoMem" checked={S.autoMem} onChange={e => { S.autoMem = e.target.checked; save(); emit(); }} /></label>
       <div className="list" id="memList">{S.memory.length ? [...S.memory].reverse().map(m => (
         <div className="li" key={m.id}><span className="t" contentEditable suppressContentEditableWarning role="textbox" aria-label="Saved memory" data-memedit={m.id}
           onBlur={e => { const t = (e.currentTarget.textContent || "").trim(); if (t && t !== m.text) { m.text = t; save(); toast("Memory updated"); } }}>{m.text}</span>
@@ -164,24 +164,23 @@ export function MemoryDialog() {
 const PRESETS = ["http://localhost:11434", "http://localhost:1234"];
 export function SettingsDialog() {
   const { S, ui: u } = useStore(); const open = !!u.dlg.settings;
-  const [key, setKey] = useState(""); const [show, setShow] = useState(false); const [sys, setSys] = useState(""); const [voice, setVoice] = useState("en-IN");
+  const [sys, setSys] = useState(""); const [voice, setVoice] = useState("en-IN");
   const [preset, setPreset] = useState(PRESETS[0]); const [custom, setCustom] = useState("");
   const restoreRef = useRef<HTMLInputElement>(null);
-  useEffect(() => { if (open) { setKey(S.apiKey); setShow(false); setSys(S.sysExtra); setVoice(S.voiceLang || "en-IN"); const url = S.localUrl || PRESETS[0]; setPreset(PRESETS.includes(url) ? url : "custom"); setCustom(url); } }, [open]); // eslint-disable-line
+  useEffect(() => { if (open) { setSys(S.sysExtra); setVoice(S.voiceLang || "en-IN"); const url = S.localUrl || PRESETS[0]; setPreset(PRESETS.includes(url) ? url : "custom"); setCustom(url); } }, [open]); // eslint-disable-line
   const url = preset === "custom" ? (custom.trim() || PRESETS[0]) : preset;
   const lsClass = "localstat " + (u.local.state === "ready" ? "ok" : u.local.state === "down" || u.local.state === "empty" ? "bad" : "");
   return (
     <Dialog id="setDlg" open={open} onClose={closeAll("settings")} labelledBy="setTitle"><div className="sheet">
-      <h2 id="setTitle">Workspace settings</h2><p className="lead">Connect your AI models and make them work your way.</p>
+      <h2 id="setTitle">Workspace settings</h2><p className="lead">Your plan, local AI and how your assistants work.</p>
       {S.plan && <div className="localbox" id="planCard"><h3>✦ Your plan <span className="offline-badge">{S.plan.status === "active" ? "Active" : "Not active"}</span></h3>
         <p className="lead" style={{ margin: "4px 0" }}>{planLine(S, u.credits)}</p>
         <p className="lead" style={{ margin: "4px 0" }}>Subscription ID: <code>{S.plan.subscriptionId}</code> · {S.plan.email}<br />Manage or cancel using the link in your Razorpay email.</p>
         <div className="row" style={{ gap: 8 }}><button type="button" className="btn" onClick={() => { B.refreshPlanStatus(); B.refreshCredits(); }}>Refresh</button><button type="button" className="btn" onClick={() => { ui.dlg.settings = undefined; A.goView("plans"); }}>Change plan</button>{!u.account.user && <button type="button" className="btn danger" id="removePlan" onClick={B.removePlanFromDevice}>Remove from this device</button>}</div></div>}
-      <details className="skillsec" open={!S.plan} style={{ marginTop: 12 }}><summary>{S.plan ? "Use my own OpenRouter key instead (advanced)" : "OpenRouter API key"}</summary>
-      <div className="f" style={{ marginTop: 12 }}><label htmlFor="apiKey">OpenRouter API key</label>
-        <div className="key-input"><input id="apiKey" type={show ? "text" : "password"} autoComplete="off" spellCheck={false} placeholder="sk-or-…" aria-describedby="keyHelp" value={key} onChange={e => setKey(e.target.value)} />
-          <button type="button" id="showKey" aria-pressed={show} aria-label={show ? "Hide API key" : "Show API key"} onClick={() => setShow(!show)}>{show ? "Hide" : "Show"}</button></div></div>
-      <p className="lead" id="keyHelp" style={{ marginTop: -6 }}>Stored in this browser and sent only to OpenRouter. <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">Create an API key ↗</a> and give it a monthly limit. Model usage is billed separately; a ChatGPT or Claude subscription does not cover it.</p></details>
+      {!S.plan && <div className="localbox" id="cloudCard"><h3>✦ Cloud AI <span className="offline-badge">With a plan</span></h3>
+        <p className="lead" style={{ margin: "4px 0" }}>ChatGPT, Claude, Gemini and more come with an AI Hub plan. No keys or setup: pay once a month and start chatting.</p>
+        <div className="row" style={{ gap: 8 }}><button type="button" className="btn primary" id="settingsSeePlans" onClick={() => { ui.dlg.settings = undefined; A.goView("plans"); }}>See plans</button>
+          {!u.account.user && (u.billing?.auth?.google || u.billing?.auth?.email) && <button type="button" className="btn" onClick={() => { ui.dlg.settings = undefined; ui.dlg.login = {}; emit(); }}>Already bought? Sign in</button>}</div></div>}
       <div className="localbox" id="localBox">
         <h3>🦙 Local AI <span className="offline-badge">Free · Private · Offline</span></h3>
         <p className="lead" style={{ margin: "2px 0 4px" }}>Run open-source models like Llama, Qwen, Gemma or Mistral on your own computer with Ollama or LM Studio. No key, no cost, nothing leaves your machine.</p>
@@ -201,7 +200,7 @@ export function SettingsDialog() {
         <button className="btn" id="backupBtn" onClick={A.backup}>Download backup</button>
         <label className="btn" style={{ cursor: "pointer" }}>Restore backup<input type="file" id="restoreIn" ref={restoreRef} accept=".json" hidden onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; if (f) A.restore(f); }} /></label>
         <button className="btn danger" id="wipeBtn" onClick={A.wipe}>Delete all data</button></div>
-      <div className="row"><span style={{ flex: 1 }} /><button className="btn" data-close onClick={closeAll("settings")}>Cancel</button><button className="btn primary" id="saveSet" onClick={() => A.saveSettings(key, sys, voice)}>Save settings</button></div>
+      <div className="row"><span style={{ flex: 1 }} /><button className="btn" data-close onClick={closeAll("settings")}>Cancel</button><button className="btn primary" id="saveSet" onClick={() => A.saveSettings(sys, voice)}>Save settings</button></div>
     </div></Dialog>);
 }
 
@@ -262,15 +261,15 @@ export function CommandPalette() {
 
 /* ---------------- package preview ---------------- */
 export function PackageDialog() {
-  const { ui: u } = useStore(); const p = CREDIT_PACKAGES.find(x => x.id === u.dlg.pkg);
+  const { ui: u } = useStore(); const p = B.packages().find(x => x.id === u.dlg.pkg); const cur = B.currentCurrency();
   const fmt = (n: number) => n.toLocaleString("en-IN");
   return (
     <Dialog id="packageDlg" open={!!p} onClose={closeAll("pkg")} labelledBy="packageTitle"><div className="sheet">
       <div className="dialog-heading"><div><span className="package-badge">Package preview</span><h2 id="packageTitle" style={{ marginTop: 12 }}>{p ? `${p.name} package` : "Package details"}</h2></div><button className="tbtn" data-close aria-label="Close package details" onClick={closeAll("pkg")}>✕</button></div>
-      {p && <div id="packageDetails"><p className="lead">{p.description}</p><dl className="package-summary"><div><dt>Monthly price</dt><dd>₹{fmt(p.price)}</dd></div><div><dt>Monthly credits</dt><dd>{fmt(p.credits)}</dd></div><div><dt>Access</dt><dd>1 person</dd></div><div><dt>Package status</dt><dd>Not active</dd></div></dl>
+      {p && <div id="packageDetails"><p className="lead">{p.description}</p><dl className="package-summary"><div><dt>Monthly price</dt><dd>{B.fmtPrice(p.prices[cur], cur)}</dd></div><div><dt>Monthly credits</dt><dd>{fmt(p.credits)}</dd></div><div><dt>Access</dt><dd>1 person</dd></div><div><dt>Package status</dt><dd>Not active</dd></div></dl>
         <p className="lead">Proposed total includes applicable taxes. Credits would renew each billing cycle, with no rollover. Final pricing and terms will be confirmed at launch.</p></div>}
-      <p className="package-notice"><strong>Checkout is coming soon.</strong><br />You cannot buy or activate a package yet. No payment will be taken. You can keep chatting with your own OpenRouter key or free offline AI.</p>
-      <div className="package-actions"><button className="btn" type="button" disabled>Checkout coming soon</button><button className="btn primary" type="button" id="packageUseKey" onClick={() => { ui.dlg.pkg = undefined; A.openSettings(); setTimeout(() => document.getElementById("apiKey")?.focus(), 0); }}>Use my own key</button></div>
+      <p className="package-notice"><strong>Checkout is coming soon.</strong><br />You cannot buy or activate a package yet. No payment will be taken. Meanwhile you can chat for free with local AI on your own computer.</p>
+      <div className="package-actions"><button className="btn" type="button" disabled>Checkout coming soon</button><button className="btn primary" type="button" id="packageLocal" onClick={() => { ui.dlg.pkg = undefined; ui.dlg.guide = true; emit(); }}>Try free local AI</button></div>
     </div></Dialog>);
 }
 export { store };

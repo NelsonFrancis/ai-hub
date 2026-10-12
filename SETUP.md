@@ -2,7 +2,8 @@
 
 What you get once this is set up:
 - **Accounts (optional for users).** Sign in with Google or an emailed 6-digit code. Signed-in users' chats, memory, bots and skills sync across their devices.
-- **Paid plans.** The customer signs in, picks a plan and pays by UPI or card through Razorpay. The server then creates a capped OpenRouter key ($2 for Basic, $7 for Creator) and the app stores it on its own. The plan appears on every device the customer signs in on.
+- **Paid plans, in the visitor's currency.** Four tiers (Starter, Creator, Pro, Studio) priced in INR, USD, EUR, GBP, AED, SGD, AUD and CAD. The customer signs in, picks a plan and pays through Razorpay: UPI or card in India, international card elsewhere. The server then creates an OpenRouter key capped at the plan's monthly AI budget ($1.40 for Starter up to $56 for Studio), and the app stores it on its own. The plan appears on every device the customer signs in on.
+- **Prices live in one file:** `server/pricing.ts`. The server creates the matching Razorpay plans itself the first time someone buys, so you never create plans by hand. Changing a price creates a new plan; existing subscribers keep their old price.
 - **Renewals and cancellations.** Each monthly renewal gives a fresh allowance with no rollover. A failed payment or a cancellation disables the key, and paying again re-enables it.
 
 > Do everything in **Razorpay Test Mode** first. Steps 1–6 take about an hour.
@@ -47,12 +48,14 @@ No domain yet? Skip this step. Google sign-in still works, and the email option 
 3. Turn on a low-balance alert. Keep the balance above the total monthly allowance of all active customers.
 
 ## 5. Razorpay (20 min, Test Mode first)
-1. **Subscriptions → Plans → Create plan:**
-   - "AI Hub Basic": ₹500 every 1 month. Its `plan_…` ID is `RAZORPAY_PLAN_BASIC`.
-   - "AI Hub Creator": ₹1,500 every 1 month. Its ID is `RAZORPAY_PLAN_CREATOR`.
-2. **Account & Settings → API keys → Generate.** These are `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`.
-3. The webhook is created in step 7, after the site has a URL.
+1. **Account & Settings → API keys → Generate.** These are `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`.
+2. **To sell outside India:** ask Razorpay (Dashboard → Account & Settings → International payments, or support) to **enable International Payments, including international cards on Subscriptions**. KYC must be complete. Until this is approved, only INR purchases will work.
+3. You do **not** create plans. The server creates "AI Hub Starter", "AI Hub Pro" and so on in each currency automatically, the first time a customer picks it. They appear under Subscriptions → Plans.
+4. The webhook is created in step 7, after the site has a URL.
 
+Good to know:
+- Outside India, recurring payments work by card only. UPI is India-only.
+- Razorpay pays you out in INR, converted at the rate on the day of each payment.
 ## 6. Deploy to Render (15 min)
 1. Push this folder to a **private GitHub repo**.
 2. Go to https://render.com, then **New → Blueprint** and pick the repo. Render reads `render.yaml`.
@@ -80,16 +83,18 @@ Use the **Starter** instance (about $7/month) for real customers. Free instances
 ## 8. Test the whole flow (Test Mode)
 1. Open the site → **Sign in to sync** → Continue with Google, or use an email code.
 2. Start a chat. Open the site on your phone, sign in, and check the chat appears within a minute.
-3. **Plans & credits → Get Basic** → pay with a Razorpay **test** UPI ID or test card. The app should say the Basic plan is active.
-4. In OpenRouter → Keys you'll see "AI Hub · Basic · you@email" with a $2 limit.
-5. On your phone, refresh. The plan is there with no restore step needed.
-6. In Razorpay, cancel the test subscription. The key becomes **disabled** within seconds.
+3. **Plans & credits → Get Starter** (INR) → pay with a Razorpay **test** UPI ID or test card. The app should say the Starter plan is active.
+4. In OpenRouter → Keys you'll see "AI Hub · Starter · you@email" with a $1.40 limit. In Razorpay → Subscriptions → Plans you'll see "AI Hub Starter" in INR.
+5. Switch the currency on the Plans page to USD and buy again with an **international test card**. A USD plan appears in Razorpay. This only works once international payments are enabled.
+6. On your phone, refresh. The plan is there with no restore step needed.
+7. In Razorpay, cancel the test subscriptions. The key becomes **disabled** within seconds.
 
 ## 9. Go live
 1. Complete Razorpay KYC. Ask Razorpay to enable **Subscriptions** on your live account.
-2. Switch to **Live Mode**, create the same 2 plans and the webhook again, and replace the 5 Razorpay values in Render.
-3. Fill in your business name, address and email in `public/terms.html`, `public/refund.html` and `public/privacy.html`, and get them reviewed.
-4. Publish the Google consent screen.
+2. Switch to **Live Mode**, create the webhook again, and replace the 3 Razorpay values (key ID, key secret, webhook secret) in Render. Live plans are created automatically, like in Test Mode.
+3. Review the prices in `server/pricing.ts`, especially the EUR, GBP, AED, SGD, AUD and CAD amounts, which are suggestions converted from USD.
+4. Fill in your business name, address and email in `public/terms.html`, `public/refund.html` and `public/privacy.html`, and get them reviewed.
+5. Publish the Google consent screen.
 
 ## Day-to-day
 - **Refunds** are done in the Razorpay dashboard. Cancelling the subscription disables the key automatically.
@@ -100,9 +105,12 @@ Use the **Starter** instance (about $7/month) for real customers. Free instances
 ## Local development
 ```bash
 npm install
-cp .env.example .env     # fill in at least MONGODB_URI and SESSION_SECRET
-npm run dev:server       # API on http://localhost:8080 (email codes print here)
-npm run dev              # app on http://localhost:5173 (calls the API above)
+npm run dev              # app on http://localhost:5173 + API on :8080 (sign-in codes print in this terminal)
+```
+That works with no setup: without a `.env`, the API uses temporary in-memory storage and payments stay switched off.
+To use your real services, copy `.env.example` to `.env`, fill in what you have (e.g. `MONGODB_URI`, `GOOGLE_CLIENT_ID`, Razorpay **test** keys), and restart.
+```bash
+cp .env.example .env
 ```
 No accounts at all? `npm run dev:mock` runs everything on http://localhost:8095 with in-memory storage and fake Razorpay, OpenRouter, Google and email.
 

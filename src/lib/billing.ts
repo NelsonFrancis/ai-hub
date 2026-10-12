@@ -1,8 +1,39 @@
 /* Client side of paid plans: Razorpay Checkout → server activation → capped key stored automatically. */
 import { store, ui, emit, save, toast } from "./state";
 import type { Plan } from "../types";
+import { TIERS, CURRENCIES, USD_PER_CREDIT, isCurrency, visibleTiers, type Currency, type Tier } from "../../server/pricing";
 
-export interface BillingConfig { enabled: boolean; keyId?: string; packages: { id: string; name: string; priceInr: number; credits: number }[]; auth?: { google: string | null; email: boolean } }
+export interface PackageInfo { id: string; name: string; credits: number; description: string; featured: boolean; prices: Record<Currency, number> }
+export interface BillingConfig { enabled: boolean; keyId?: string; packages: PackageInfo[]; auth?: { google: string | null; email: boolean }; unreachable?: boolean }
+
+/* ---------- packages & currency ---------- */
+/** The server's list when it has one, otherwise the built-in price list (so the Plans page works offline too). */
+export function packages(): PackageInfo[] {
+  if (ui.billing?.packages?.length) return ui.billing.packages;
+  return visibleTiers().map(id => { const t = TIERS[id] as Tier; return { id, name: t.name, credits: t.credits, description: t.description, featured: !!t.featured, prices: t.prices }; });
+}
+export { CURRENCIES };
+const EURO = "DE FR IT ES NL BE AT IE PT FI GR LU SK SI EE LV LT MT CY HR".split(" ");
+const BY_REGION: Record<string, Currency> = { IN: "INR", US: "USD", GB: "GBP", AE: "AED", SG: "SGD", AU: "AUD", CA: "CAD", ...Object.fromEntries(EURO.map(c => [c, "EUR" as Currency])) };
+const EURO_CITIES = /^Europe\/(Berlin|Paris|Madrid|Rome|Amsterdam|Brussels|Vienna|Dublin|Lisbon|Helsinki|Athens|Luxembourg|Bratislava|Ljubljana|Tallinn|Riga|Vilnius|Malta|Nicosia|Zagreb)$/;
+/** Best guess of the visitor's currency: time zone first (where they are), then browser language. Anything else pays in USD. */
+export function detectCurrency(): Currency {
+  const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { return ""; } })();
+  if (/^Asia\/(Kolkata|Calcutta)$/.test(tz)) return "INR";
+  if (tz === "Europe/London") return "GBP";
+  if (tz === "Asia/Dubai") return "AED";
+  if (tz === "Asia/Singapore") return "SGD";
+  if (tz.startsWith("Australia/")) return "AUD";
+  if (/^America\/(Toronto|Vancouver|Edmonton|Winnipeg|Halifax|St_Johns|Regina|Montreal)$/.test(tz)) return "CAD";
+  if (EURO_CITIES.test(tz)) return "EUR";
+  for (const lang of navigator.languages || [navigator.language]) { const region = (lang || "").split("-")[1]?.toUpperCase(); if (region && BY_REGION[region]) return BY_REGION[region]; }
+  return "USD";
+}
+/** The currency shown on the Plans page: the visitor's own choice, else the detected one. */
+export const currentCurrency = (): Currency => (isCurrency(store.S.currency) ? store.S.currency : detectCurrency());
+export function setCurrency(c: string) { if (isCurrency(c)) { store.S.currency = c; save(); emit(); } }
+export const fmtPrice = (amount: number, c: Currency) =>
+  new Intl.NumberFormat(c === "INR" ? "en-IN" : navigator.language || "en-US", { style: "currency", currency: c, maximumFractionDigits: amount % 1 ? 2 : 0 }).format(amount);
 export const hosted = () => /^https?:/.test(location.protocol);
 
 export class ApiError extends Error { constructor(public status: number, msg: string) { super(msg); } }
@@ -17,7 +48,7 @@ export async function api<T>(path: string, body?: unknown, method = "POST"): Pro
 /** Ask the server whether purchases are switched on. Without a server (opened as a file) plans stay a preview. */
 export async function loadBilling() {
   if (!hosted()) { ui.billing = { enabled: false, packages: [] }; emit(); return; }
-  try { ui.billing = await api<BillingConfig>("/api/config"); } catch { ui.billing = { enabled: false, packages: [] }; }
+  try { ui.billing = await api<BillingConfig>("/api/config"); } catch { ui.billing = { enabled: false, packages: [], unreachable: true }; }
   emit();
 }
 
@@ -48,15 +79,15 @@ export function applyPlan(r: ActivateResult, message?: string) {
   save(); emit(); if (message) toast(message); refreshCredits();
 }
 
-export async function buy(packageId: string, name: string, email: string, phone: string) {
+export async function buy(packageId: string, name: string, email: string, phone: string, currency: Currency = currentCurrency()) {
   const cfg = ui.billing; if (!cfg?.enabled) { toast("Purchases aren't available yet."); return; }
   if (!ui.account.user) { ui.dlg.buy = undefined; ui.dlg.login = { then: packageId }; emit(); return; }
   ui.buying = true; emit();
   try {
-    const sub = await api<{ subscriptionId: string; keyId: string; packageName: string; priceInr: number }>("/api/subscribe", { packageId, name, email, phone });
+    const sub = await api<{ subscriptionId: string; keyId: string; packageName: string; price: number; currency: Currency }>("/api/subscribe", { packageId, name, email, phone, currency });
     const Razorpay = await loadCheckout();
     const rzp = new Razorpay({
-      key: sub.keyId, subscription_id: sub.subscriptionId, name: "AI Hub", description: `${sub.packageName} plan · ₹${sub.priceInr.toLocaleString("en-IN")}/month`,
+      key: sub.keyId, subscription_id: sub.subscriptionId, name: "AI Hub", description: `${sub.packageName} plan · ${fmtPrice(sub.price, sub.currency)}/month`,
       prefill: { name, email, contact: phone }, theme: { color: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#3F51B5" },
       modal: { ondismiss: () => { ui.buying = false; emit(); } },
       handler: async (resp: RzpResponse) => {
@@ -80,7 +111,7 @@ export async function restore(email: string, subscriptionId: string) {
   catch (e) { toast((e as Error).message); }
 }
 
-/** Credits left, read straight from the customer's capped key (1 credit = $0.001). */
+/** Credits left, read straight from the customer's capped key (dollars left ÷ dollars per credit). */
 export async function refreshCredits() {
   const p = store.S.plan; if (!p || !store.S.apiKey) { ui.credits = null; emit(); return; }
   try {
@@ -88,7 +119,7 @@ export async function refreshCredits() {
     if (!r.ok) { if (r.status === 401 || r.status === 403) { p.status = "halted"; save(); } emit(); return; }
     const j = await r.json(); const d = j.data || j;
     const left = d.limit_remaining != null ? +d.limit_remaining : (d.limit != null ? +d.limit - (+d.usage || 0) : null);
-    ui.credits = left == null ? null : { left: Math.max(0, Math.round(left * 1000)), total: p.credits };
+    ui.credits = left == null ? null : { left: Math.max(0, Math.min(p.credits, Math.round(left / USD_PER_CREDIT))), total: p.credits };
     emit();
   } catch { /* offline — keep the last value */ }
 }

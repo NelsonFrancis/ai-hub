@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type FormEvent } from "react";
 import { PALETTES } from "../data";
-import { useStore, ui, emit, chat, isMac, monthKey } from "../lib/state";
+import { useStore, ui, emit, chat, isMac } from "../lib/state";
 import { resolve, MODEL_MAP, LOCAL, modeOf, sectorOf } from "../lib/catalog";
 import * as A from "../lib/actions";
 import { Avatar, Icon } from "./ui";
@@ -11,7 +11,6 @@ import { AccountButton } from "./account";
 export function Sidebar() {
   const { S, ui: u } = useStore();
   const sb = [...new Set([...S.favorites, ...S.bots.map(b => b.id)])].filter(x => x.startsWith("bot_") ? S.bots.some(b => b.id === x) : MODEL_MAP.has(x)).slice(0, 6);
-  const sp = S.spend[monthKey()] || 0;
   const q = u.chatQuery.trim().toLowerCase();
   const list = S.chats.filter(c => (c.messages.length || c.draft?.trim() || c.draftAtts?.length) && (!q || c.title.toLowerCase().includes(q) || c.messages.some(m => typeof m.content === "string" && m.content.toLowerCase().includes(q))));
   const now = new Date(), day0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -46,7 +45,7 @@ export function Sidebar() {
       <div className="sidefoot"><button className="appearance-link" id="sideAppearance" onClick={() => { ui.dlg.appearance = true; A.closeSide(); }}><span className="colour-orbit" aria-hidden="true" /><span>Appearance<small id="currentPalette">{palette}</small></span><span aria-hidden="true">↗</span></button>
         <AccountButton />
         <button className="navlink" id="goSettings" onClick={() => A.openSettings()}><Icon n="gear" />Settings</button>
-        <div className="spendline" id="spendLine">{S.plan ? planLine(S, u.credits) : sp ? `This month: ${sp < 0.001 ? "under $0.001" : "$" + sp.toFixed(sp < 1 ? 3 : 2)} on OpenRouter` : ""}</div></div>
+        <div className="spendline" id="spendLine">{S.plan ? planLine(S, u.credits) : ""}</div></div>
     </aside>);
 }
 
@@ -56,13 +55,13 @@ export function Topbar() {
   const title = u.view === "plans" ? "Plans & credits" : u.view === "explore" ? "Explore" : c?.title || "New chat";
   useEffect(() => { document.title = (u.view === "chat" && !c?.title ? "Your creative workspace" : title) + " · AI Hub"; });
   const online = navigator.onLine !== false;
-  const label = S.plan ? (S.plan.status === "active" ? `${S.plan.packageName} plan` : "Plan not active") : S.offline ? (LOCAL.length ? "Offline · local AI" : "Offline · no local AI") : !online ? (LOCAL.length ? "Offline · local AI ready" : "Offline") : S.apiKey ? (LOCAL.length ? "Cloud + local" : "Key saved") : LOCAL.length ? "Local AI ready" : "Connect AI";
+  const label = S.plan ? (S.plan.status === "active" ? `${S.plan.packageName} plan` : "Plan not active") : S.offline ? (LOCAL.length ? "Offline · local AI" : "Offline · no local AI") : !online ? (LOCAL.length ? "Offline · local AI ready" : "Offline") : LOCAL.length ? "Local AI ready" : "Get started";
   return (
     <div className="topbar">
       <button className="menubtn" id="menuBtn" aria-label="Open sidebar" aria-controls="side" aria-expanded={u.sideOpen} onClick={() => { ui.sideOpen = true; emit(); }}><Icon n="menu" /></button>
       <div className="breadcrumb"><span>Workspace</span><span className="crumb-slash" aria-hidden="true">/</span><strong id="pageTitle">{title}</strong></div>
       <span className="spacer" />
-      <button className={`connection ${(S.apiKey || LOCAL.length) && online ? "has-key" : ""}`} id="connectionBtn" title={S.apiKey ? "Manage your AI connections" : "Add your OpenRouter key or set up local AI"} onClick={() => { A.openSettings(); setTimeout(() => { if (!S.apiKey) document.getElementById("apiKey")?.focus(); }, 0); }}><span className="status-dot" aria-hidden="true" /><span id="connectionLabel">{label}</span></button>
+      <button className={`connection ${(S.apiKey || LOCAL.length) && online ? "has-key" : ""}`} id="connectionBtn" title={S.plan ? "Your plan and AI settings" : LOCAL.length ? "Local AI settings" : "Choose a plan or set up free local AI"} onClick={() => (S.plan || LOCAL.length ? A.openSettings() : A.goView("plans"))}><span className="status-dot" aria-hidden="true" /><span id="connectionLabel">{label}</span></button>
       <button className="tbtn" id="appearanceBtn" aria-label="Change colours and appearance" title="Colours & appearance" onClick={() => { ui.dlg.appearance = true; emit(); }}><Icon n="theme" /></button>
       {u.view === "chat" && <button className="tbtn" id="compareTop" aria-label="Compare models" title="Compare models" aria-pressed={u.compareSet.length > 0} onClick={A.toggleCompare}><Icon n="compare" /></button>}
       <button className="tbtn" id="newTop" aria-label="New chat" title="New chat" onClick={() => A.newChat()}><Icon n="pen" /></button>

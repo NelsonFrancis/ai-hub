@@ -35,7 +35,3 @@ services:
         sync: false
       - key: RAZORPAY_WEBHOOK_SECRET
         sync: false
-      - key: RAZORPAY_PLAN_BASIC
-        sync: false
-      - key: RAZORPAY_PLAN_CREATOR
-        sync: false

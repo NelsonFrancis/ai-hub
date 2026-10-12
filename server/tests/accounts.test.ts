@@ -15,6 +15,7 @@ function world() {
   let n = 0;
   const fetchFn = (async (url: string | URL, init?: RequestInit) => {
     const u = String(url), body = init?.body ? JSON.parse(String(init.body)) : {};
+    if (u.endsWith("/v1/plans")) return Response.json({ id: "plan_T" + (++n) });
     if (u.endsWith("/v1/subscriptions")) return Response.json({ id: "sub_TEST" + (++n).toString().padStart(4, "0") });
     if (u.endsWith("/api/v1/keys") && init?.method === "POST") return Response.json({ data: { hash: "h" + (++n) }, key: "sk-or-v1-k" + n, limit: body.limit });
     return Response.json({ data: {} });
@@ -22,7 +23,7 @@ function world() {
   const chats = memoryChats();
   const d: AppDeps & { chats: typeof chats } = {
     store: memoryStore(clock.now), chats, fetch: fetchFn, now: clock.now, sleep: async () => undefined,
-    env: { OPENROUTER_MANAGEMENT_KEY: "m", RAZORPAY_KEY_ID: "rzp_test_x", RAZORPAY_KEY_SECRET: "rzp_secret", RAZORPAY_WEBHOOK_SECRET: "wh", KEY_ENCRYPTION_SECRET: "e".repeat(40), RAZORPAY_PLAN_BASIC: "plan_b", SESSION_SECRET: "s".repeat(40), GOOGLE_CLIENT_ID: "cid" },
+    env: { OPENROUTER_MANAGEMENT_KEY: "m", RAZORPAY_KEY_ID: "rzp_test_x", RAZORPAY_KEY_SECRET: "rzp_secret", RAZORPAY_WEBHOOK_SECRET: "wh", KEY_ENCRYPTION_SECRET: "e".repeat(40), SESSION_SECRET: "s".repeat(40), GOOGLE_CLIENT_ID: "cid" },
     verifyGoogle: async tok => { const [sub, email, verified] = tok.split("|"); return { sub, email, emailVerified: verified === "1", name: "Asha" }; },
     sendEmail: async (to, subject) => { mail.push({ to, subject }); },
   };
@@ -85,7 +86,7 @@ test("delete account: blocked while a plan is active; otherwise removes the acco
   const w = world();
   const s = await googleLogin(w.d, { credential: "g1|a@b.co|1" }); const user = (await userFromSession(w.d, s.token))!;
   await handleSync(w.d, user.id, { chats: [{ id: "c1", data: "{\"id\":\"c1\"}" }], profile: "{}" });
-  const { subscriptionId } = await handleSubscribe(w.d, { packageId: "basic", name: "A", email: "a@b.co", phone: "9876543210" }, "", user.id);
+  const { subscriptionId } = await handleSubscribe(w.d, { packageId: "starter", name: "A", email: "a@b.co", phone: "9876543210" }, "", user.id);
   await handleActivate(w.d, { subscriptionId, paymentId: "pay_1234567", signature: hmacHex("rzp_secret", "pay_1234567|" + subscriptionId) });
   assert.equal((await me(w.d, user)).plan?.status, "active");
   await rejects(deleteAccount(w.d, user), 409);

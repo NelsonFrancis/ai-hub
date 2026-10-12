@@ -1,12 +1,16 @@
 import { memo, type MouseEvent, type ReactNode } from "react";
 import type { Attachment, Message } from "../types";
-import { PALETTES, CREDIT_PACKAGES } from "../data";
+import { PALETTES } from "../data";
 import { useStore, store, ui, chat, ago, toast, emit } from "../lib/state";
 import { resolve, MODELS, MODEL_MAP, LABS, labOf, newestOf, shortName, price, handleOf, modeOf, counterpart, LOCAL } from "../lib/catalog";
 import { mdRender } from "../lib/content";
 import * as A from "../lib/actions";
 import { Avatar, Icon } from "./ui";
 import { planLine } from "./billing";
+import * as B from "../lib/billing";
+
+/** Cheapest plan in the visitor's currency, e.g. "₹499" or "$8". */
+const fromPrice = () => { const c = B.currentCurrency(); return B.fmtPrice(Math.min(...B.packages().map(p => p.prices[c])), c); };
 
 /* ---------------- home ---------------- */
 const START_ICONS: Record<string, ReactNode> = {
@@ -37,7 +41,7 @@ export function Home() {
   const preferred = [...new Set([...LOCAL.map(m => m.id), ...S.favorites, ...S.recent, ...["openai", "anthropic", "google", "deepseek"].map(l => newestOf(l)?.id).filter((x): x is string => !!x)])]
     .filter(ref => ref.startsWith("bot_") ? S.bots.some(b => b.id === ref) : MODEL_MAP.has(ref)).slice(0, 7);
   const recent = S.chats.filter(x => x.messages.length && x.id !== S.current).slice(0, 2);
-  const needsKey = !S.apiKey && !LOCAL.length; const live = !!ui.billing?.enabled;
+  const needsKey = !S.apiKey && !LOCAL.length; const live = !!ui.billing?.enabled; // no plan and no local AI yet
   return (
     <div className="home">
       <div className="hero-row"><div>
@@ -45,17 +49,8 @@ export function Home() {
         <h1 className="greet">What are we<br /><em>making today?</em></h1>
         <p className="intro">Write a scene, untangle an idea, or get a second opinion. Your next thought starts here.</p>
       </div><div className="hero-art" aria-hidden="true"><span>✳</span><i>✦</i></div></div>
-      {needsKey && live && <div className="connect-card" id="startCard"><span className="connect-symbol" aria-hidden="true">✦</span><div className="copy"><strong>Start chatting in a minute</strong><p>Plans from ₹500/month — no API key needed. Or use free offline AI on your laptop.</p></div>
-        <div className="row" style={{ gap: 8 }}><button className="btn primary" id="seePlans" onClick={() => A.goView("plans")}>See plans <span aria-hidden="true">↗</span></button><button className="btn" onClick={() => { ui.dlg.restore = true; emit(); }}>Restore purchase</button></div></div>}
-      {needsKey && !live && <>
-        <div className="connect-card"><span className="connect-symbol" aria-hidden="true">↗</span><div className="copy"><strong>One key. Your favourite AI models.</strong><p>Connect OpenRouter to send your first message — or set up free offline AI.</p></div>
-          <button className="btn primary" onClick={() => A.openSettings()}>Connect AI <span aria-hidden="true">↗</span></button></div>
-        <details className="setup-guide"><summary>How does it work?</summary><ol>
-          <li><a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">Create an OpenRouter key</a> and set a spending limit.</li>
-          <li>Save the key in Settings. Paid models need OpenRouter credit.</li>
-          <li>Or run free models offline: Settings → Local AI → step-by-step setup guide.</li></ol></details>
-      </>}
-      <h3>{custom.length ? (mode.id !== "general" ? mode.name : r.name) : "A good place to start"}<span className="caption">PICK A DIRECTION, MAKE IT YOURS</span></h3>
+      {needsKey && <div className="connect-card" id="startCard"><span className="connect-symbol" aria-hidden="true">✦</span><div className="copy"><strong>Start chatting in a minute</strong><p>{live ? `Plans from ${fromPrice()}/month — ChatGPT, Claude, Gemini and more, no setup.` : "Cloud plans are coming soon."} Or run free AI on your own computer.</p></div>
+        <div className="row" style={{ gap: 8 }}><button className="btn primary" id="seePlans" onClick={() => A.goView("plans")}>See plans <span aria-hidden="true">↗</span></button><button className="btn" id="startLocal" onClick={() => { ui.dlg.guide = true; emit(); }}>Free local AI</button></div></div>}      <h3>{custom.length ? (mode.id !== "general" ? mode.name : r.name) : "A good place to start"}<span className="caption">PICK A DIRECTION, MAKE IT YOURS</span></h3>
       <div className="starters" style={custom.length ? { gridTemplateColumns: "repeat(2,minmax(0,1fr))" } : undefined}>
         {cards.map((s, i) => <button key={i} className="starter" data-starter={s.text} onClick={() => applyStarter(s.text, s.mode)}>
           <span className="starter-icon" aria-hidden="true"><svg viewBox="0 0 24 24">{START_ICONS[s.icon]}</svg></span><span className="starter-arrow" aria-hidden="true">↗</span>
@@ -184,6 +179,7 @@ export function Explore() {
 const fmt = (n: number) => n.toLocaleString("en-IN");
 export function Plans() {
   const { S, ui: u } = useStore(); const live = !!u.billing?.enabled && (u.billing.packages || []).length > 0; const active = S.plan?.status === "active";
+  const cur = B.currentCurrency(), pkgs = B.packages(), pay = cur === "INR" ? "UPI or card" : "card";
   return (
     <section className="plans-page" aria-labelledby="plansTitle">
       <div className="plans-kicker">Plans &amp; credits{live ? "" : " · Coming soon"}</div>
@@ -192,32 +188,34 @@ export function Plans() {
       {S.plan ? <div className="plans-status" id="planStatus"><div><strong>{active ? `Your ${S.plan.packageName} plan is active` : `Your ${S.plan.packageName} plan isn't active`}</strong>
           <p>{planLine(S, u.credits)}</p><p>{active ? "Credits refresh every month when your plan renews. Manage or cancel from the link in your Razorpay email." : "Your last payment didn't go through or the plan was cancelled. Choose a plan below to continue."}</p></div>
           <button className="btn" onClick={() => A.openSettings()}>Plan details</button></div>
-        : <div className="plans-status"><div><strong>{live ? "No API key needed" : S.apiKey ? "Your own key is saved" : "Start with your own key"}</strong>
-          <p>{live ? "Pick a plan, pay by UPI or card, and start chatting straight away. Everything is set up for you." : S.apiKey ? "Your chats use your OpenRouter account. No AI Hub package is active." : "Monthly packages are not active yet. Connect OpenRouter to chat today."}</p>
+        : <div className="plans-status"><div><strong>{live ? "No setup needed" : "Plans are coming soon"}</strong>
+          <p>{live ? `Pick a plan to use cloud models, pay by ${pay}, and start chatting straight away. Free local AI needs no plan.` : "Monthly packages are not on sale yet. Meanwhile you can chat for free with local AI on your own computer."}</p>
           <p>{live ? (u.billing?.auth && (u.billing.auth.google || u.billing.auth.email) && !u.account.user
             ? <button className="btn" id="loginOpen" onClick={() => { ui.dlg.login = {}; emit(); }}>Already bought? Sign in</button>
             : <button className="btn" id="restoreOpen" onClick={() => { ui.dlg.restore = true; emit(); }}>Already bought? Restore on this device</button>) : "Package credit balance: not available yet."}</p></div>
-          <button className="btn" data-connect onClick={() => A.openSettings()}>{S.apiKey ? "Manage connection" : live ? "Use my own key" : "Connect AI"}</button></div>}
-      <div className="plans-heading"><h2>Choose your monthly package</h2><span className="package-badge">{live ? "Pay by UPI or card · cancel any time" : "Preview · Purchases not available"}</span></div>
-      <div className="packages-grid">{CREDIT_PACKAGES.map(p => (
-        <article key={p.id} className={`package-card ${p.id === "creator" ? "featured" : ""}`} aria-labelledby={`plan-${p.id}`}>
-          <div className="package-top"><h3 id={`plan-${p.id}`}>{p.name}</h3>{p.id === "creator" && <span className="package-badge">More creative room</span>}</div>
-          <p className="package-for">{p.description}</p><div className="package-price">₹{fmt(p.price)} <small>/ month</small></div>
-          <p className="package-credit">{fmt(p.credits)} credits each month</p><p className="package-tax">Proposed total price, including applicable taxes.</p>
-          <ul className="package-features"><li>Use credits across available cloud models</li><li>Compare up to 3 model replies</li><li>Script, shot-list &amp; video-prompt work modes</li><li>Custom bots, memory &amp; file attachments</li></ul>
+          <button className="btn" data-local onClick={() => { ui.dlg.guide = true; emit(); }}>Free local AI</button></div>}
+      <div className="plans-heading"><h2>Choose your monthly package</h2>
+        <label className="currency-pick"><span>Currency</span><select id="currencySel" value={cur} onChange={e => B.setCurrency(e.target.value)}>{B.CURRENCIES.map(c => <option key={c} value={c}>{c}</option>)}</select></label></div>
+      <p className="package-badge plans-badge">{live ? `Pay by ${pay} · cancel any time` : "Preview · Purchases not available"}</p>
+      <div className="packages-grid">{pkgs.map(p => { const price = B.fmtPrice(p.prices[cur], cur), mine = active && S.plan?.packageId === p.id; return (
+        <article key={p.id} className={`package-card ${p.featured ? "featured" : ""}`} aria-labelledby={`plan-${p.id}`}>
+          <div className="package-top"><h3 id={`plan-${p.id}`}>{p.name}</h3>{p.featured && <span className="package-badge">Most popular</span>}</div>
+          <p className="package-for">{p.description}</p><div className="package-price" data-price={p.id}>{price} <small>/ month</small></div>
+          <p className="package-credit">{fmt(p.credits)} credits each month</p><p className="package-tax">≈ {fmt(p.credits)} tokens on typical models · taxes included</p>
+          <ul className="package-features"><li>Use credits across all cloud models</li><li>Compare up to 3 model replies</li><li>Chats sync across your devices</li><li>Custom bots, memory &amp; file attachments</li></ul>
           {live && u.billing!.packages.some(x => x.id === p.id)
-            ? <button className={`btn ${p.id === "creator" ? "primary" : ""}`} data-buy={p.id} disabled={active && S.plan?.packageId === p.id} onClick={() => { if (u.account.user) ui.dlg.buy = { packageId: p.id }; else ui.dlg.login = { then: p.id }; emit(); }}>{active && S.plan?.packageId === p.id ? "Your current plan" : `Get ${p.name} · ₹${fmt(p.price)}/month`}</button>
-            : <button className={`btn ${p.id === "creator" ? "primary" : ""}`} data-package={p.id} onClick={() => { ui.dlg.pkg = p.id; emit(); }}>View {p.name} package <span aria-hidden="true">↗</span></button>}
-        </article>))}</div>
-      <p className="packages-caption">Both packages are for one person. Pricing and terms will be confirmed before launch. Viewing a package does not start a subscription. Offline AI on your own computer is always free.</p>
-      <section className="credit-guide" aria-labelledby="creditGuideTitle"><h2 id="creditGuideTitle">How credits will work</h2>
-        <p>1,000 credits cover $1 of model usage. The credits used depend on the model, your chat history, attachments and the length of the reply.</p>
-        <div className="credit-examples"><div className="credit-example"><b>2 credits</b><span>For $0.002 of usage</span></div><div className="credit-example"><b>10 credits</b><span>For $0.01 of usage</span></div><div className="credit-example"><b>50 credits</b><span>For $0.05 of usage</span></div></div>
-        <p style={{ fontSize: 11, marginTop: 12 }}>Illustrative conversions, not fixed message prices. Credits are usage units and have no cash redemption value.</p></section>
-      <details className="plans-faq"><summary>What happens to unused monthly credits?</summary><p>The proposed monthly allowance renews each billing cycle, with no rollover. Renewal dates and final terms will be shown before purchases become available.</p></details>
+            ? <button className={`btn ${p.featured ? "primary" : ""}`} data-buy={p.id} disabled={mine} onClick={() => { if (u.account.user) ui.dlg.buy = { packageId: p.id }; else ui.dlg.login = { then: p.id }; emit(); }}>{mine ? "Your current plan" : `Get ${p.name} · ${price}/month`}</button>
+            : <button className={`btn ${p.featured ? "primary" : ""}`} data-package={p.id} onClick={() => { ui.dlg.pkg = p.id; emit(); }}>View {p.name} package <span aria-hidden="true">↗</span></button>}
+        </article>); })}</div>
+      <p className="packages-caption">Each package is for one person. Prices include applicable taxes. Paying in a currency other than INR works with international cards. Offline AI on your own computer is always free.</p>
+      <section className="credit-guide" aria-labelledby="creditGuideTitle"><h2 id="creditGuideTitle">How credits work</h2>
+        <p>One credit is about one token on typical models such as Claude Sonnet or GPT. Fast models (Gemini Flash, GPT mini) use far fewer credits per token; premium models use several. What you see in the model picker is the real price per token.</p>
+        <div className="credit-examples"><div className="credit-example"><b>≈ 300 credits</b><span>Quick question, fast model</span></div><div className="credit-example"><b>≈ 2,000 credits</b><span>Typical reply, Claude Sonnet</span></div><div className="credit-example"><b>≈ 13,000 credits</b><span>Summarise a 30-page PDF</span></div></div>
+        <p style={{ fontSize: 11, marginTop: 12 }}>Illustrative estimates, not fixed message prices. Your plan can never cost more than its price: when the month's credits run out, they refresh at your next renewal. Credits have no cash value.</p></section>
+      <details className="plans-faq"><summary>What happens to unused monthly credits?</summary><p>Your allowance renews each billing cycle, with no rollover.</p></details>
       <details className="plans-faq"><summary>Does comparing models use more credits?</summary><p>Yes. Each model generates a separate reply, so usage adds up across the models you select. A longer conversation can also cost more because previous messages are included.</p></details>
-      <details className="plans-faq"><summary>Can I keep using my own OpenRouter key?</summary><p>Yes. Your existing key and chats keep working. OpenRouter bills that usage directly to your account; it is separate from these proposed AI Hub packages.</p></details>
-      <details className="plans-faq"><summary>Can I buy top-ups or an annual plan?</summary><p>Not yet. Monthly packages, top-ups and annual billing cannot be purchased in this version. No card details are collected here.</p></details>
+      <details className="plans-faq"><summary>Can I use AI Hub without a plan?</summary><p>Yes, with free local AI: open-source models such as Llama, Qwen or Gemma running on your own computer through Ollama or LM Studio. Cloud models (ChatGPT, Claude, Gemini…) need a plan.</p></details>
+      <details className="plans-faq"><summary>Which currencies and payment methods can I use?</summary><p>Prices are shown in {B.CURRENCIES.join(", ")}. In India you can pay by UPI or card; elsewhere by international credit or debit card. You're charged the same amount every month in the currency you chose.</p></details>
       <button className="btn plans-back" data-returnchat onClick={A.backToChat}>← Back to your chat</button>
     </section>);
 }

@@ -9,7 +9,7 @@ const isDuplicate = (e: unknown) => e instanceof MongoServerError && e.code === 
 
 export async function connectMongo(uri: string, dbName = "aihub") {
   const client = new MongoClient(uri, { maxPoolSize: 20, serverSelectionTimeoutMS: 10_000 });
-  await client.connect();
+  try { await client.connect(); } catch (e) { await client.close().catch(() => undefined); throw e; } // stop background retries
   const db = client.db(dbName);
   const kv: Collection<KvDoc> = db.collection("kv");
   const chats: Collection<ChatRow> = db.collection("chats");

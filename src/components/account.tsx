@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useStore, ui, emit, ago } from "../lib/state";
 import * as Acc from "../lib/account";
+import * as B from "../lib/billing";
 import { syncNowManual } from "../lib/sync";
 import { Dialog, Icon } from "./ui";
 
@@ -14,13 +15,18 @@ export function LoginDialog() {
   const close = () => { ui.dlg.login = undefined; emit(); };
   const send = async () => { setBusy(true); const ok = await Acc.emailStart(email.trim()); setBusy(false); if (ok) { setStep("code"); setCode(""); setTimeout(() => document.getElementById("loginCode")?.focus(), 0); } };
   const verify = async () => { setBusy(true); await Acc.emailVerify(email.trim(), code.trim()); setBusy(false); };
-  const none = !auth?.google && !auth?.email;
+  const down = !!u.billing?.unreachable; // the API server didn't answer — not the same as "sign-in not set up"
+  const none = !down && !auth?.google && !auth?.email;
   return (
     <Dialog id="loginDlg" open={!!d} onClose={close} labelledBy="loginTitle">
       {d && <div className="sheet login-sheet">
-        <h2 id="loginTitle">{d.then ? "Sign in to buy a plan" : "Sign in to AI Hub"}</h2>
-        <p className="lead">{d.then ? "Your plan is linked to your account, so it works on your phone and computer without any keys or receipts." : "Keep your chats, memory and bots in sync on all your devices. Your own API key never leaves this device."}</p>
+        <h2 id="loginTitle">{d.resume ? "Sign in to start chatting" : d.then ? "Sign in to buy a plan" : "Sign in to AI Hub"}</h2>
+        <p className="lead">{d.resume ? "It's free. If you already have a plan, it's ready instantly — otherwise you can pick one next. Your message is saved." : d.then ? "Your plan is linked to your account, so it works on your phone and computer without any keys or receipts." : "Keep your chats, memory and bots in sync on all your devices. Your chats stay private."}</p>
+        {down && <div className="lead dev-hint" id="serverDown">Can't reach the AI Hub server right now, so sign-in isn't available. Check your connection and try again.
+          <div style={{ marginTop: 8 }}><button type="button" className="btn" onClick={() => B.loadBilling()}>Try again</button></div></div>}
         {none && <p className="lead">Sign-in isn't set up on this site yet.</p>}
+        {!down && !auth?.google && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && // developers only — real visitors never see this
+          <p className="lead dev-hint" id="googleDevHint">Google sign-in is off — add <code>GOOGLE_CLIENT_ID</code> to <code>.env</code> and restart (see SETUP.md step 2).</p>}
         {auth?.google && <div className="google-btn" ref={gRef} aria-label="Continue with Google" />}
         {auth?.google && auth.email && <div className="or-line"><span>or</span></div>}
         {auth?.email && (step === "email"
@@ -35,7 +41,7 @@ export function LoginDialog() {
               <div className="row" style={{ gap: 8, marginTop: 8 }}><button type="button" className="btn" onClick={() => setStep("email")}>Use a different email</button><button type="button" className="btn" disabled={busy} onClick={send}>Send a new code</button></div>
             </form>)}
         <p className="lead login-fine">By signing in you agree to the <a href="terms.html" target="_blank" rel="noopener">Terms</a> and <a href="privacy.html" target="_blank" rel="noopener">Privacy policy</a>.</p>
-        <div className="row"><span style={{ flex: 1 }} /><button type="button" className="btn" data-close onClick={close}>{d.then ? "Not now" : "Close"}</button></div>
+        <div className="row"><span style={{ flex: 1 }} /><button type="button" className="btn" data-close onClick={close}>{d.then || d.resume ? "Not now" : "Close"}</button></div>
       </div>}
     </Dialog>);
 }
@@ -56,7 +62,7 @@ export function AccountDialog() {
         <h2 id="accountTitle">Your account</h2>
         <p className="lead">{user.name ? <><b>{user.name}</b> · </> : null}{user.email}{user.google ? " · Google" : ""}</p>
         <div className="localbox"><h3>⟳ Sync <span className="offline-badge">{syncLine(u.sync) || "On"}</span></h3>
-          <p className="lead" style={{ margin: "4px 0" }}>Chats, memory, bots, skills and appearance sync to every device you sign in on. Your own API key, offline-AI settings and files over 1 MB stay on this device.</p>
+          <p className="lead" style={{ margin: "4px 0" }}>Chats, memory, bots, skills and appearance sync to every device you sign in on. Your plan key, local-AI settings and files over 1 MB stay on this device.</p>
           <div className="row" style={{ gap: 8 }}><button type="button" className="btn" disabled={u.sync.state === "syncing"} onClick={syncNowManual}>Sync now</button></div></div>
         <p className="lead" style={{ marginTop: 12 }}>{S.plan ? `Plan: ${S.plan.packageName} · ${S.plan.status === "active" ? "active" : "not active"}` : "No plan on this account."}</p>
         <div className="row" style={{ gap: 8, marginTop: 8 }}>
@@ -71,7 +77,7 @@ export function AccountDialog() {
 /** Sidebar entry: "Sign in to sync" or the signed-in user with their sync status. Hidden when the app runs without a server. */
 export function AccountButton() {
   const { ui: u } = useStore(); const auth = u.billing?.auth;
-  if (!u.account.checked || (!u.account.user && !auth?.google && !auth?.email)) return null;
+  if (!u.account.checked || (!u.account.user && !auth?.google && !auth?.email && !u.billing?.unreachable)) return null;
   const user = u.account.user;
   return user
     ? <button className="navlink" id="goAccount" title={user.email} onClick={() => { ui.dlg.account = true; ui.sideOpen = false; emit(); }}><Icon n="user" /><span className="acct-name">{user.name || user.email}</span><span className="count">{u.sync.state === "error" ? "!" : u.sync.state === "syncing" ? "…" : ""}</span></button>

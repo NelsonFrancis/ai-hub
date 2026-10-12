@@ -3,6 +3,7 @@
 import { store, ui, emit, save, toast, type AccountUser } from "./state";
 import { api, applyPlan, hosted, type ActivateResult } from "./billing";
 import { startSync, stopSync } from "./sync";
+import { send, goView } from "./actions";
 
 interface Me { user: AccountUser | null; plan: ActivateResult | null }
 
@@ -23,10 +24,15 @@ export async function loadAccount() {
 }
 
 function afterLogin(r: Me) {
-  const then = ui.dlg.login?.then; ui.dlg.login = undefined;
+  const { then, resume } = ui.dlg.login || {}; ui.dlg.login = undefined;
   signedIn(r, true);
+  const active = store.S.plan?.status === "active";
+  if (resume === "send") { // they were sending a message when we asked them to sign in
+    if (active) { send(); return; } // their plan came with the account: send it now
+    goView("plans"); toast("Signed in. Pick a plan to start chatting — your message is saved."); return;
+  }
   if (!r.plan) toast(`Signed in as ${r.user?.email}. Your chats will sync across devices.`);
-  if (then && !(store.S.plan?.status === "active" && store.S.plan.packageId === then)) ui.dlg.buy = { packageId: then }; // continue the purchase they started
+  if (then && !(active && store.S.plan?.packageId === then)) ui.dlg.buy = { packageId: then }; // continue the purchase they started
   emit();
 }
 

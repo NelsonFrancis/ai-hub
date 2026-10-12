@@ -1,6 +1,6 @@
 /* Chat & profile sync for signed-in users. The browser copy stays the working copy (the app works offline);
    changes are uploaded a moment after each save and other devices' changes are fetched every minute.
-   Never synced: your own API key, the plan key, spending, local-AI settings. Large attachments stay on this device. */
+   Never synced: the plan key, spending, local-AI settings. Large attachments stay on this device. */
 import type { AppState, Attachment, Chat } from "../types";
 import { store, ui, emit, save, saveListeners, kvGet, kvSet, chat } from "./state";
 import { validBackup, cleanBackup } from "./content";

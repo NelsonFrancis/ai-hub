@@ -1,5 +1,5 @@
 /* Generated from AI Hub v5 + v11 data — do not edit by hand; edit the source data and regenerate. */
-import type { Bot, Mode, Palette, GuideModel, OsInfo, CreditPackage, Sector } from "./types";
+import type { Bot, Mode, Palette, GuideModel, OsInfo, Sector } from "./types";
 export const DEFAULT_BOTS: Bot[] = [
  {
   "id": "bot_video",
@@ -958,20 +958,4 @@ export const STEPS: string[] = [
  "Choose models",
  "Allow connection",
  "Connect & test"
-];
-export const CREDIT_PACKAGES: CreditPackage[] = [
- {
-  "id": "basic",
-  "name": "Basic",
-  "price": 500,
-  "credits": 2000,
-  "description": "For everyday questions and occasional creative work."
- },
- {
-  "id": "creator",
-  "name": "Creator",
-  "price": 1500,
-  "credits": 7000,
-  "description": "For regular writing, scripts and production prompts."
- }
 ];

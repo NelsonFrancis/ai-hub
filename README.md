@@ -9,9 +9,8 @@ Every AI in one place (ChatGPT, Claude, Gemini, Grok, DeepSeek… via OpenRouter
 ## Run it
 ```bash
 npm install          # once
-npm run dev:mock     # everything locally with fake services → http://localhost:8095
-npm run dev:server   # real API (needs .env) → http://localhost:8080
-npm run dev          # app with hot reload → http://localhost:5173 (calls the API on :8080)
+npm run dev          # app + API with hot reload → http://localhost:5173 (no setup needed; uses .env if present)
+npm run dev:mock     # built app with fake Razorpay/OpenRouter/Google/email → http://localhost:8095
 npm run build        # type-check + build ONE self-contained file: dist/index.html
 npm start            # production server (serves dist/ + /api)
 npm test             # server tests
@@ -46,7 +45,7 @@ npm run lint
 - **Sessions:** a random token in an httpOnly, SameSite=Lax, Secure cookie. Only its hash is stored. Requests that change data must come from the site's own origin and be JSON.
 - **Email codes:** 6 digits, valid 10 minutes, one use, 5 wrong tries, rate-limited per email and per IP.
 - **Customer keys:** encrypted in the database (AES-256-GCM). Razorpay payments and webhooks are signature-checked.
-- **Never synced:** your own API key, the plan key, spending and local-AI settings. Synced data is validated on both server and client.
+- **Never synced:** the plan key, spending and local-AI settings. Synced data is validated on both server and client.
 - **Content-Security-Policy** in `index.html` only allows OpenRouter, Razorpay, Google sign-in, Google Fonts and localhost (Ollama).
 - **AI replies** are sanitised; remote images are never auto-loaded.
 
