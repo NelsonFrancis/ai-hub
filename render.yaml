@@ -1,0 +1,41 @@
+# Render Blueprint — in Render: New → Blueprint → pick this repo. Secrets marked `sync: false` are asked for once.
+services:
+  - type: web
+    name: ai-hub
+    runtime: node
+    plan: starter          # free instances sleep, which delays Razorpay webhooks and sign-ins
+    region: singapore      # closest Render region to India; create the MongoDB Atlas cluster in Singapore too
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: MONGOMS_DISABLE_POSTINSTALL   # the test-only MongoDB download isn't needed on the server
+        value: "1"
+      - key: MONGODB_URI
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: KEY_ENCRYPTION_SECRET
+        sync: false        # set it yourself and keep a copy: changing it later makes saved customer keys unreadable
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: OPENROUTER_MANAGEMENT_KEY
+        sync: false
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      - key: RAZORPAY_PLAN_BASIC
+        sync: false
+      - key: RAZORPAY_PLAN_CREATOR
+        sync: false

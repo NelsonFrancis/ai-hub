@@ -14,7 +14,9 @@ export const isPackage = (x: unknown): x is PackageId => typeof x === "string" &
 /* ---------- dependencies (injected so tests can fake them) ---------- */
 export interface Store {
   get<T>(key: string): Promise<T | null>;
-  set(key: string, value: unknown, opts?: { onlyIfNew?: boolean }): Promise<boolean>; // false if onlyIfNew and key exists
+  /** false if onlyIfNew and the key exists (and hasn't expired). ttlSec makes the entry disappear on its own. */
+  set(key: string, value: unknown, opts?: { onlyIfNew?: boolean; ttlSec?: number }): Promise<boolean>;
+  del(key: string): Promise<void>;
 }
 export interface Env {
   OPENROUTER_MANAGEMENT_KEY: string; RAZORPAY_KEY_ID: string; RAZORPAY_KEY_SECRET: string; RAZORPAY_WEBHOOK_SECRET: string;
@@ -24,7 +26,7 @@ export interface Deps { store: Store; env: Env; fetch: typeof fetch; now?: () =>
 
 export type SubStatus = "created" | "active" | "halted" | "cancelled" | "completed" | "paused";
 export interface SubRecord {
-  subscriptionId: string; packageId: PackageId; name: string; email: string; phone: string;
+  subscriptionId: string; packageId: PackageId; name: string; email: string; phone: string; userId?: string;
   status: SubStatus; createdAt: number; updatedAt: number;
   keyHash?: string; keyEnc?: string; token?: string; periodsPaid: number; payments: string[];
 }
@@ -88,13 +90,14 @@ async function rzpCreateSubscription(d: Deps, planId: string, notes: Record<stri
 
 /* ---------- storage helpers ---------- */
 const subKey = (id: string) => "sub:" + id;
+const userSubsKey = (userId: string) => "usersubs:" + userId;
 const loadSub = (d: Deps, id: string) => d.store.get<SubRecord>(subKey(id));
 const saveSub = (d: Deps, s: SubRecord) => d.store.set(subKey(s.subscriptionId), { ...s, updatedAt: now(d) });
 
 /** Simple per-IP rate limit (per hour) to slow down abuse of public endpoints. */
 export async function rateLimit(d: Deps, ip: string, bucket: string, max: number) {
   const k = `rl:${bucket}:${createHash("sha256").update(ip || "unknown").digest("hex").slice(0, 16)}:${Math.floor(now(d) / 3_600_000)}`;
-  const n = ((await d.store.get<number>(k)) || 0) + 1; await d.store.set(k, n);
+  const n = ((await d.store.get<number>(k)) || 0) + 1; await d.store.set(k, n, { ttlSec: 7200 });
   if (n > max) throw new HttpError(429, "Too many attempts. Please try again in a while.");
 }
 
@@ -102,16 +105,19 @@ export async function rateLimit(d: Deps, ip: string, bucket: string, max: number
 async function ensureKey(d: Deps, sub: SubRecord): Promise<SubRecord> {
   if (sub.keyHash) return sub;
   const lockKey = "lock:" + sub.subscriptionId;
-  const gotLock = await d.store.set(lockKey, { at: now(d) }, { onlyIfNew: true });
+  // the lock expires so a crash or OpenRouter outage mid-creation can't block this customer forever
+  const gotLock = await d.store.set(lockKey, { at: now(d) }, { onlyIfNew: true, ttlSec: 30 });
   if (!gotLock) { // someone else is creating it — wait for them
     for (let i = 0; i < 20; i++) { await (d.sleep ? d.sleep(250) : new Promise(r => setTimeout(r, 250))); const s = await loadSub(d, sub.subscriptionId); if (s?.keyHash) return s; }
     throw new HttpError(503, "Activation is still in progress. Please try again in a moment.");
   }
   const fresh = (await loadSub(d, sub.subscriptionId)) || sub; if (fresh.keyHash) return fresh;
   const p = PACKAGES[fresh.packageId];
-  const { key, hash } = await orCreateKey(d, `AI Hub · ${p.name} · ${fresh.email}`, p.usd);
-  const updated: SubRecord = { ...fresh, keyHash: hash, keyEnc: encrypt(d.env.KEY_ENCRYPTION_SECRET, key), token: fresh.token || randomBytes(24).toString("hex") };
-  await saveSub(d, updated); return updated;
+  try {
+    const { key, hash } = await orCreateKey(d, `AI Hub · ${p.name} · ${fresh.email}`, p.usd);
+    const updated: SubRecord = { ...fresh, keyHash: hash, keyEnc: encrypt(d.env.KEY_ENCRYPTION_SECRET, key), token: fresh.token || randomBytes(24).toString("hex") };
+    await saveSub(d, updated); return updated;
+  } finally { await d.store.del(lockKey); }
 }
 const customerView = (d: Deps, s: SubRecord) => ({
   token: s.token!, key: decrypt(d.env.KEY_ENCRYPTION_SECRET, s.keyEnc!), packageId: s.packageId, packageName: PACKAGES[s.packageId].name,
@@ -125,8 +131,8 @@ export function handleConfig(env: Partial<Env>) {
     packages: (Object.keys(PACKAGES) as PackageId[]).filter(id => !!env[PACKAGES[id].planEnv as keyof Env]).map(id => ({ id, name: PACKAGES[id].name, priceInr: PACKAGES[id].priceInr, credits: PACKAGES[id].credits })) };
 }
 
-/** 1. Start a subscription. Returns the Razorpay subscription id for Checkout. */
-export async function handleSubscribe(d: Deps, body: unknown, ip = "") {
+/** 1. Start a subscription. Returns the Razorpay subscription id for Checkout. userId links it to an account. */
+export async function handleSubscribe(d: Deps, body: unknown, ip = "", userId?: string) {
   await rateLimit(d, ip, "subscribe", 20);
   const b = (body || {}) as Record<string, unknown>;
   const packageId = b.packageId, name = clean(b.name, 80), email = clean(b.email, 254).toLowerCase(), phone = clean(b.phone, 16).replace(/[\s-]/g, "");
@@ -136,8 +142,9 @@ export async function handleSubscribe(d: Deps, body: unknown, ip = "") {
   const planId = d.env[PACKAGES[packageId].planEnv as keyof Env];
   if (!planId) throw new HttpError(503, "This package isn't available yet.");
   const subscriptionId = await rzpCreateSubscription(d, planId, { packageId, email, app: "ai-hub" });
-  const rec: SubRecord = { subscriptionId, packageId, name, email, phone, status: "created", createdAt: now(d), updatedAt: now(d), periodsPaid: 0, payments: [] };
+  const rec: SubRecord = { subscriptionId, packageId, name, email, phone, userId, status: "created", createdAt: now(d), updatedAt: now(d), periodsPaid: 0, payments: [] };
   await saveSub(d, rec);
+  if (userId) { const ids = (await d.store.get<string[]>(userSubsKey(userId))) || []; await d.store.set(userSubsKey(userId), [...ids, subscriptionId].slice(-20)); }
   return { subscriptionId, keyId: d.env.RAZORPAY_KEY_ID, packageName: PACKAGES[packageId].name, priceInr: PACKAGES[packageId].priceInr };
 }
 
@@ -206,6 +213,14 @@ export async function handleStatus(d: Deps, body: unknown) {
   const s = RZP_ID.test(subscriptionId) ? await loadSub(d, subscriptionId) : null;
   if (!s || !s.token || !safeEqualHex(s.token, token)) throw new HttpError(404, "Not found");
   return { status: s.status, packageId: s.packageId, packageName: PACKAGES[s.packageId].name, credits: PACKAGES[s.packageId].credits };
+}
+
+/** The plan to hand a logged-in user on any device: an active paid one first, otherwise their latest paid one. */
+export async function planForUser(d: Deps, userId: string) {
+  const ids = (await d.store.get<string[]>(userSubsKey(userId))) || [];
+  const subs = (await Promise.all(ids.map(id => loadSub(d, id)))).filter((s): s is SubRecord => !!s && s.userId === userId && !!s.keyHash && s.periodsPaid >= 1);
+  const best = subs.find(s => s.status === "active") || subs.sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  return best ? customerView(d, best) : null;
 }
 
 /* ---------- shared HTTP wrapper ---------- */

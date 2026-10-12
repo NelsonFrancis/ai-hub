@@ -5,6 +5,7 @@ import { store, ui, emit, chat, uid, toast, save, kvSet, el, focusInput, addSpen
 import { API, MODEL_MAP, MODELS, LOCAL, labOf, resolve, defaultModel, newestOf, modeOf, sectorOf, isLocal, localBase, cheapModel, counterpart, routeCandidates, heuristicRoute, LAB_STRENGTH, price, loadLocal, handleOf } from "./catalog";
 import { cleanBackup, validBackup, parseSkill, skillToMd, skillFileName } from "./content";
 import { loadBilling, refreshCredits, refreshPlanStatus } from "./billing";
+import { loadAccount } from "./account";
 
 const S = () => store.S;
 
@@ -412,7 +413,7 @@ export async function restore(f: File) {
     if (!chat()) newChat(); else { restoreDraft(); emit(); } applyTheme(); toast("Backup restored");
   } catch { toast("That file isn't an AI Hub backup"); }
 }
-export async function wipe() { if (!confirm("Delete all chats, bots, memory and your key from this browser?")) return; store.S = blank(); await kvSet("state", store.S); ui.dlg.settings = undefined; newChat(); applyTheme(); toast("All data deleted"); }
+export async function wipe() { if (!confirm(ui.account.user ? "Delete all chats, bots and memory from this browser AND from your synced account? This can't be undone." : "Delete all chats, bots, memory and your key from this browser?")) return; store.S = blank(); await kvSet("state", store.S); ui.dlg.settings = undefined; newChat(); applyTheme(); toast("All data deleted"); }
 
 /* ================= share ================= */
 export const SITE_URL = "https://aihub-kapil.netlify.app/";
@@ -470,7 +471,7 @@ export async function boot() {
   const cached = await kvGet<{ list: Model[] }>("models"); if (cached?.list) setCachedModels(cached.list);
   if (!chat()) { const first = S().chats[0]; if (first) S().current = first.id; else newChat(); }
   restoreDraft(); emit();
-  loadBilling(); if (S().plan) { refreshPlanStatus(); refreshCredits(); }
+  loadBilling(); loadAccount(); if (S().plan) { refreshPlanStatus(); refreshCredits(); }
   if (S().localOn) await loadLocal();
   if (!S().offline) await loadModels();
   // Keep saved choices: an unavailable catalogue or a closed Ollama must not erase them.

@@ -580,3 +580,11 @@ dialog{max-height:100dvh}.sheet{padding:25px;max-width:630px;max-height:90dvh;bo
 
 /* React mount point must fill the viewport like <body> did */
 #root{height:100%}
+
+/* ---------- accounts ---------- */
+.login-sheet .google-btn{min-height:44px;display:flex;justify-content:center;margin:14px 0 4px}
+.or-line{display:flex;align-items:center;gap:12px;color:var(--faint);font-size:12px;margin:14px 0}
+.or-line::before,.or-line::after{content:"";flex:1;height:1px;background:var(--line)}
+.btn.wide{width:100%;justify-content:center}
+.login-fine{font-size:12px;margin-top:14px}
+.acct-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}

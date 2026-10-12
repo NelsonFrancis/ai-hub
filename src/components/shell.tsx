@@ -5,6 +5,7 @@ import { resolve, MODEL_MAP, LOCAL, modeOf, sectorOf } from "../lib/catalog";
 import * as A from "../lib/actions";
 import { Avatar, Icon } from "./ui";
 import { planLine } from "./billing";
+import { AccountButton } from "./account";
 
 /* ---------------- sidebar ---------------- */
 export function Sidebar() {
@@ -43,6 +44,7 @@ export function Sidebar() {
           : <div className="hgroup">{q ? "No chats found" : "A fresh start. Your chats will live here."}</div>}
       </nav>
       <div className="sidefoot"><button className="appearance-link" id="sideAppearance" onClick={() => { ui.dlg.appearance = true; A.closeSide(); }}><span className="colour-orbit" aria-hidden="true" /><span>Appearance<small id="currentPalette">{palette}</small></span><span aria-hidden="true">↗</span></button>
+        <AccountButton />
         <button className="navlink" id="goSettings" onClick={() => A.openSettings()}><Icon n="gear" />Settings</button>
         <div className="spendline" id="spendLine">{S.plan ? planLine(S, u.credits) : sp ? `This month: ${sp < 0.001 ? "under $0.001" : "$" + sp.toFixed(sp < 1 ? 3 : 2)} on OpenRouter` : ""}</div></div>
     </aside>);

@@ -31,11 +31,15 @@ export interface UiState {
     bot?: { id: string | null }; skill?: { id: string | null };
     mem?: boolean; settings?: boolean; appearance?: boolean; guide?: boolean;
     palette?: { q: string; idx: number }; pkg?: string; buy?: { packageId: string }; restore?: boolean;
+    login?: { then?: string }; account?: boolean;
   };
   drop: boolean; rec: boolean; speaking: number | null;
-  billing: { enabled: boolean; keyId?: string; packages: { id: string; name: string; priceInr: number; credits: number }[] } | null;
+  billing: { enabled: boolean; keyId?: string; packages: { id: string; name: string; priceInr: number; credits: number }[]; auth?: { google: string | null; email: boolean } } | null;
   credits: { left: number; total: number } | null; buying: boolean;
+  account: { user: AccountUser | null; checked: boolean };
+  sync: { state: "off" | "syncing" | "ok" | "error" | "paused"; at: number; msg?: string };
 }
+export interface AccountUser { id: string; email: string; name: string; google: boolean }
 
 export const ui: UiState = {
   view: "chat", busy: false, input: "", pendingAtts: [], compareSet: [], mentionTarget: null, editingMessage: null,
@@ -44,6 +48,7 @@ export const ui: UiState = {
   mention: { open: false, opts: [], idx: 0 }, route: { state: "hide", rec: null },
   local: { state: "off", msg: "" }, dlg: {}, drop: false, rec: false, speaking: null,
   billing: null, credits: null, buying: false,
+  account: { user: null, checked: false }, sync: { state: "off", at: 0 },
 };
 
 export const store = { S: blank() };
@@ -103,4 +108,6 @@ export async function kvSet(k: string, v: unknown): Promise<void> {
     t.oncomplete = () => res(); t.onerror = () => { toast("Couldn't save — storage may be full"); res(); };
   });
 }
-export const save = () => kvSet("state", store.S);
+/** Called after every save — chat sync listens here. */
+export const saveListeners = new Set<() => void>();
+export const save = () => { const p = kvSet("state", store.S); saveListeners.forEach(l => l()); return p; };

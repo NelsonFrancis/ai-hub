@@ -9,7 +9,7 @@ const fmt = (n: number) => n.toLocaleString("en-IN");
 export function BuyDialog() {
   const { ui: u } = useStore(); const d = u.dlg.buy; const p = CREDIT_PACKAGES.find(x => x.id === d?.packageId);
   const [f, setF] = useState({ name: "", email: "", phone: "", agree: false });
-  useEffect(() => { if (d) setF(x => ({ ...x, agree: false })); }, [d?.packageId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (d) setF(x => ({ ...x, agree: false, email: x.email || u.account.user?.email || "", name: x.name || u.account.user?.name || "" })); }, [d?.packageId]); // eslint-disable-line react-hooks/exhaustive-deps
   const ok = f.name.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(f.email.trim()) && /^\+?[0-9\s-]{10,16}$/.test(f.phone.trim()) && f.agree;
   return (
     <Dialog id="buyDlg" open={!!p} onClose={() => { ui.dlg.buy = undefined; emit(); }} labelledBy="buyTitle">

@@ -194,7 +194,9 @@ export function Plans() {
           <button className="btn" onClick={() => A.openSettings()}>Plan details</button></div>
         : <div className="plans-status"><div><strong>{live ? "No API key needed" : S.apiKey ? "Your own key is saved" : "Start with your own key"}</strong>
           <p>{live ? "Pick a plan, pay by UPI or card, and start chatting straight away. Everything is set up for you." : S.apiKey ? "Your chats use your OpenRouter account. No AI Hub package is active." : "Monthly packages are not active yet. Connect OpenRouter to chat today."}</p>
-          <p>{live ? <button className="btn" id="restoreOpen" onClick={() => { ui.dlg.restore = true; emit(); }}>Already bought? Restore on this device</button> : "Package credit balance: not available yet."}</p></div>
+          <p>{live ? (u.billing?.auth && (u.billing.auth.google || u.billing.auth.email) && !u.account.user
+            ? <button className="btn" id="loginOpen" onClick={() => { ui.dlg.login = {}; emit(); }}>Already bought? Sign in</button>
+            : <button className="btn" id="restoreOpen" onClick={() => { ui.dlg.restore = true; emit(); }}>Already bought? Restore on this device</button>) : "Package credit balance: not available yet."}</p></div>
           <button className="btn" data-connect onClick={() => A.openSettings()}>{S.apiKey ? "Manage connection" : live ? "Use my own key" : "Connect AI"}</button></div>}
       <div className="plans-heading"><h2>Choose your monthly package</h2><span className="package-badge">{live ? "Pay by UPI or card · cancel any time" : "Preview · Purchases not available"}</span></div>
       <div className="packages-grid">{CREDIT_PACKAGES.map(p => (
@@ -204,7 +206,7 @@ export function Plans() {
           <p className="package-credit">{fmt(p.credits)} credits each month</p><p className="package-tax">Proposed total price, including applicable taxes.</p>
           <ul className="package-features"><li>Use credits across available cloud models</li><li>Compare up to 3 model replies</li><li>Script, shot-list &amp; video-prompt work modes</li><li>Custom bots, memory &amp; file attachments</li></ul>
           {live && u.billing!.packages.some(x => x.id === p.id)
-            ? <button className={`btn ${p.id === "creator" ? "primary" : ""}`} data-buy={p.id} disabled={active && S.plan?.packageId === p.id} onClick={() => { ui.dlg.buy = { packageId: p.id }; emit(); }}>{active && S.plan?.packageId === p.id ? "Your current plan" : `Get ${p.name} · ₹${fmt(p.price)}/month`}</button>
+            ? <button className={`btn ${p.id === "creator" ? "primary" : ""}`} data-buy={p.id} disabled={active && S.plan?.packageId === p.id} onClick={() => { if (u.account.user) ui.dlg.buy = { packageId: p.id }; else ui.dlg.login = { then: p.id }; emit(); }}>{active && S.plan?.packageId === p.id ? "Your current plan" : `Get ${p.name} · ₹${fmt(p.price)}/month`}</button>
             : <button className={`btn ${p.id === "creator" ? "primary" : ""}`} data-package={p.id} onClick={() => { ui.dlg.pkg = p.id; emit(); }}>View {p.name} package <span aria-hidden="true">↗</span></button>}
         </article>))}</div>
       <p className="packages-caption">Both packages are for one person. Pricing and terms will be confirmed before launch. Viewing a package does not start a subscription. Offline AI on your own computer is always free.</p>

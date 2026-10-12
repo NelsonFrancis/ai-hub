@@ -6,6 +6,7 @@ import { Home, Thread, Explore, Plans } from "./components/views";
 import { PickerDialog, ModeDialog, SkillDialog, BotDialog, MemoryDialog, SettingsDialog, AppearanceDialog, CommandPalette, PackageDialog } from "./components/dialogs";
 import { GuideDialog } from "./components/guide";
 import { BuyDialog, RestoreDialog } from "./components/billing";
+import { LoginDialog, AccountDialog } from "./components/account";
 import { chat } from "./lib/state";
 
 export default function App() {
@@ -65,7 +66,7 @@ export default function App() {
         </main>
       </div>
       <Toast />
-      <PickerDialog /><BotDialog /><SkillDialog /><MemoryDialog /><ModeDialog /><CommandPalette /><PackageDialog /><SettingsDialog /><AppearanceDialog /><GuideDialog /><BuyDialog /><RestoreDialog />
+      <PickerDialog /><BotDialog /><SkillDialog /><MemoryDialog /><ModeDialog /><CommandPalette /><PackageDialog /><SettingsDialog /><AppearanceDialog /><GuideDialog /><BuyDialog /><RestoreDialog /><LoginDialog /><AccountDialog />
       <ChatMenu />
     </>
   );

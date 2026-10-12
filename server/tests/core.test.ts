@@ -1,14 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { handleSubscribe, handleActivate, handleWebhook, handleRestore, handleStatus, handleConfig, hmacHex, type Deps, type Store, type SubRecord, HttpError } from "../core";
+import { handleSubscribe, handleActivate, handleWebhook, handleRestore, handleStatus, handleConfig, hmacHex, planForUser, type Deps, type SubRecord, HttpError } from "../core";
+import { memoryStore } from "../memory";
 
 /* ---------- fakes: in-memory storage, OpenRouter and Razorpay ---------- */
-function fakeStore(): Store & { data: Map<string, unknown> } {
-  const data = new Map<string, unknown>();
-  return { data,
-    get: async <T>(k: string) => (data.has(k) ? JSON.parse(JSON.stringify(data.get(k))) as T : null),
-    set: async (k, v, o) => { if (o?.onlyIfNew && data.has(k)) return false; data.set(k, JSON.parse(JSON.stringify(v))); return true; } };
-}
+const fakeStore = () => memoryStore();
 interface OrKey { key: string; hash: string; name: string; limit: number; usage: number; disabled: boolean }
 function fakeWorld() {
   const keys = new Map<string, OrKey>(); const subs: string[] = []; const calls: string[] = [];
@@ -152,6 +148,29 @@ test("status: needs the private token", async () => {
   const a = await handleActivate(w.deps, { subscriptionId, paymentId: "pay_FIRST01", signature: sign("rzp_secret", "pay_FIRST01", subscriptionId) });
   assert.equal((await handleStatus(w.deps, { subscriptionId, token: a.token })).status, "active");
   await rejects(handleStatus(w.deps, { subscriptionId, token: "0".repeat(48) }), 404);
+});
+
+test("accounts: a plan bought while signed in follows the user; unpaid or other users' plans don't", async () => {
+  const w = fakeWorld();
+  assert.equal(await planForUser(w.deps, "u1"), null);
+  const unpaid = await handleSubscribe(w.deps, buyer, "", "u1");
+  assert.equal(await planForUser(w.deps, "u1"), null, "an unpaid checkout is not a plan");
+  const { subscriptionId } = await handleSubscribe(w.deps, buyer, "", "u1");
+  const a = await handleActivate(w.deps, { subscriptionId, paymentId: "pay_FIRST01", signature: sign("rzp_secret", "pay_FIRST01", subscriptionId) });
+  const p = await planForUser(w.deps, "u1");
+  assert.equal(p?.key, a.key); assert.equal(p?.subscriptionId, subscriptionId); assert.notEqual(p?.subscriptionId, unpaid.subscriptionId);
+  assert.equal(await planForUser(w.deps, "u2"), null);
+});
+
+test("lock: a failed key creation doesn't block the customer from activating later", async () => {
+  const w = fakeWorld(); const { subscriptionId } = await handleSubscribe(w.deps, buyer);
+  const body = { subscriptionId, paymentId: "pay_FIRST01", signature: sign("rzp_secret", "pay_FIRST01", subscriptionId) };
+  const realFetch = w.deps.fetch;
+  w.deps.fetch = (async () => Response.json({ error: { message: "down" } }, { status: 503 })) as typeof fetch; // OpenRouter outage
+  await rejects(handleActivate(w.deps, body), 502);
+  w.deps.fetch = realFetch;
+  const a = await handleActivate(w.deps, body);
+  assert.match(a.key, /^sk-or-v1-cust/);
 });
 
 test("rate limit: restore is limited to 10 tries per hour per IP", async () => {

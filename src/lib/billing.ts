@@ -2,13 +2,15 @@
 import { store, ui, emit, save, toast } from "./state";
 import type { Plan } from "../types";
 
-export interface BillingConfig { enabled: boolean; keyId?: string; packages: { id: string; name: string; priceInr: number; credits: number }[] }
-const hosted = () => /^https?:/.test(location.protocol);
+export interface BillingConfig { enabled: boolean; keyId?: string; packages: { id: string; name: string; priceInr: number; credits: number }[]; auth?: { google: string | null; email: boolean } }
+export const hosted = () => /^https?:/.test(location.protocol);
 
-async function api<T>(path: string, body?: unknown): Promise<T> {
-  const r = await fetch(path, body === undefined ? { cache: "no-store" } : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), cache: "no-store" });
+export class ApiError extends Error { constructor(public status: number, msg: string) { super(msg); } }
+/** JSON call to our own server. GET without a body, POST (or `method`) with one. */
+export async function api<T>(path: string, body?: unknown, method = "POST"): Promise<T> {
+  const r = await fetch(path, body === undefined ? { cache: "no-store" } : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), cache: "no-store" });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || `Request failed (${r.status})`);
+  if (!r.ok) throw new ApiError(r.status, j.error || `Request failed (${r.status})`);
   return j as T;
 }
 
@@ -36,16 +38,19 @@ function loadCheckout(): Promise<RzpCtor> {
   return checkoutLoading;
 }
 
-interface ActivateResult { token: string; key: string; packageId: string; packageName: string; credits: number; subscriptionId: string; email: string; status: string }
-function applyPlan(r: ActivateResult, message: string) {
+export interface ActivateResult { token: string; key: string; packageId: string; packageName: string; credits: number; subscriptionId: string; email: string; status: string }
+/** Store a plan (and its capped key) on this device. Without a message it updates quietly, e.g. at start-up. */
+export function applyPlan(r: ActivateResult, message?: string) {
+  const same = store.S.plan?.subscriptionId === r.subscriptionId && store.S.plan.status === r.status && store.S.apiKey === r.key;
   store.S.plan = { packageId: r.packageId, packageName: r.packageName, credits: r.credits, subscriptionId: r.subscriptionId, token: r.token, email: r.email, status: r.status as Plan["status"] };
-  store.S.apiKey = r.key; store.S.offline = false;
-  ui.dlg.buy = undefined; ui.dlg.restore = undefined; ui.buying = false;
-  save(); emit(); toast(message); refreshCredits();
+  store.S.apiKey = r.key; if (!same) store.S.offline = false;
+  if (message) { ui.dlg.buy = undefined; ui.dlg.restore = undefined; ui.buying = false; }
+  save(); emit(); if (message) toast(message); refreshCredits();
 }
 
 export async function buy(packageId: string, name: string, email: string, phone: string) {
   const cfg = ui.billing; if (!cfg?.enabled) { toast("Purchases aren't available yet."); return; }
+  if (!ui.account.user) { ui.dlg.buy = undefined; ui.dlg.login = { then: packageId }; emit(); return; }
   ui.buying = true; emit();
   try {
     const sub = await api<{ subscriptionId: string; keyId: string; packageName: string; priceInr: number }>("/api/subscribe", { packageId, name, email, phone });
@@ -63,7 +68,11 @@ export async function buy(packageId: string, name: string, email: string, phone:
     });
     rzp.on("payment.failed", ev => { ui.buying = false; emit(); toast("Payment failed: " + (ev.error?.description || "please try again.")); });
     rzp.open();
-  } catch (e) { ui.buying = false; emit(); toast((e as Error).message); }
+  } catch (e) {
+    ui.buying = false;
+    if (e instanceof ApiError && e.status === 401) { ui.account.user = null; ui.dlg.buy = undefined; ui.dlg.login = { then: packageId }; } // session expired
+    emit(); toast((e as Error).message);
+  }
 }
 
 export async function restore(email: string, subscriptionId: string) {
