@@ -36,14 +36,24 @@ function afterLogin(r: Me) {
   emit();
 }
 
+/** Show a sign-in problem inside the sign-in window (a toast would be hidden behind it). */
+function loginError(e: unknown) {
+  const msg = e instanceof TypeError ? "Can't reach Perri right now. Check your connection and try again." : (e as Error).message;
+  if (ui.dlg.login) { ui.dlg.login = { ...ui.dlg.login, error: msg }; emit(); } else toast(msg);
+}
+export function clearLoginError() { if (ui.dlg.login?.error) { ui.dlg.login = { ...ui.dlg.login, error: undefined }; emit(); } }
+
 export async function emailStart(email: string) {
-  try { await api("/api/auth/email/start", { email }); return true; } catch (e) { toast((e as Error).message); return false; }
+  clearLoginError();
+  try { await api("/api/auth/email/start", { email }); return true; } catch (e) { loginError(e); return false; }
 }
 export async function emailVerify(email: string, code: string) {
-  try { afterLogin(await api<Me>("/api/auth/email/verify", { email, code })); return true; } catch (e) { toast((e as Error).message); return false; }
+  clearLoginError();
+  try { afterLogin(await api<Me>("/api/auth/email/verify", { email, code })); return true; } catch (e) { loginError(e); return false; }
 }
 async function googleCredential(credential: string) {
-  try { afterLogin(await api<Me>("/api/auth/google", { credential })); } catch (e) { toast((e as Error).message); }
+  clearLoginError();
+  try { afterLogin(await api<Me>("/api/auth/google", { credential })); } catch (e) { loginError(e); }
 }
 
 /* ---------- Google Identity Services (loaded only when the sign-in window opens) ---------- */

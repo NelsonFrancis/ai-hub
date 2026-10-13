@@ -32,7 +32,7 @@ export interface UiState {
     mem?: boolean; settings?: boolean; appearance?: boolean; guide?: boolean;
     palette?: { q: string; idx: number }; pkg?: string; buy?: { packageId: string }; restore?: boolean;
     /** then: continue buying this package after sign-in · resume: send the message that was waiting */
-    login?: { then?: string; resume?: "send" }; account?: boolean;
+    login?: { then?: string; resume?: "send"; error?: string }; account?: boolean;
   };
   drop: boolean; rec: boolean; speaking: number | null;
   billing: import("./billing").BillingConfig | null;

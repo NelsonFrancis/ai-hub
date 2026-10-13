@@ -50,13 +50,32 @@ if (!env.MONGODB_URI) {
 if (!production && !env.GOOGLE_CLIENT_ID) console.warn("[perri] Google sign-in off (no GOOGLE_CLIENT_ID in .env) — only email codes are offered. See SETUP.md step 2.");
 const verifyGoogleIdToken = createGoogleVerifier(fetch);
 
+/** Resend's refusal in plain words, with the usual fix (the raw reply is kept at the end). */
+function explainResendError(status: number, body: string) {
+  let msg = body; try { msg = (JSON.parse(body) as { message?: string }).message || body; } catch { /* not JSON */ }
+  const from = env.EMAIL_FROM || "(EMAIL_FROM is empty)";
+  if (status === 401 || /api key/i.test(msg)) return `Resend rejected RESEND_API_KEY (${status}). Create a new key at resend.com/api-keys. Resend said: ${msg}`;
+  if (/domain.*not verified|verify a domain|testing emails|own email address/i.test(msg))
+    return `Resend won't send from ${from} because its domain isn't verified (${status}). Verify perri.in at resend.com/domains and set EMAIL_FROM to e.g. "Perri <login@perri.in>". Resend said: ${msg}`;
+  if (/from/i.test(msg) && /invalid/i.test(msg)) return `EMAIL_FROM looks invalid: ${from} (${status}). Use the form "Perri <login@perri.in>". Resend said: ${msg}`;
+  return `Resend error ${status}: ${msg}`;
+}
+
 const deps: AppDeps = {
   store: db.store, chats: db.chats, env, fetch,
   verifyGoogle: idToken => verifyGoogleIdToken(idToken, env.GOOGLE_CLIENT_ID),
   sendEmail: async (to, subject, text) => {
-    const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: "Bearer " + env.RESEND_API_KEY, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: env.EMAIL_FROM, to: [to], subject, text }) });
-    if (!r.ok) { console.error("[perri] email failed", r.status, await r.text().catch(() => "")); throw new HttpError(502, "We couldn't send the email. Please try again."); }
+    if (!production) console.log(`[dev email] to ${to}: ${subject}`); // local: the code is always in the terminal too
+    let problem = "";
+    try {
+      const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: "Bearer " + env.RESEND_API_KEY, "Content-Type": "application/json" },
+        body: JSON.stringify({ from: env.EMAIL_FROM, to: [to], subject, text }) });
+      if (!r.ok) problem = explainResendError(r.status, await r.text().catch(() => ""));
+    } catch (e) { problem = "Couldn't reach Resend: " + (e as Error).message; }
+    if (!problem) return;
+    console.error("[perri] Email not sent — " + problem);
+    if (!production) { console.warn("[perri] (development) Continuing anyway: use the code printed above."); return; }
+    throw new HttpError(502, "We couldn't send the email right now. Please try again, or continue with Google.");
   },
 };
 

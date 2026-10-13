@@ -153,9 +153,17 @@ export function Composer() {
 }
 
 /* ---------------- floating bits ---------------- */
+type PopoverEl = HTMLDivElement & { showPopover?: () => void; hidePopover?: () => void };
 export function Toast() {
-  const { ui: u } = useStore();
-  return <div className={`toast ${u.toast.on ? "on" : ""}`} id="toast" role="status"><span>{u.toast.text}</span>{u.toast.action && <button type="button" onClick={() => { const a = u.toast.action!; ui.toast = { ...ui.toast, on: false }; emit(); a.fn(); }}>{u.toast.action.label}</button>}</div>;
+  const { ui: u } = useStore(); const ref = useRef<PopoverEl>(null);
+  // Modal dialogs sit in the browser's top layer, above everything. A "manual" popover joins that layer,
+  // so messages stay visible over an open dialog. Re-showing it puts it above the newest dialog.
+  useEffect(() => { const el = ref.current; if (el?.showPopover) el.setAttribute("popover", "manual"); }, []);
+  useEffect(() => {
+    const el = ref.current; if (!el?.showPopover || !el.hasAttribute("popover")) return;
+    try { el.hidePopover!(); if (u.toast.on) el.showPopover(); } catch { /* already in that state */ }
+  }, [u.toast.on, u.toast.seq]);
+  return <div ref={ref} className={`toast ${u.toast.on ? "on" : ""}`} id="toast" role="status"><span>{u.toast.text}</span>{u.toast.action && <button type="button" onClick={() => { const a = u.toast.action!; ui.toast = { ...ui.toast, on: false }; emit(); a.fn(); }}>{u.toast.action.label}</button>}</div>;
 }
 export function ChatMenu() {
   const { S, ui: u } = useStore(); const ref = useRef<HTMLDivElement>(null);

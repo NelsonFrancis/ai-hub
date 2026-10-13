@@ -31,15 +31,16 @@ export function LoginDialog() {
         {auth?.google && auth.email && <div className="or-line"><span>or</span></div>}
         {auth?.email && (step === "email"
           ? <form onSubmit={e => { e.preventDefault(); if (!busy) send(); }}>
-              <div className="f"><label htmlFor="loginEmail">Email</label><input id="loginEmail" type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" /></div>
+              <div className="f"><label htmlFor="loginEmail">Email</label><input id="loginEmail" type="email" autoComplete="email" required value={email} onChange={e => { setEmail(e.target.value); Acc.clearLoginError(); }} placeholder="you@example.com" /></div>
               <button className="btn primary wide" type="submit" disabled={busy || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim())}>{busy ? "Sending…" : "Email me a sign-in code"}</button>
             </form>
           : <form onSubmit={e => { e.preventDefault(); if (!busy) verify(); }}>
               <p className="lead">We sent a 6-digit code to <b>{email.trim()}</b>. It works for 10 minutes. Check your spam folder if it isn't there.</p>
-              <div className="f"><label htmlFor="loginCode">Sign-in code</label><input id="loginCode" inputMode="numeric" autoComplete="one-time-code" maxLength={7} required value={code} onChange={e => setCode(e.target.value.replace(/[^\d ]/g, ""))} placeholder="123456" /></div>
+              <div className="f"><label htmlFor="loginCode">Sign-in code</label><input id="loginCode" inputMode="numeric" autoComplete="one-time-code" maxLength={7} required value={code} onChange={e => { setCode(e.target.value.replace(/[^\d ]/g, "")); Acc.clearLoginError(); }} placeholder="123456" /></div>
               <button className="btn primary wide" type="submit" disabled={busy || code.replace(/\s/g, "").length !== 6}>{busy ? "Checking…" : "Sign in"}</button>
               <div className="row" style={{ gap: 8, marginTop: 8 }}><button type="button" className="btn" onClick={() => setStep("email")}>Use a different email</button><button type="button" className="btn" disabled={busy} onClick={send}>Send a new code</button></div>
             </form>)}
+        {d.error && <p className="login-error" role="alert" id="loginError">{d.error}</p>}
         <p className="lead login-fine">By signing in you agree to the <a href="terms.html" target="_blank" rel="noopener">Terms</a> and <a href="privacy.html" target="_blank" rel="noopener">Privacy policy</a>.</p>
         <div className="row"><span style={{ flex: 1 }} /><button type="button" className="btn" data-close onClick={close}>{d.then || d.resume ? "Not now" : "Close"}</button></div>
       </div>}
