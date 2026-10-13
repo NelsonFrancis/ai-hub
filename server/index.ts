@@ -3,7 +3,7 @@
    Hosted: `npm start` with the variables set in the dashboard. */
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
-import { OAuth2Client } from "google-auth-library";
+import { createGoogleVerifier } from "./google";
 import { connectMongo } from "./mongo";
 import { memoryStore, memoryChats } from "./memory";
 import { createApp } from "./app";
@@ -48,15 +48,11 @@ if (!env.MONGODB_URI) {
   }
 }
 if (!production && !env.GOOGLE_CLIENT_ID) console.warn("[perri] Google sign-in off (no GOOGLE_CLIENT_ID in .env) — only email codes are offered. See SETUP.md step 2.");
-const google = new OAuth2Client();
+const verifyGoogleIdToken = createGoogleVerifier(fetch);
 
 const deps: AppDeps = {
   store: db.store, chats: db.chats, env, fetch,
-  verifyGoogle: async idToken => {
-    const t = await google.verifyIdToken({ idToken, audience: env.GOOGLE_CLIENT_ID });
-    const p = t.getPayload(); if (!p?.sub || !p.email) throw new Error("no profile");
-    return { sub: p.sub, email: p.email, emailVerified: !!p.email_verified, name: p.name || "" };
-  },
+  verifyGoogle: idToken => verifyGoogleIdToken(idToken, env.GOOGLE_CLIENT_ID),
   sendEmail: async (to, subject, text) => {
     const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: "Bearer " + env.RESEND_API_KEY, "Content-Type": "application/json" },
       body: JSON.stringify({ from: env.EMAIL_FROM, to: [to], subject, text }) });
