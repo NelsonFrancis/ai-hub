@@ -5,6 +5,7 @@ import { resolve, MODEL_MAP, LOCAL, modeOf, sectorOf } from "../lib/catalog";
 import * as A from "../lib/actions";
 import { Avatar, Icon } from "./ui";
 import { planLine } from "./billing";
+import { Logo } from "./logo";
 import { AccountButton } from "./account";
 
 /* ---------------- sidebar ---------------- */
@@ -22,7 +23,7 @@ export function Sidebar() {
   const pickSideBot = (ref: string) => { const c = chat(); if (c && !c.messages.length && u.view === "chat") A.setChatBot(ref); else { A.touchRecent(ref); A.newChat(ref); } A.closeSide(); };
   return (
     <aside id="side" aria-label="Sidebar" className={u.sideOpen ? "open" : ""} {...(mobile && !u.sideOpen ? { inert: "" as unknown as boolean } : {})}>
-      <div className="brand"><span className="logo" aria-hidden="true">✳</span><span>AI Hub<small>YOUR CREATIVE WORKSPACE</small></span><button id="closeSide" className="side-close" aria-label="Close sidebar" onClick={A.closeSide}>×</button></div>
+      <div className="brand"><span className="logo" aria-hidden="true"><Logo size={40} /></span><span>Perri<small>YOUR CREATIVE WORKSPACE</small></span><button id="closeSide" className="side-close" aria-label="Close sidebar" onClick={A.closeSide}>×</button></div>
       <button className="newchat" id="newChat" onClick={() => A.newChat()}><Icon n="plus" />New chat<kbd id="kbdNew">{isMac ? "⌘⇧O" : "Ctrl⇧O"}</kbd></button>
       <button className="navlink" id="goSearch" onClick={() => { A.closeSide(); ui.dlg.palette = { q: "", idx: 0 }; emit(); }}><Icon n="search" />Search<span className="count" id="kbdPal">{isMac ? "⌘K" : "Ctrl K"}</span></button>
       <button className="navlink" id="goExplore" aria-current={u.view === "explore" ? "page" : "false"} onClick={() => A.goView("explore")}><Icon n="compass" />Explore models &amp; bots</button>
@@ -53,7 +54,7 @@ export function Sidebar() {
 export function Topbar() {
   const { S, ui: u } = useStore(); const c = chat();
   const title = u.view === "plans" ? "Plans & credits" : u.view === "explore" ? "Explore" : c?.title || "New chat";
-  useEffect(() => { document.title = (u.view === "chat" && !c?.title ? "Your creative workspace" : title) + " · AI Hub"; });
+  useEffect(() => { document.title = (u.view === "chat" && !c?.title ? "Your creative workspace" : title) + " · Perri"; });
   const online = navigator.onLine !== false;
   const label = S.plan ? (S.plan.status === "active" ? `${S.plan.packageName} plan` : "Plan not active") : S.offline ? (LOCAL.length ? "Offline · local AI" : "Offline · no local AI") : !online ? (LOCAL.length ? "Offline · local AI ready" : "Offline") : LOCAL.length ? "Local AI ready" : "Get started";
   return (

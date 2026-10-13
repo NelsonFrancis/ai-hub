@@ -20,9 +20,9 @@ export function LoginDialog() {
   return (
     <Dialog id="loginDlg" open={!!d} onClose={close} labelledBy="loginTitle">
       {d && <div className="sheet login-sheet">
-        <h2 id="loginTitle">{d.resume ? "Sign in to start chatting" : d.then ? "Sign in to buy a plan" : "Sign in to AI Hub"}</h2>
+        <h2 id="loginTitle">{d.resume ? "Sign in to start chatting" : d.then ? "Sign in to buy a plan" : "Sign in to Perri"}</h2>
         <p className="lead">{d.resume ? "It's free. If you already have a plan, it's ready instantly — otherwise you can pick one next. Your message is saved." : d.then ? "Your plan is linked to your account, so it works on your phone and computer without any keys or receipts." : "Keep your chats, memory and bots in sync on all your devices. Your chats stay private."}</p>
-        {down && <div className="lead dev-hint" id="serverDown">Can't reach the AI Hub server right now, so sign-in isn't available. Check your connection and try again.
+        {down && <div className="lead dev-hint" id="serverDown">Can't reach the Perri server right now, so sign-in isn't available. Check your connection and try again.
           <div style={{ marginTop: 8 }}><button type="button" className="btn" onClick={() => B.loadBilling()}>Try again</button></div></div>}
         {none && <p className="lead">Sign-in isn't set up on this site yet.</p>}
         {!down && !auth?.google && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && // developers only — real visitors never see this

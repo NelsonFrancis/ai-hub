@@ -16,7 +16,7 @@ const env = process.env as unknown as AppEnv & { MONGODB_URI?: string; MONGODB_D
 
 if (production) {
   const missing = ["MONGODB_URI", "SESSION_SECRET"].filter(k => !(env as unknown as Record<string, string | undefined>)[k]);
-  if (missing.length) { console.error("[ai-hub] Missing environment variables: " + missing.join(", ") + " — set them in your host's dashboard (see .env.example)"); process.exit(1); }
+  if (missing.length) { console.error("[perri] Missing environment variables: " + missing.join(", ") + " — set them in your host's dashboard (see .env.example)"); process.exit(1); }
 } else if (!env.SESSION_SECRET) {
   env.SESSION_SECRET = randomBytes(32).toString("hex"); // dev only: sign-ins last until the server restarts
 }
@@ -34,20 +34,20 @@ function explainMongoError(e: unknown) {
 }
 let db: Awaited<ReturnType<typeof connectMongo>> | ReturnType<typeof inMemory>;
 if (!env.MONGODB_URI) {
-  console.warn("[ai-hub] No MONGODB_URI — using temporary in-memory storage. Accounts and synced chats are lost when the server stops.\n" +
+  console.warn("[perri] No MONGODB_URI — using temporary in-memory storage. Accounts and synced chats are lost when the server stops.\n" +
     "         To use MongoDB: copy .env.example to .env and fill in MONGODB_URI (see SETUP.md).");
   db = inMemory();
 } else {
-  console.log("[ai-hub] Connecting to MongoDB…");
-  try { db = await connectMongo(env.MONGODB_URI, env.MONGODB_DB || "aihub"); console.log("[ai-hub] MongoDB connected."); }
+  console.log("[perri] Connecting to MongoDB…");
+  try { db = await connectMongo(env.MONGODB_URI, env.MONGODB_DB || "aihub"); console.log("[perri] MongoDB connected."); }
   catch (e) {
-    console.error("[ai-hub] " + explainMongoError(e));
+    console.error("[perri] " + explainMongoError(e));
     if (production) process.exit(1);
-    console.warn("[ai-hub] Continuing with temporary in-memory storage so you can keep working (development only).");
+    console.warn("[perri] Continuing with temporary in-memory storage so you can keep working (development only).");
     db = inMemory();
   }
 }
-if (!production && !env.GOOGLE_CLIENT_ID) console.warn("[ai-hub] Google sign-in off (no GOOGLE_CLIENT_ID in .env) — only email codes are offered. See SETUP.md step 2.");
+if (!production && !env.GOOGLE_CLIENT_ID) console.warn("[perri] Google sign-in off (no GOOGLE_CLIENT_ID in .env) — only email codes are offered. See SETUP.md step 2.");
 const google = new OAuth2Client();
 
 const deps: AppDeps = {
@@ -60,18 +60,18 @@ const deps: AppDeps = {
   sendEmail: async (to, subject, text) => {
     const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: "Bearer " + env.RESEND_API_KEY, "Content-Type": "application/json" },
       body: JSON.stringify({ from: env.EMAIL_FROM, to: [to], subject, text }) });
-    if (!r.ok) { console.error("[ai-hub] email failed", r.status, await r.text().catch(() => "")); throw new HttpError(502, "We couldn't send the email. Please try again."); }
+    if (!r.ok) { console.error("[perri] email failed", r.status, await r.text().catch(() => "")); throw new HttpError(502, "We couldn't send the email. Please try again."); }
   },
 };
 
 const app = createApp(deps, { distDir: process.env.DIST_DIR || "dist", secureCookies: production, devEmail: !production, health: db.ping });
 const port = Number(env.PORT) || 8080;
-const server = createServer((req, res) => { app(req, res).catch(e => { console.error("[ai-hub]", e); if (!res.headersSent) res.writeHead(500); res.end(); }); });
+const server = createServer((req, res) => { app(req, res).catch(e => { console.error("[perri]", e); if (!res.headersSent) res.writeHead(500); res.end(); }); });
 server.on("error", (e: NodeJS.ErrnoException) => {
-  console.error(e.code === "EADDRINUSE" ? `[ai-hub] Port ${port} is already in use — is another copy of the server running? Close it, or set PORT in .env.` : e);
+  console.error(e.code === "EADDRINUSE" ? `[perri] Port ${port} is already in use — is another copy of the server running? Close it, or set PORT in .env.` : e);
   process.exit(1);
 });
-server.listen(port, () => console.log(`[ai-hub] API listening on http://localhost:${port}${production ? "" : " (development)"}`));
+server.listen(port, () => console.log(`[perri] API listening on http://localhost:${port}${production ? "" : " (development)"}`));
 
 const stop = () => { server.close(() => db.close().finally(() => process.exit(0))); setTimeout(() => process.exit(0), 8000).unref(); };
 process.on("SIGTERM", stop); process.on("SIGINT", stop);

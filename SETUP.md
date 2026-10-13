@@ -21,24 +21,24 @@ The app creates its collections and indexes itself on first start:
 - `chats` holds synced chats.
 
 ## 2. Google sign-in (10 min)
-1. Go to https://console.cloud.google.com and create a project, e.g. "AI Hub".
+1. Go to https://console.cloud.google.com and create a project, e.g. "Perri".
 2. **APIs & Services → OAuth consent screen.** Choose External, then fill in:
    - app name and support email
    - logo
-   - your privacy policy URL (`https://YOUR-SITE/privacy.html`)
-   - your terms URL (`https://YOUR-SITE/terms.html`)
+   - your privacy policy URL (`https://perri.in/privacy.html`)
+   - your terms URL (`https://perri.in/terms.html`)
    
    Scopes: only the defaults (email, profile, openid). Publish the app when you go live.
 3. **Credentials → Create credentials → OAuth client ID → Web application.**
-   - **Authorised JavaScript origins:** `http://localhost:5173`, `http://localhost:8080`, `https://ai-hub-XXXX.onrender.com` and your own domain (after step 6).
+   - **Authorised JavaScript origins:** `http://localhost:5173`, `http://localhost:8080`, `https://perri.in`, `https://www.perri.in` and `https://ai-hub-XXXX.onrender.com` (your Render address, for testing before the domain is live).
    - No redirect URIs are needed.
 4. Copy the **Client ID** (ends in `.apps.googleusercontent.com`). This is `GOOGLE_CLIENT_ID`. No client secret is needed.
 
 ## 3. Email sign-in codes with Resend (10 min, needs a domain)
 1. Sign up at https://resend.com. The free tier covers 3,000 emails a month.
-2. **Domains → Add domain** (e.g. `yourdomain.com`), then add the DNS records it shows at your domain registrar and wait for "Verified".
+2. **Domains → Add domain** → `perri.in`, then add the DNS records it shows at your domain registrar and wait for "Verified".
 3. **API keys → Create.** This is `RESEND_API_KEY`.
-4. `EMAIL_FROM` is e.g. `AI Hub <login@yourdomain.com>`.
+4. `EMAIL_FROM` is e.g. `Perri <login@perri.in>`. It must be on the verified domain.
 
 No domain yet? Skip this step. Google sign-in still works, and the email option simply doesn't appear.
 
@@ -50,7 +50,7 @@ No domain yet? Skip this step. Google sign-in still works, and the email option 
 ## 5. Razorpay (20 min, Test Mode first)
 1. **Account & Settings → API keys → Generate.** These are `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`.
 2. **To sell outside India:** ask Razorpay (Dashboard → Account & Settings → International payments, or support) to **enable International Payments, including international cards on Subscriptions**. KYC must be complete. Until this is approved, only INR purchases will work.
-3. You do **not** create plans. The server creates "AI Hub Starter", "AI Hub Pro" and so on in each currency automatically, the first time a customer picks it. They appear under Subscriptions → Plans.
+3. You do **not** create plans. The server creates "Perri Starter", "Perri Pro" and so on in each currency automatically, the first time a customer picks it. They appear under Subscriptions → Plans.
 4. The webhook is created in step 7, after the site has a URL.
 
 Good to know:
@@ -63,13 +63,16 @@ Good to know:
    - `SESSION_SECRET` is generated for you.
    - For `KEY_ENCRYPTION_SECRET`, type 40 or more random characters and **save a copy somewhere safe**. Changing it later makes stored customer keys unreadable.
 4. When the deploy finishes, open `https://ai-hub-XXXX.onrender.com/api/health`. It should show `{"ok":true}`.
-5. Optional: add your own domain under **Settings → Custom domains**. Then add it to Google's authorised origins (step 2.3).
+5. **Connect perri.in:** in Render go to **Settings → Custom domains** and add both `perri.in` and `www.perri.in`.
+   - At your domain registrar, add the DNS records Render shows: usually an `A` record for `perri.in` and a `CNAME` for `www`.
+   - Wait for Render to show "Verified". Render then issues the HTTPS certificate on its own.
+   - Check that https://perri.in/api/health shows `{"ok":true}`.
 
 Use the **Starter** instance (about $7/month) for real customers. Free instances go to sleep, which makes Razorpay webhooks and the first sign-in of the day slow.
 
 ## 7. Razorpay webhook (5 min)
 1. **Webhooks → Add new webhook.**
-   - URL: `https://YOUR-SITE/api/razorpay-webhook`
+   - URL: `https://perri.in/api/razorpay-webhook`
    - Secret: type a long random password. Add it in Render as `RAZORPAY_WEBHOOK_SECRET`, then redeploy.
 2. Events:
    - `subscription.charged`
@@ -84,7 +87,7 @@ Use the **Starter** instance (about $7/month) for real customers. Free instances
 1. Open the site → **Sign in to sync** → Continue with Google, or use an email code.
 2. Start a chat. Open the site on your phone, sign in, and check the chat appears within a minute.
 3. **Plans & credits → Get Starter** (INR) → pay with a Razorpay **test** UPI ID or test card. The app should say the Starter plan is active.
-4. In OpenRouter → Keys you'll see "AI Hub · Starter · you@email" with a $1.40 limit. In Razorpay → Subscriptions → Plans you'll see "AI Hub Starter" in INR.
+4. In OpenRouter → Keys you'll see "Perri · Starter · you@email" with a $1.40 limit. In Razorpay → Subscriptions → Plans you'll see "Perri Starter" in INR.
 5. Switch the currency on the Plans page to USD and buy again with an **international test card**. A USD plan appears in Razorpay. This only works once international payments are enabled.
 6. On your phone, refresh. The plan is there with no restore step needed.
 7. In Razorpay, cancel the test subscriptions. The key becomes **disabled** within seconds.

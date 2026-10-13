@@ -87,7 +87,7 @@ export async function buy(packageId: string, name: string, email: string, phone:
     const sub = await api<{ subscriptionId: string; keyId: string; packageName: string; price: number; currency: Currency }>("/api/subscribe", { packageId, name, email, phone, currency });
     const Razorpay = await loadCheckout();
     const rzp = new Razorpay({
-      key: sub.keyId, subscription_id: sub.subscriptionId, name: "AI Hub", description: `${sub.packageName} plan · ${fmtPrice(sub.price, sub.currency)}/month`,
+      key: sub.keyId, subscription_id: sub.subscriptionId, name: "Perri", image: new URL("logo.png", location.href).href, description: `${sub.packageName} plan · ${fmtPrice(sub.price, sub.currency)}/month`,
       prefill: { name, email, contact: phone }, theme: { color: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#3F51B5" },
       modal: { ondismiss: () => { ui.buying = false; emit(); } },
       handler: async (resp: RzpResponse) => {

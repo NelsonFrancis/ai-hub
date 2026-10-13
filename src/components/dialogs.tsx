@@ -178,7 +178,7 @@ export function SettingsDialog() {
         <p className="lead" style={{ margin: "4px 0" }}>Subscription ID: <code>{S.plan.subscriptionId}</code> · {S.plan.email}<br />Manage or cancel using the link in your Razorpay email.</p>
         <div className="row" style={{ gap: 8 }}><button type="button" className="btn" onClick={() => { B.refreshPlanStatus(); B.refreshCredits(); }}>Refresh</button><button type="button" className="btn" onClick={() => { ui.dlg.settings = undefined; A.goView("plans"); }}>Change plan</button>{!u.account.user && <button type="button" className="btn danger" id="removePlan" onClick={B.removePlanFromDevice}>Remove from this device</button>}</div></div>}
       {!S.plan && <div className="localbox" id="cloudCard"><h3>✦ Cloud AI <span className="offline-badge">With a plan</span></h3>
-        <p className="lead" style={{ margin: "4px 0" }}>ChatGPT, Claude, Gemini and more come with an AI Hub plan. No keys or setup: pay once a month and start chatting.</p>
+        <p className="lead" style={{ margin: "4px 0" }}>ChatGPT, Claude, Gemini and more come with a Perri plan. No keys or setup: pay once a month and start chatting.</p>
         <div className="row" style={{ gap: 8 }}><button type="button" className="btn primary" id="settingsSeePlans" onClick={() => { ui.dlg.settings = undefined; A.goView("plans"); }}>See plans</button>
           {!u.account.user && (u.billing?.auth?.google || u.billing?.auth?.email) && <button type="button" className="btn" onClick={() => { ui.dlg.settings = undefined; ui.dlg.login = {}; emit(); }}>Already bought? Sign in</button>}</div></div>}
       <div className="localbox" id="localBox">
@@ -192,7 +192,7 @@ export function SettingsDialog() {
         <label className="switch"><span>Offline mode<small>Use only local models. Nothing is sent to the internet. Cloud models and auto-memory pause; ✦ still picks a model and skill using built-in rules.</small></span><input type="checkbox" id="offlineMode" checked={S.offline} onChange={e => A.setOffline(e.target.checked, url)} /></label>
         <button type="button" className="btn primary" id="openGuide" style={{ marginTop: 8 }} onClick={() => { ui.dlg.guide = true; emit(); }}>📋 Step-by-step setup guide — space &amp; requirements</button>
       </div>
-      <button type="button" className="settings-appearance" id="shareApp" onClick={A.shareApp}><span aria-hidden="true" style={{ fontSize: 18 }}>💬</span><span>Share AI Hub on WhatsApp</span><span aria-hidden="true">↗</span></button>
+      <button type="button" className="settings-appearance" id="shareApp" onClick={A.shareApp}><span aria-hidden="true" style={{ fontSize: 18 }}>💬</span><span>Share Perri on WhatsApp</span><span aria-hidden="true">↗</span></button>
       <button type="button" className="settings-appearance" id="settingsAppearance" onClick={() => { ui.dlg.appearance = true; emit(); }}><span className="colour-orbit" aria-hidden="true" /><span>Colours &amp; appearance</span><span aria-hidden="true">↗</span></button>
       <div className="f"><label htmlFor="voiceLang">Voice typing language</label><select id="voiceLang" value={voice} onChange={e => setVoice(e.target.value)}><option value="en-IN">English (India)</option><option value="hi-IN">Hindi</option><option value="en-US">English (US)</option><option value="mr-IN">Marathi</option></select></div>
       <div className="f"><label htmlFor="sysExtra">Instructions for every AI (optional)</label><textarea id="sysExtra" rows={3} placeholder="e.g. Be concise. Use Indian number formats. Reply in English unless I write in Hindi." value={sys} onChange={e => setSys(e.target.value)} /></div>
@@ -235,7 +235,7 @@ export function CommandPalette() {
     const q = d.q.trim().toLowerCase(); const dark = document.documentElement.dataset.theme === "dark";
     const actions: [string, string, () => void][] = [["New chat", "＋", () => A.newChat()], ["Explore bots and models", "🧭", () => A.goView("explore")], ["Plans and credits", "◈", () => A.goView("plans")],
       ["Compare models", "⚖", () => { ui.view = "chat"; A.openPicker("compare"); }], ["Create a bot", "🤖", () => { ui.dlg.bot = { id: null }; emit(); }], ["Create a portable skill", "🧩", () => { ui.dlg.skill = { id: null }; emit(); }],
-      ["Memory", "💡", () => { ui.dlg.mem = true; emit(); }], ["Settings", "⚙", A.openSettings], ["Set up offline AI — Llama, Qwen, Gemma", "🦙", () => { ui.dlg.guide = true; emit(); }], ["Share AI Hub on WhatsApp", "💬", A.shareApp],
+      ["Memory", "💡", () => { ui.dlg.mem = true; emit(); }], ["Settings", "⚙", A.openSettings], ["Set up offline AI — Llama, Qwen, Gemma", "🦙", () => { ui.dlg.guide = true; emit(); }], ["Share Perri on WhatsApp", "💬", A.shareApp],
       [`Switch to ${dark ? "light" : "dark"} mode`, "◐", () => A.setTheme(dark ? "light" : "dark")]];
     actions.filter(a => !q || a[0].toLowerCase().includes(q)).forEach(a => items.push({ g: "Actions", ic: <span className="ic">{a[1]}</span>, t: a[0], fn: a[2] }));
     if (q) [...MODES.map(m => modeOf(m.id)), ...S.skills.map(k => modeOf(k.id))].filter(m => (m.name + " " + m.desc + " " + (m.sector === "mine" ? "" : sectorOf(m.sector)[1])).toLowerCase().includes(q)).slice(0, 6)

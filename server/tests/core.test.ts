@@ -186,7 +186,7 @@ test("plans: each tier + currency gets its own Razorpay plan, created once and r
   const eur = { ...buyer, packageId: "pro", currency: "EUR" };
   const results = await Promise.all([handleSubscribe(w.deps, eur), handleSubscribe(w.deps, eur), handleSubscribe(w.deps, eur)]);
   assert.equal(w.plans.length, 1, "one plan for Pro in EUR");
-  assert.deepEqual(w.plans[0].item, { name: "AI Hub Pro", amount: 5500, currency: "EUR", description: "3,000,000 credits every month" });
+  assert.deepEqual(w.plans[0].item, { name: "Perri Pro", amount: 5500, currency: "EUR", description: "3,000,000 credits every month" });
   assert.deepEqual(results.map(r => [r.price, r.currency]), [[55, "EUR"], [55, "EUR"], [55, "EUR"]]);
   await handleSubscribe(w.deps, { ...buyer, packageId: "pro", currency: "USD" });
   await handleSubscribe(w.deps, { ...buyer, packageId: "pro" }); // no currency: INR

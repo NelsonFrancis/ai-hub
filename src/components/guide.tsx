@@ -74,7 +74,7 @@ export function GuideDialog() {
       <tr><th>Processor</th><td>64-bit, from about 2015 or newer</td><td>8+ cores or Apple M-series</td><td>{dev.cores ? dev.cores + " threads" : "—"}</td></tr>
       <tr><th>Graphics card</th><td>Not required</td><td>Apple M-series, or NVIDIA with 6 GB+ memory (3–10× faster)</td><td className={kind === "apple" || kind === "nvidia" ? "g-ok" : ""}>{kind === "apple" ? "Apple chip ✓" : kind === "nvidia" ? "NVIDIA ✓" : kind ? "Works, slower" : "—"}</td></tr>
       <tr><th>Internet</th><td colSpan={3}>Only needed once, to download Ollama and models. After that everything works offline.</td></tr>
-      <tr><th>Browser</th><td colSpan={3}>Chrome or Edge recommended for connecting AI Hub to Ollama.</td></tr>
+      <tr><th>Browser</th><td colSpan={3}>Chrome or Edge recommended for connecting Perri to Ollama.</td></tr>
     </tbody></table></div>
     <div className="g-note">How fast? On a 16 GB laptop a 7B model writes roughly a paragraph every few seconds. Without a graphics card, expect it to be slower.</div>
   </>;
@@ -109,11 +109,11 @@ export function GuideDialog() {
     <div className="g-total" role="status"><span>Free space you need{picks.length ? ` for Ollama + ${picks.length} model${picks.length > 1 ? "s" : ""}` : ""}<br /><span className="lead" style={{ margin: 0 }}>Check free space: {o.disk}</span></span><b>≈ {gb(total)}</b></div>
   </>;
   if (step === 4) body = <>
-    <h3>5 · Allow AI Hub to talk to Ollama (one time)</h3>{osSeg}
+    <h3>5 · Allow Perri to talk to Ollama (one time)</h3>{osSeg}
     <p>For safety, Ollama only accepts requests from apps you allow. Run this once:</p>
     <ol className="g-ol"><li>Open {o.term} and run:<Cmd c={o.origins} label="permission command" /></li><li>Restart Ollama: {o.restart}</li></ol>
-    <div className="g-note">This allows apps on your computer, such as this AI Hub page, to use your local models. Your models and chats still never leave your computer.</div>
-    <div className="g-note">Using LM Studio instead? Open its <b>Developer / Local server</b> tab, start the server and switch on <b>Enable CORS</b>. Then choose “LM Studio” in AI Hub's settings.</div>
+    <div className="g-note">This allows apps on your computer, such as this Perri page, to use your local models. Your models and chats still never leave your computer.</div>
+    <div className="g-note">Using LM Studio instead? Open its <b>Developer / Local server</b> tab, start the server and switch on <b>Enable CORS</b>. Then choose “LM Studio” in Perri's settings.</div>
   </>;
   if (step === 5) body = <>
     <h3>6 · Connect and test</h3><p>Make sure Ollama is open, then:</p>

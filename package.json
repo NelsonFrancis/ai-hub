@@ -1,7 +1,7 @@
 {
   "name": "ai-hub",
   "version": "1.0.0",
-  "description": "AI Hub — every AI in one place, plus free offline AI. React + TypeScript, Node server with MongoDB and Razorpay.",
+  "description": "Perri — every AI in one place, plus free offline AI. React + TypeScript, Node server with MongoDB and Razorpay.",
   "scripts": {
     "dev": "node dev/dev.mjs",
     "dev:web": "vite",

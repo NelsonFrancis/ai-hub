@@ -1,4 +1,4 @@
-/* Core data types for AI Hub. */
+/* Core data types for Perri. */
 export type Sector = [id: string, name: string, icon: string, color: string];
 
 export interface Bot {

@@ -65,8 +65,8 @@ export async function startEmailLogin(d: AppDeps, body: unknown, ip = "") {
   await rateLimit(d, email, "otp-email", 5);
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
   await d.store.set(K.otp(email), { hash: hmacHex(secret(d), email + ":" + code), tries: 0 }, { ttlSec: OTP_MINUTES * 60 });
-  await d.sendEmail(email, `${code} is your AI Hub sign-in code`,
-    `Your AI Hub sign-in code is ${code}\n\nIt works for ${OTP_MINUTES} minutes. If you didn't ask for it, you can ignore this email.`);
+  await d.sendEmail(email, `${code} is your Perri sign-in code`,
+    `Your Perri sign-in code is ${code}\n\nIt works for ${OTP_MINUTES} minutes. If you didn't ask for it, you can ignore this email.`);
   return { sent: true };
 }
 

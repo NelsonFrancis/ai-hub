@@ -1,4 +1,4 @@
-/* AI Hub billing core — platform-independent so it can be unit-tested.
+/* Perri billing core — platform-independent so it can be unit-tested.
    Flow: customer pays (Razorpay Subscription) → we create a capped OpenRouter key →
    app receives it automatically → renewals refresh the allowance → non-payment disables the key. */
 import { createHmac, timingSafeEqual, randomBytes, createCipheriv, createDecipheriv, createHash } from "node:crypto";
@@ -117,7 +117,7 @@ async function ensureKey(d: Deps, sub: SubRecord): Promise<SubRecord> {
   const reload = async () => { const s = await loadSub(d, sub.subscriptionId); return s?.keyHash ? s : null; };
   return createOnce(d, "lock:" + sub.subscriptionId, reload, async () => {
     const fresh = (await loadSub(d, sub.subscriptionId)) || sub;
-    const { key, hash } = await orCreateKey(d, `AI Hub · ${tier(fresh.packageId).name} · ${fresh.email}`, tierUsd(fresh.packageId));
+    const { key, hash } = await orCreateKey(d, `Perri · ${tier(fresh.packageId).name} · ${fresh.email}`, tierUsd(fresh.packageId));
     const updated: SubRecord = { ...fresh, keyHash: hash, keyEnc: encrypt(d.env.KEY_ENCRYPTION_SECRET, key), token: fresh.token || randomBytes(24).toString("hex") };
     await saveSub(d, updated); return updated;
   }, "Activation is still in progress. Please try again in a moment.");
@@ -131,7 +131,7 @@ async function ensureRzpPlan(d: Deps, id: PackageId, currency: Currency): Promis
   const existing = await d.store.get<string>(k); if (existing) return existing;
   return createOnce(d, "lock:" + k, () => d.store.get<string>(k), async () => {
     const planId = await rzpPost(d, "/plans", { period: "monthly", interval: 1, notes: { tier: id, app: "ai-hub" },
-      item: { name: `AI Hub ${t.name}`, amount, currency, description: `${t.credits.toLocaleString("en-US")} credits every month` } });
+      item: { name: `Perri ${t.name}`, amount, currency, description: `${t.credits.toLocaleString("en-US")} credits every month` } });
     await d.store.set(k, planId); return planId;
   }, "Setting up this plan — please try again in a moment.");
 }
@@ -246,7 +246,7 @@ export async function respond(fn: () => Promise<unknown>) {
   try { return Response.json(await fn(), { headers: { "Cache-Control": "no-store" } }); }
   catch (e) {
     const err = e as HttpError; const status = err instanceof HttpError ? err.status : 500;
-    if (status >= 500) console.error("[ai-hub]", err);
+    if (status >= 500) console.error("[perri]", err);
     return Response.json({ error: status >= 500 && !(err instanceof HttpError) ? "Something went wrong. Please try again." : err.message }, { status, headers: { "Cache-Control": "no-store" } });
   }
 }

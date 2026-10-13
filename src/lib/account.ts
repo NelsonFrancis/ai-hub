@@ -84,7 +84,7 @@ export async function logoutAccount() {
 }
 export async function deleteAccount() {
   const email = ui.account.user?.email; if (!email) return;
-  const typed = prompt(`This permanently deletes your AI Hub account and every chat, memory and bot synced to it. Chats in this browser stay.\n\nType your email (${email}) to confirm:`);
+  const typed = prompt(`This permanently deletes your Perri account and every chat, memory and bot synced to it. Chats in this browser stay.\n\nType your email (${email}) to confirm:`);
   if (typed == null) return;
   if (typed.trim().toLowerCase() !== email) { toast("The email didn't match — nothing was deleted"); return; }
   try { await api("/api/account", {}, "DELETE"); forgetOnDevice(); toast("Your account and synced data were deleted"); }

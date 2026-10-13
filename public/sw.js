@@ -1,7 +1,7 @@
-// AI Hub offline app shell. Caches the app itself so it opens with no internet.
+// Perri offline app shell. Caches the app itself so it opens with no internet.
 // Never touches AI requests (OpenRouter, Ollama, LM Studio) — those always go straight to the network.
-const CACHE = "ai-hub-v12";
-const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./privacy.html"];
+const CACHE = "perri-v17"; // bump when icons or the app shell change
+const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./logo.png", "./legal.css", "./legal.js", "./privacy.html", "./terms.html", "./refund.html"];
 const LIBS = /^(https:\/\/cdnjs\.cloudflare\.com|https:\/\/fonts\.(googleapis|gstatic)\.com)/;
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

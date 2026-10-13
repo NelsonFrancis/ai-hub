@@ -1,8 +1,10 @@
-# AI Hub
+<p align="center"><img src="public/logo.png" alt="Perri logo" width="120"></p>
+
+<h1 align="center">Perri</h1>
 
 **Every AI in one place.** Chat with ChatGPT, Claude, Gemini, Grok, DeepSeek and hundreds of other models from one simple workspace. Compare their answers side by side, or run free open-source AI on your own computer.
 
-![AI Hub home screen](docs/screenshots/home.png)
+![Perri home screen](docs/screenshots/home.png)
 
 ## What it does
 
@@ -17,7 +19,7 @@
 
 | Chat | Plans |
 |---|---|
-| ![A conversation in AI Hub](docs/screenshots/chat.png) | ![Plans and pricing](docs/screenshots/plans.png) |
+| ![A conversation in Perri](docs/screenshots/chat.png) | ![Plans and pricing](docs/screenshots/plans.png) |
 
 ## How it works
 
@@ -104,4 +106,3 @@ Plan prices live in one file, [server/pricing.ts](server/pricing.ts). The server
 ## Before launch
 
 - Fill in your business name, address and email in `public/terms.html`, `public/refund.html` and `public/privacy.html`.
-- Replace the old site address `aihub-kapil.netlify.app` in `index.html` and `src/lib/actions.ts` with your domain.

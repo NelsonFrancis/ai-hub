@@ -94,11 +94,11 @@ async function stream(model: string, messages: ApiMsg[], target: Target, onUpdat
     if (!local && S().offline) throw new Error("Offline mode is on. Pick a model under “On this device”, or turn offline mode off in Settings.");
     const res = local
       ? await fetch(localBase() + "/v1/chat/completions", { method: "POST", signal: ac.signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model: model.slice(6), stream: true, messages }) })
-      : await fetch(API + "/chat/completions", { method: "POST", signal: ac.signal, headers: { Authorization: "Bearer " + S().apiKey, "Content-Type": "application/json", "X-Title": "AI Hub" }, body: JSON.stringify({ model, stream: true, usage: { include: true }, messages }) });
+      : await fetch(API + "/chat/completions", { method: "POST", signal: ac.signal, headers: { Authorization: "Bearer " + S().apiKey, "Content-Type": "application/json", "X-Title": "Perri" }, body: JSON.stringify({ model, stream: true, usage: { include: true }, messages }) });
     if (!res.ok) {
       let t = ""; try { const j = await res.json(); t = j.error?.message || (typeof j.error === "string" ? j.error : "") || ""; } catch { /* no body */ }
       if (local) throw new Error(res.status === 404 || /not found/i.test(t) ? `That model isn't installed on this computer. In Terminal run: ollama pull ${model.slice(6)}` : (t || `Your local AI returned an error (${res.status}).`));
-      if (S().plan && (res.status === 401 || res.status === 403)) { S().plan!.status = "halted"; save(); throw new Error("Your AI Hub plan isn't active right now — the payment may be pending or the plan was cancelled. Open Plans & credits to renew."); }
+      if (S().plan && (res.status === 401 || res.status === 403)) { S().plan!.status = "halted"; save(); throw new Error("Your Perri plan isn't active right now — the payment may be pending or the plan was cancelled. Open Plans & credits to renew."); }
       if (S().plan && res.status === 402) throw new Error("You've used all of this month's credits. They refresh on your next renewal — or upgrade on Plans & credits.");
       throw new Error(res.status === 401 || res.status === 402 ? "Cloud AI isn't available on this device right now. Open Plans & credits to check your plan." : res.status === 429 ? "Rate limited — wait a moment and retry." : (t || `Request failed (${res.status}).`));
     }
@@ -223,7 +223,7 @@ async function learn(text: string, chatId: string) {
   if (S().offline || !S().apiKey) return;
   const model = cheapModel(); if (!model || text.length < 15) return;
   try {
-    const r = await fetch(API + "/chat/completions", { method: "POST", headers: { Authorization: "Bearer " + S().apiKey, "Content-Type": "application/json", "X-Title": "AI Hub" },
+    const r = await fetch(API + "/chat/completions", { method: "POST", headers: { Authorization: "Bearer " + S().apiKey, "Content-Type": "application/json", "X-Title": "Perri" },
       body: JSON.stringify({ model, usage: { include: true }, messages: [{ role: "system", content: `You keep a short memory about a user for their AI assistants. From the user's message, extract only NEW lasting facts or preferences worth remembering in future chats: their work, projects, tools, people, and how they like answers. Skip one-off questions, temporary tasks, and anything already listed. Never save health, money, passwords, ID numbers or other sensitive details. Reply with only a JSON array of short first-person statements ("I…"), or [] if nothing.\n\nAlready remembered:\n${S().memory.map(m => "- " + m.text).join("\n") || "(nothing yet)"}` }, { role: "user", content: text }] }) });
     if (!r.ok) return; const j = await r.json(); if (j.usage?.cost) addSpend(+j.usage.cost);
     const raw = String(j.choices?.[0]?.message?.content || "").replace(/```json|```/g, "");
@@ -297,7 +297,7 @@ export async function routeTask() {
     const sys = `You route a user's task to the best AI model and the best skill. Pick ONE model id and ONE skill id from the lists. Prefer quality, but choose a cheaper model when the task is simple. Reply with only JSON: {"model":"<id>","skill":"<id>","alt":"<a different model id worth trying for a second perspective>","why":"<one short sentence a non-technical person understands>"}\n\nModels:\n`
       + cands.map(m => `- ${m.id} (${m.name}) — strengths: ${LAB_STRENGTH[labOf(m.id)] || "general"}; price ${price(m.pin)}/${price(m.pout)} per 1M tokens`).join("\n")
       + `\n\nSkills:\n` + skills.map(m => `- ${m.id}: ${m.name} — ${m.desc}`).join("\n");
-    const res = await fetch(API + "/chat/completions", { method: "POST", headers: { Authorization: "Bearer " + S().apiKey, "Content-Type": "application/json", "X-Title": "AI Hub" },
+    const res = await fetch(API + "/chat/completions", { method: "POST", headers: { Authorization: "Bearer " + S().apiKey, "Content-Type": "application/json", "X-Title": "Perri" },
       body: JSON.stringify({ model, usage: { include: true }, messages: [{ role: "system", content: sys }, { role: "user", content: task.slice(0, 4000) }] }) });
     if (!res.ok) throw 0; const j = await res.json(); if (j.usage?.cost) addSpend(+j.usage.cost);
     const raw = String(j.choices?.[0]?.message?.content || ""); const o = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
@@ -412,17 +412,17 @@ export async function restore(f: File) {
     if (!confirm("Replace everything in this browser with this backup?")) return;
     const key = S().apiKey, plan = S().plan; store.S = Object.assign(blank(), cleanBackup(d), { apiKey: key, plan }); save(); ui.dlg.settings = undefined;
     if (!chat()) newChat(); else { restoreDraft(); emit(); } applyTheme(); toast("Backup restored");
-  } catch { toast("That file isn't an AI Hub backup"); }
+  } catch { toast("That file isn't a Perri backup"); }
 }
 export async function wipe() { if (!confirm(ui.account.user ? "Delete all chats, bots and memory from this browser AND from your synced account? This can't be undone." : "Delete all chats, bots and memory from this browser?")) return; store.S = blank(); await kvSet("state", store.S); ui.dlg.settings = undefined; newChat(); applyTheme(); toast("All data deleted"); }
 
 /* ================= share ================= */
-export const SITE_URL = "https://aihub-kapil.netlify.app/";
+export const SITE_URL = "https://perri.in/";
 export function shareApp() {
   const url = /^https?:/.test(location.protocol) && !/^(localhost|127\.)/.test(location.hostname) ? location.origin + location.pathname.replace(/index\.html$/, "") : SITE_URL;
-  const text = "Try AI Hub — ChatGPT, Claude, Gemini and free offline AI (Llama, Qwen) in one app. Compare answers and get a second opinion in one tap.";
+  const text = "Try Perri — ChatGPT, Claude, Gemini and free offline AI (Llama, Qwen) in one app. Compare answers and get a second opinion in one tap.";
   const nav = navigator as Navigator & { share?: (d: ShareData) => Promise<void> };
-  if (nav.share && /Android|iPhone|iPad/i.test(navigator.userAgent)) nav.share({ title: "AI Hub", text, url }).catch(() => undefined);
+  if (nav.share && /Android|iPhone|iPad/i.test(navigator.userAgent)) nav.share({ title: "Perri", text, url }).catch(() => undefined);
   else window.open("https://wa.me/?text=" + encodeURIComponent(text + "\n" + url), "_blank", "noopener");
 }
 

@@ -1,4 +1,4 @@
-/* Generated from AI Hub v5 + v11 data — do not edit by hand; edit the source data and regenerate. */
+/* Generated from Perri v5 + v11 data — do not edit by hand; edit the source data and regenerate. */
 import type { Bot, Mode, Palette, GuideModel, OsInfo, Sector } from "./types";
 export const DEFAULT_BOTS: Bot[] = [
  {

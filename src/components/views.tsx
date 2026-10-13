@@ -7,37 +7,18 @@ import { mdRender } from "../lib/content";
 import * as A from "../lib/actions";
 import { Avatar, Icon } from "./ui";
 import { planLine } from "./billing";
+import { Logo } from "./logo";
 import * as B from "../lib/billing";
 
 /** Cheapest plan in the visitor's currency, e.g. "₹499" or "$8". */
 const fromPrice = () => { const c = B.currentCurrency(); return B.fmtPrice(Math.min(...B.packages().map(p => p.prices[c])), c); };
 
 /* ---------------- home ---------------- */
-const START_ICONS: Record<string, ReactNode> = {
-  film: <><rect x="3" y="7" width="13" height="13" rx="2" /><path d="m16 11 5-3v11l-5-3M4 3l4 4M10 3l4 4M16 3l4 4M3 3h18v4H3z" /></>,
-  write: <path d="m16 3 5 5-12 12H4v-5zM13 6l5 5M4 20h16" />,
-  spark: <path d="m12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z" />,
-  learn: <path d="M3 4h6a4 4 0 0 1 3 2 4 4 0 0 1 3-2h6v16h-6a4 4 0 0 0-3 2 4 4 0 0 0-3-2H3zM12 6v16" />,
-};
-const SUGGESTIONS = [
-  { title: "Direct a scene", desc: "Cinematic prompts, ready to shoot", icon: "film", mode: "shot", text: "Turn this scene into a cinematic shot prompt: " },
-  { title: "Sharpen a script", desc: "Stronger hooks. Better dialogue.", icon: "write", mode: "script", text: "Review this scene and suggest a stronger hook: " },
-  { title: "Explore an idea", desc: "A fresh angle on your next project", icon: "spark", mode: "brainstorm", text: "Help me brainstorm 10 different ideas for " },
-  { title: "Learn something", desc: "Big ideas, explained simply", icon: "learn", mode: "tutor", text: "Explain this step by step, like I'm new to it: " },
-];
 const greeting = () => { const h = new Date().getHours(); return h < 5 ? "Working late" : h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"; };
-
-function applyStarter(text: string, mode?: string) {
-  if (!A.navigationReady()) return;
-  if (mode) A.setMode(mode);
-  ui.input = text; A.captureDraft(); emit(); setTimeout(() => document.getElementById("input")?.focus(), 0);
-}
 
 export function Home() {
   const { S } = useStore();
-  const c = chat(), r = resolve(c?.bot), mode = modeOf(c?.mode);
-  const custom = (mode.starters.length ? mode.starters : r.starters).slice(0, 4);
-  const cards = custom.length ? custom.map((s, i) => ({ title: i ? "Try another angle" : "Start with your speciality", desc: s.trim(), text: s, icon: i ? "spark" : "write", mode: undefined as string | undefined })) : SUGGESTIONS;
+  const c = chat(), r = resolve(c?.bot);
   const preferred = [...new Set([...LOCAL.map(m => m.id), ...S.favorites, ...S.recent, ...["openai", "anthropic", "google", "deepseek"].map(l => newestOf(l)?.id).filter((x): x is string => !!x)])]
     .filter(ref => ref.startsWith("bot_") ? S.bots.some(b => b.id === ref) : MODEL_MAP.has(ref)).slice(0, 7);
   const recent = S.chats.filter(x => x.messages.length && x.id !== S.current).slice(0, 2);
@@ -48,14 +29,9 @@ export function Home() {
         <div className="eyebrow"><span className="tiny-spark" aria-hidden="true">✳</span> {greeting().toUpperCase()} · YOUR SPACE TO CREATE</div>
         <h1 className="greet">What are we<br /><em>making today?</em></h1>
         <p className="intro">Write a scene, untangle an idea, or get a second opinion. Your next thought starts here.</p>
-      </div><div className="hero-art" aria-hidden="true"><span>✳</span><i>✦</i></div></div>
+      </div><div className="hero-art" aria-hidden="true"><Logo size={112} className="hero-logo" /><i>✦</i></div></div>
       {needsKey && <div className="connect-card" id="startCard"><span className="connect-symbol" aria-hidden="true">✦</span><div className="copy"><strong>Start chatting in a minute</strong><p>{live ? `Plans from ${fromPrice()}/month — ChatGPT, Claude, Gemini and more, no setup.` : "Cloud plans are coming soon."} Or run free AI on your own computer.</p></div>
-        <div className="row" style={{ gap: 8 }}><button className="btn primary" id="seePlans" onClick={() => A.goView("plans")}>See plans <span aria-hidden="true">↗</span></button><button className="btn" id="startLocal" onClick={() => { ui.dlg.guide = true; emit(); }}>Free local AI</button></div></div>}      <h3>{custom.length ? (mode.id !== "general" ? mode.name : r.name) : "A good place to start"}<span className="caption">PICK A DIRECTION, MAKE IT YOURS</span></h3>
-      <div className="starters" style={custom.length ? { gridTemplateColumns: "repeat(2,minmax(0,1fr))" } : undefined}>
-        {cards.map((s, i) => <button key={i} className="starter" data-starter={s.text} onClick={() => applyStarter(s.text, s.mode)}>
-          <span className="starter-icon" aria-hidden="true"><svg viewBox="0 0 24 24">{START_ICONS[s.icon]}</svg></span><span className="starter-arrow" aria-hidden="true">↗</span>
-          <b>{s.title}</b><small>{s.desc}</small></button>)}
-      </div>
+        <div className="row" style={{ gap: 8 }}><button className="btn primary" id="seePlans" onClick={() => A.goView("plans")}>See plans <span aria-hidden="true">↗</span></button><button className="btn" id="startLocal" onClick={() => { ui.dlg.guide = true; emit(); }}>Free local AI</button></div></div>}
       {preferred.length > 0 && <>
         <h3 className="shelf-label">Your model shortlist<button data-goexplore onClick={() => A.goView("explore")}>Explore all ↗</button></h3>
         <div className="shelf">{preferred.map(ref => { const b = resolve(ref); return <button key={ref} className="bchip" style={{ ["--c" as string]: b.color }} data-usebot={ref} aria-pressed={ref === r.ref} onClick={() => { A.setChatBot(ref); }}><Avatar r={b} size="sm" />{b.name}</button>; })}</div>
@@ -214,7 +190,7 @@ export function Plans() {
         <p style={{ fontSize: 11, marginTop: 12 }}>Illustrative estimates, not fixed message prices. Your plan can never cost more than its price: when the month's credits run out, they refresh at your next renewal. Credits have no cash value.</p></section>
       <details className="plans-faq"><summary>What happens to unused monthly credits?</summary><p>Your allowance renews each billing cycle, with no rollover.</p></details>
       <details className="plans-faq"><summary>Does comparing models use more credits?</summary><p>Yes. Each model generates a separate reply, so usage adds up across the models you select. A longer conversation can also cost more because previous messages are included.</p></details>
-      <details className="plans-faq"><summary>Can I use AI Hub without a plan?</summary><p>Yes, with free local AI: open-source models such as Llama, Qwen or Gemma running on your own computer through Ollama or LM Studio. Cloud models (ChatGPT, Claude, Gemini…) need a plan.</p></details>
+      <details className="plans-faq"><summary>Can I use Perri without a plan?</summary><p>Yes, with free local AI: open-source models such as Llama, Qwen or Gemma running on your own computer through Ollama or LM Studio. Cloud models (ChatGPT, Claude, Gemini…) need a plan.</p></details>
       <details className="plans-faq"><summary>Which currencies and payment methods can I use?</summary><p>Prices are shown in {B.CURRENCIES.join(", ")}. In India you can pay by UPI or card; elsewhere by international credit or debit card. You're charged the same amount every month in the currency you chose.</p></details>
       <button className="btn plans-back" data-returnchat onClick={A.backToChat}>← Back to your chat</button>
     </section>);

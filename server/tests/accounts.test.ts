@@ -36,7 +36,7 @@ const rejects = async (p: Promise<unknown>, status: number) => { await assert.re
 test("email code: signs in with the right code, once", async () => {
   const w = world();
   await startEmailLogin(w.d, { email: " Asha@Example.com " });
-  assert.equal(w.mail[0].to, "asha@example.com"); assert.match(w.mail[0].subject, /^\d{6} is your AI Hub sign-in code$/);
+  assert.equal(w.mail[0].to, "asha@example.com"); assert.match(w.mail[0].subject, /^\d{6} is your Perri sign-in code$/);
   const s = await verifyEmailLogin(w.d, { email: "asha@example.com", code: w.lastCode() });
   assert.equal(s.user.email, "asha@example.com"); assert.equal(s.token.length, 64);
   assert.equal((await userFromSession(w.d, s.token))?.id, s.user.id);
