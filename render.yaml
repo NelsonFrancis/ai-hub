@@ -3,7 +3,8 @@ services:
   - type: web
     name: ai-hub
     runtime: node
-    plan: starter          # free instances sleep, which delays Razorpay webhooks and sign-ins
+    plan: free             # sleeps after ~15 min idle (first visit then takes ~30–60 s). When you add a card,
+                           # switch to "starter" here or in Render → Settings → Instance Type — do that before real payments.
     region: singapore      # closest Render region to India; create the MongoDB Atlas cluster in Singapore too
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
