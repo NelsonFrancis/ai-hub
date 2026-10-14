@@ -81,6 +81,13 @@ test("security: customer keys are stored encrypted, never in plain text", async 
   assert.ok(!JSON.stringify([...w.store.data.values()]).includes(a.key));
 });
 
+test("webhook: a missing webhook secret gives a clear 503 (Razorpay retries), not a crash", async () => {
+  const w = fakeWorld(); w.env.RAZORPAY_WEBHOOK_SECRET = "";
+  const log = console.error; console.error = () => undefined; // keep test output clean
+  try { await rejects(handleWebhook(w.deps, JSON.stringify({ event: "subscription.charged" }), "abc"), 503); }
+  finally { console.error = log; }
+});
+
 test("webhook: rejects bad signatures", async () => {
   const w = fakeWorld();
   await rejects(handleWebhook(w.deps, JSON.stringify({ event: "subscription.halted" }), "deadbeef"), 400);

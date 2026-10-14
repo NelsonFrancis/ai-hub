@@ -183,6 +183,10 @@ export async function handleActivate(d: Deps, body: unknown, ip = "") {
 
 /** 4. Razorpay webhooks: renewals refresh the allowance, failed/cancelled subscriptions disable the key. */
 export async function handleWebhook(d: Deps, rawBody: string, signature: string) {
+  if (!d.env.RAZORPAY_WEBHOOK_SECRET) { // not set up yet: say so clearly; Razorpay retries later, so nothing is lost
+    console.error("[perri] RAZORPAY_WEBHOOK_SECRET is not set — add it in your host's environment settings (see SETUP.md step 7).");
+    throw new HttpError(503, "Webhook isn't configured yet.");
+  }
   if (!safeEqualHex(hmacHex(d.env.RAZORPAY_WEBHOOK_SECRET, rawBody), signature || "")) throw new HttpError(400, "Invalid signature");
   const evt = JSON.parse(rawBody) as { event?: string; payload?: { subscription?: { entity?: { id?: string; status?: string } }; payment?: { entity?: { id?: string } } } };
   const subId = evt.payload?.subscription?.entity?.id; if (!subId) return { ok: true, ignored: "no subscription" };
