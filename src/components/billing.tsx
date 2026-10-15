@@ -19,11 +19,11 @@ export function BuyDialog() {
         <h2 id="buyTitle">{p.name} plan · {price}/month</h2>
         {d?.replaces && S.plan && <p className="buy-switch">Switching from {S.plan.packageName} — it stops renewing once this payment goes through.</p>}
         <p className="lead">{fmt(p.credits)} credits every month (about {fmt(p.credits)} tokens on typical models) for ChatGPT, Claude, Gemini and more. No API key needed — we set everything up the moment you pay. {cur === "INR" ? "Pay by UPI or card." : "Pay by card."}</p>
-        <div className="f"><label htmlFor="buyName">Your name</label><input id="buyName" autoComplete="name" required value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></div>
+        <div className="f"><label htmlFor="buyName">Your name</label><input id="buyName" autoComplete="name" placeholder="Enter your name" required value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></div>
         <div className="f"><label htmlFor="buyEmail">{acct ? "Email (your Perri account — receipts go here)" : "Email (for your receipt and to restore your plan)"}</label>
           <input id="buyEmail" type="email" autoComplete="email" required readOnly={!!acct} value={acct || f.email} onChange={e => setF({ ...f, email: e.target.value })} />
           {acct && <small className="buy-acct">Signed in as {acct}. The plan is added to this account.</small>}</div>
-        <div className="f"><label htmlFor="buyPhone">Mobile number</label><input id="buyPhone" type="tel" autoComplete="tel" inputMode="tel" placeholder={cur === "INR" ? "+91 98765 43210" : "+ country code and number"} required value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} /></div>
+        <div className="f"><label htmlFor="buyPhone">Mobile number</label><input id="buyPhone" type="tel" autoComplete="tel" inputMode="tel" placeholder="Enter mobile number" required value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} /></div>
         <label className="switch" style={{ borderTop: 0 }}><span>I agree to the <a href="terms.html" target="_blank" rel="noopener">Terms</a>, <a href="refund.html" target="_blank" rel="noopener">Refund policy</a> and <a href="privacy.html" target="_blank" rel="noopener">Privacy policy</a>. The plan renews monthly for 12 months unless I cancel earlier.</span>
           <input type="checkbox" id="buyAgree" checked={f.agree} onChange={e => setF({ ...f, agree: e.target.checked })} /></label>
         <div className="row"><span style={{ flex: 1 }} /><button type="button" className="btn" data-close onClick={() => { ui.dlg.buy = undefined; emit(); }}>Cancel</button>
