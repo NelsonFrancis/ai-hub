@@ -1,5 +1,5 @@
 {
-  "name": "ai-hub",
+  "name": "perri",
   "version": "1.0.0",
   "description": "Perri — every AI in one place, plus free offline AI. React + TypeScript, Node server with MongoDB and Razorpay.",
   "scripts": {
@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit -p . && tsc -p tsconfig.server.json",
     "lint": "eslint src",
     "preview": "vite preview",
+    "emails:preview": "tsx dev/email-preview.ts",
     "test": "tsx --test server/tests/*.test.ts"
   },
   "engines": {

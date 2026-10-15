@@ -1,8 +1,7 @@
 import { memo, type MouseEvent, type ReactNode } from "react";
 import type { Attachment, Message } from "../types";
-import { PALETTES } from "../data";
-import { useStore, store, ui, chat, ago, toast, emit } from "../lib/state";
-import { resolve, MODELS, MODEL_MAP, LABS, labOf, newestOf, shortName, price, handleOf, modeOf, counterpart, LOCAL } from "../lib/catalog";
+import { useStore, ui, chat, ago, toast, emit } from "../lib/state";
+import { resolve, MODELS, MODEL_MAP, LABS, labOf, shortName, price, modeOf, counterpart } from "../lib/catalog";
 import { mdRender } from "../lib/content";
 import * as A from "../lib/actions";
 import { Avatar, Icon } from "./ui";
@@ -10,19 +9,10 @@ import { planLine } from "./billing";
 import { Logo } from "./logo";
 import * as B from "../lib/billing";
 
-/** Cheapest plan in the visitor's currency, e.g. "₹499" or "$8". */
-const fromPrice = () => { const c = B.currentCurrency(); return B.fmtPrice(Math.min(...B.packages().map(p => p.prices[c])), c); };
-
 /* ---------------- home ---------------- */
 const greeting = () => { const h = new Date().getHours(); return h < 5 ? "Working late" : h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"; };
 
 export function Home() {
-  const { S } = useStore();
-  const c = chat(), r = resolve(c?.bot);
-  const preferred = [...new Set([...LOCAL.map(m => m.id), ...S.favorites, ...S.recent, ...["openai", "anthropic", "google", "deepseek"].map(l => newestOf(l)?.id).filter((x): x is string => !!x)])]
-    .filter(ref => ref.startsWith("bot_") ? S.bots.some(b => b.id === ref) : MODEL_MAP.has(ref)).slice(0, 7);
-  const recent = S.chats.filter(x => x.messages.length && x.id !== S.current).slice(0, 2);
-  const needsKey = !S.apiKey && !LOCAL.length; const live = !!ui.billing?.enabled; // no plan and no local AI yet
   return (
     <div className="home">
       <div className="hero-row"><div>
@@ -30,18 +20,18 @@ export function Home() {
         <h1 className="greet">What are we<br /><em>making today?</em></h1>
         <p className="intro">Write a scene, untangle an idea, or get a second opinion. Your next thought starts here.</p>
       </div><div className="hero-art" aria-hidden="true"><Logo size={112} className="hero-logo" /><i>✦</i></div></div>
-      {needsKey && <div className="connect-card" id="startCard"><span className="connect-symbol" aria-hidden="true">✦</span><div className="copy"><strong>Start chatting in a minute</strong><p>{live ? `Plans from ${fromPrice()}/month — ChatGPT, Claude, Gemini and more, no setup.` : "Cloud plans are coming soon."} Or run free AI on your own computer.</p></div>
-        <div className="row" style={{ gap: 8 }}><button className="btn primary" id="seePlans" onClick={() => A.goView("plans")}>See plans <span aria-hidden="true">↗</span></button><button className="btn" id="startLocal" onClick={() => { ui.dlg.guide = true; emit(); }}>Free local AI</button></div></div>}
-      {preferred.length > 0 && <>
-        <h3 className="shelf-label">Your model shortlist<button data-goexplore onClick={() => A.goView("explore")}>Explore all ↗</button></h3>
-        <div className="shelf">{preferred.map(ref => { const b = resolve(ref); return <button key={ref} className="bchip" style={{ ["--c" as string]: b.color }} data-usebot={ref} aria-pressed={ref === r.ref} onClick={() => { A.setChatBot(ref); }}><Avatar r={b} size="sm" />{b.name}</button>; })}</div>
-      </>}
-      {recent.length > 0 && <><h3>Pick up where you left off</h3><div className="recent">{recent.map(x => { const b = resolve(x.bot); return <button key={x.id} className="rcard" style={{ ["--c" as string]: b.color }} data-openchat={x.id} onClick={() => A.openChat(x.id)}><Avatar r={b} size="sm" /><span style={{ minWidth: 0 }}><b>{x.title}</b><small>{b.name} · {ago(x.updated)}</small></span></button>; })}</div></>}
-      <p className="packages-caption">Prefer a monthly credit package? <button className="btn" data-goplans onClick={() => A.goView("plans")}>Explore plans ↗</button></p>
-      <div className="personalise"><span>Make it yours</span>
-        <div className="palette-shortcuts" role="group" aria-label="Quick colour choices">{PALETTES.map(p => <button key={p.id} className="palette-dot" data-quick-palette={p.id} aria-label={`${p.name} colour palette`} title={p.name} aria-pressed={p.id === S.palette} style={{ ["--swatch" as string]: p.accent }} onClick={() => A.selectPalette(p.id)}><i aria-hidden="true" /></button>)}</div>
-        <button data-appearance onClick={() => { ui.dlg.appearance = true; emit(); }}>All appearances ↗</button></div>
     </div>
+  );
+}
+
+/** Shown under the chat box on the home screen (the box sits right below the hero). */
+export function HomeRecent() {
+  const { S } = useStore();
+  const recent = S.chats.filter(x => x.messages.length && x.id !== S.current).slice(0, 2);
+  return (
+    <div className="home-after"><div className="home">
+      {recent.length > 0 && <><h3>Pick up where you left off</h3><div className="recent">{recent.map(x => { const b = resolve(x.bot); return <button key={x.id} className="rcard" style={{ ["--c" as string]: b.color }} data-openchat={x.id} onClick={() => A.openChat(x.id)}><Avatar r={b} size="sm" /><span style={{ minWidth: 0 }}><b>{x.title}</b><small>{b.name} · {ago(x.updated)}</small></span></button>; })}</div></>}
+    </div></div>
   );
 }
 
@@ -65,7 +55,6 @@ const MessageView = memo(function MessageView({ m, i, last }: { m: Message; i: n
     <div className="m-user"><Atts atts={m.atts} />{m.to && <span className="to">to {m.to.map(x => resolve(x).name).join(", ")}</span>}
       <div className="bub">{m.content}</div>
       <div className="acts"><button className="act" data-edit={i} onClick={() => A.editMessage(i)}><Icon n="edit" />Edit</button>
-        <button className="act" data-remember={i} onClick={() => A.addMemory(m.content)}><Icon n="plus" />Remember</button>
         <button className="act" data-copy={i} onClick={() => copy(m.content)}><Icon n="copy" />Copy</button></div></div>);
   if (m.role === "multi") return (
     <div className={`multi n${m.items?.length || 0}`}>{(m.items || []).map((it, j) => { const r = resolve(it.bot); return (
@@ -102,51 +91,40 @@ export function Thread() {
 }
 
 /* ---------------- explore ---------------- */
-function Card({ refId, extra }: { refId: string; extra?: ReactNode }) {
-  const r = resolve(refId), m = MODEL_MAP.get(r.model), fav = store.S.favorites.includes(refId);
+function Card({ refId }: { refId: string }) {
+  const r = resolve(refId), m = MODEL_MAP.get(r.model);
   return (
     <div className="card" style={{ ["--c" as string]: r.color }}>
       <button className="card-main" data-start={refId} onClick={() => { A.touchRecent(refId); A.newChat(refId); }}>
-        <span className="top"><Avatar r={r} size="md" /><span style={{ minWidth: 0, paddingRight: 20 }}><b>{r.name}</b><small>{r.kind === "bot" ? "@" + handleOf(r.name) : refId}</small></span></span>
-        <span className="card-description">{r.kind === "bot" ? r.desc : m?.desc || r.sub}</span>
-        <span className="meta">{r.kind === "bot" ? <><span className="pill">Your bot</span><span className="pill">{shortName(r.model) || "Choose a model"}</span></>
-          : <><span className="pill">{LABS[labOf(refId)] || labOf(refId)}</span>{m && <span className="pill">{m.local ? "Free · offline" : `In ${price(m.pin)} · Out ${price(m.pout)} / 1M tokens`}</span>}{m?.img && <span className="pill">Images</span>}{m && m.ctx >= 500000 && <span className="pill">Long context</span>}</>}</span>
+        <span className="top"><Avatar r={r} size="md" /><span style={{ minWidth: 0, paddingRight: 20 }}><b>{r.name}</b><small>{refId}</small></span></span>
+        <span className="card-description">{m?.desc || r.sub}</span>
+        <span className="meta"><span className="pill">{LABS[labOf(refId)] || labOf(refId)}</span>{m && <span className="pill">{m.local ? "Free · offline" : `In ${price(m.pin)} · Out ${price(m.pout)} / 1M tokens`}</span>}{m?.img && <span className="pill">Images</span>}{m && m.ctx >= 500000 && <span className="pill">Long context</span>}</span>
       </button>
-      <button className={`star ${fav ? "on" : ""}`} data-fav={refId} aria-label={`${fav ? "Remove" : "Add"} ${r.name} ${fav ? "from" : "to"} favourites`} aria-pressed={fav} onClick={() => A.toggleFav(refId)}>★</button>
-      {extra}
     </div>);
 }
 export function Explore() {
-  const { S, ui: u } = useStore(); const q = u.exQuery.toLowerCase();
-  const tabs: [string, string][] = [["all", "All"], ...Object.entries(LABS).filter(([k]) => MODELS.some(m => labOf(m.id) === k)), ["bots", "Your bots"]];
+  const { ui: u } = useStore(); const q = u.exQuery.toLowerCase();
+  const tabs: [string, string][] = [["all", "All"], ...Object.entries(LABS).filter(([k]) => MODELS.some(m => labOf(m.id) === k))];
+  const tab = tabs.some(([k]) => k === u.exTab) ? u.exTab : "all"; // an old saved "Your bots" tab falls back to All
   let content: ReactNode;
   if (q) {
-    const bots = S.bots.filter(b => (u.exTab === "all" || u.exTab === "bots") && (b.name + " " + b.desc).toLowerCase().includes(q)).map(b => b.id);
-    const mods = MODELS.filter(m => (u.exTab === "all" || u.exTab === labOf(m.id)) && (m.id + " " + m.name).toLowerCase().includes(q)).sort((a, b) => b.created - a.created).slice(0, 80).map(m => m.id);
-    const all = [...bots, ...mods];
-    content = <div className="sec"><div className="grid">{all.length ? all.map(x => <Card key={x} refId={x} />) : <p className="lead">Nothing matches “{u.exQuery}”.</p>}</div></div>;
-  } else if (u.exTab === "bots" || u.exTab === "all") {
-    const favs = S.favorites.filter(f => !f.startsWith("bot_") && MODEL_MAP.has(f));
+    const mods = MODELS.filter(m => (tab === "all" || tab === labOf(m.id)) && (m.id + " " + m.name).toLowerCase().includes(q)).sort((a, b) => b.created - a.created).slice(0, 80).map(m => m.id);
+    content = <div className="sec"><div className="grid">{mods.length ? mods.map(x => <Card key={x} refId={x} />) : <p className="lead">Nothing matches “{u.exQuery}”.</p>}</div></div>;
+  } else if (tab === "all") {
     content = <>
-      <div className="sec"><h2>Your bots <small>call any of them with @ in a chat</small></h2><div className="grid">
-        {S.bots.map(b => <Card key={b.id} refId={b.id} extra={<button className="act" style={{ alignSelf: "flex-start", margin: "-4px 0 -6px -8px" }} data-editbot={b.id} onClick={() => { ui.dlg.bot = { id: b.id }; emit(); }}><Icon n="edit" />Edit</button>} />)}
-        <button className="card create" data-createbot onClick={() => { ui.dlg.bot = { id: null }; emit(); }}><span>＋</span>Create a bot</button></div></div>
-      {u.exTab === "all" && <>
-        {favs.length > 0 && <div className="sec"><h2>★ Favorites</h2><div className="grid">{favs.map(f => <Card key={f} refId={f} />)}</div></div>}
-        {Object.keys(LABS).map(lab => { const list = MODELS.filter(m => labOf(m.id) === lab && (lab === "local" || !m.id.includes(":"))).sort((a, b) => b.created - a.created).slice(0, 4);
-          return list.length ? <div className="sec" key={lab}><h2><Avatar r={resolve(list[0].id)} size="sm" /> {lab === "local" ? "On this device · free & offline" : `Newest from ${LABS[lab]}`}</h2><div className="grid">{list.map(m => <Card key={m.id} refId={m.id} />)}</div></div> : null; })}
-        {!MODELS.length && <p className="lead" style={{ marginTop: 20 }}>{u.catalogState === "loading" ? "Loading the model catalogue…" : "Models are unavailable. You can still edit your bots and settings."}</p>}
-      </>}
+      {Object.keys(LABS).map(lab => { const list = MODELS.filter(m => labOf(m.id) === lab && (lab === "local" || !m.id.includes(":"))).sort((a, b) => b.created - a.created).slice(0, 4);
+        return list.length ? <div className="sec" key={lab}><h2><Avatar r={resolve(list[0].id)} size="sm" /> {lab === "local" ? "On this device · free & offline" : `Newest from ${LABS[lab]}`}</h2><div className="grid">{list.map(m => <Card key={m.id} refId={m.id} />)}</div></div> : null; })}
+      {!MODELS.length && <p className="lead" style={{ marginTop: 20 }}>{u.catalogState === "loading" ? "Loading the model catalogue…" : "Models are unavailable right now. Check your connection and try again."}</p>}
     </>;
   } else {
-    const list = MODELS.filter(m => labOf(m.id) === u.exTab).sort((a, b) => b.created - a.created);
+    const list = MODELS.filter(m => labOf(m.id) === tab).sort((a, b) => b.created - a.created);
     content = <div className="sec"><div className="grid">{list.map(m => <Card key={m.id} refId={m.id} />)}</div></div>;
   }
   return (
     <div className="explore"><div className="eyebrow">YOUR AI TOOLKIT</div><h1>Find your next collaborator.</h1>
-      <p className="lead">Find the right AI for the task. Save favourites or create a specialist with your own instructions.</p>
-      <input className="ex-search" id="exSearch" type="search" aria-label="Search models and bots" placeholder={`Search ${MODELS.length || ""} models and your bots`} value={u.exQuery} onChange={e => { ui.exQuery = e.target.value; emit(); }} />
-      <div className="tabs">{tabs.map(([k, l]) => <button key={k} className="tab" aria-pressed={u.exTab === k} data-extab={k} onClick={() => { ui.exTab = k; ui.exQuery = ""; emit(); }}>{l}</button>)}</div>
+      <p className="lead">Find the right AI for the task.</p>
+      <input className="ex-search" id="exSearch" type="search" aria-label="Search models" placeholder={`Search ${MODELS.length || ""} models`} value={u.exQuery} onChange={e => { ui.exQuery = e.target.value; emit(); }} />
+      <div className="tabs">{tabs.map(([k, l]) => <button key={k} className="tab" aria-pressed={tab === k} data-extab={k} onClick={() => { ui.exTab = k; ui.exQuery = ""; emit(); }}>{l}</button>)}</div>
       {content}
     </div>);
 }
@@ -154,15 +132,17 @@ export function Explore() {
 /* ---------------- plans ---------------- */
 const fmt = (n: number) => n.toLocaleString("en-IN");
 export function Plans() {
-  const { S, ui: u } = useStore(); const live = !!u.billing?.enabled && (u.billing.packages || []).length > 0; const active = S.plan?.status === "active";
+  const { S, ui: u } = useStore(); const live = !!u.billing?.enabled && (u.billing.packages || []).length > 0; const active = S.plan?.status === "active", renews = active && !S.plan?.cancelAtEnd;
   const cur = B.currentCurrency(), pkgs = B.packages(), pay = cur === "INR" ? "UPI or card" : "card";
   return (
     <section className="plans-page" aria-labelledby="plansTitle">
       <div className="plans-kicker">Plans &amp; credits{live ? "" : " · Coming soon"}</div>
       <h1 id="plansTitle" tabIndex={-1}>More room for<br /><em>your next idea.</em></h1>
       <p className="plans-intro">One monthly credit allowance across your cloud models. Pick the package that fits how often you create.</p>
-      {S.plan ? <div className="plans-status" id="planStatus"><div><strong>{active ? `Your ${S.plan.packageName} plan is active` : `Your ${S.plan.packageName} plan isn't active`}</strong>
-          <p>{planLine(S, u.credits)}</p><p>{active ? "Credits refresh every month when your plan renews. Manage or cancel from the link in your Razorpay email." : "Your last payment didn't go through or the plan was cancelled. Choose a plan below to continue."}</p></div>
+      {S.plan ? <div className="plans-status" id="planStatus"><div><strong>{active ? (S.plan.cancelAtEnd ? `Your ${S.plan.packageName} plan ends on ${B.fmtDate(S.plan.endsAt)}` : `Your ${S.plan.packageName} plan is active`) : S.plan.status === "completed" ? `Your ${S.plan.packageName} plan has ended` : `Your ${S.plan.packageName} plan isn't active`}</strong>
+          <p>{planLine(S, u.credits)}</p><p>{active ? (S.plan.cancelAtEnd ? "It won't renew. You can keep using it until then, or pick any plan below to start a new one now."
+            : S.plan.monthsLeft !== undefined && S.plan.monthsLeft <= 1 ? "Your plan's 12 months end after this month — renew below to keep chatting."
+            : "Credits refresh every month when your plan renews, for 12 months. To move to another plan, use “Switch” below. To stop, cancel any time in Plan details.") : S.plan.status === "completed" ? "Your 12-month plan has finished. Choose a plan below to renew." : "Your last payment didn't go through or the plan was cancelled. Choose a plan below to continue."}</p></div>
           <button className="btn" onClick={() => A.openSettings()}>Plan details</button></div>
         : <div className="plans-status"><div><strong>{live ? "No setup needed" : "Plans are coming soon"}</strong>
           <p>{live ? `Pick a plan to use cloud models, pay by ${pay}, and start chatting straight away. Free local AI needs no plan.` : "Monthly packages are not on sale yet. Meanwhile you can chat for free with local AI on your own computer."}</p>
@@ -174,15 +154,19 @@ export function Plans() {
         <label className="currency-pick"><span>Currency</span><select id="currencySel" value={cur} onChange={e => B.setCurrency(e.target.value)}>{B.CURRENCIES.map(c => <option key={c} value={c}>{c}</option>)}</select></label></div>
       <p className="package-badge plans-badge">{live ? `Pay by ${pay} · cancel any time` : "Preview · Purchases not available"}</p>
       <div className="packages-grid">{pkgs.map(p => { const price = B.fmtPrice(p.prices[cur], cur), mine = active && S.plan?.packageId === p.id; return (
-        <article key={p.id} className={`package-card ${p.featured ? "featured" : ""}`} aria-labelledby={`plan-${p.id}`}>
-          <div className="package-top"><h3 id={`plan-${p.id}`}>{p.name}</h3>{p.featured && <span className="package-badge">Most popular</span>}</div>
+        <article key={p.id} className={`package-card ${p.featured ? "featured" : ""} ${p.comingSoon ? "soon" : ""}`} aria-labelledby={`plan-${p.id}`}>
+          <div className="package-top"><h3 id={`plan-${p.id}`}>{p.name}</h3>{p.comingSoon ? <span className="package-badge soon-badge">Coming soon</span> : p.featured && <span className="package-badge">Most popular</span>}</div>
           <p className="package-for">{p.description}</p><div className="package-price" data-price={p.id}>{price} <small>/ month</small></div>
           <p className="package-credit">{fmt(p.credits)} credits each month</p><p className="package-tax">≈ {fmt(p.credits)} tokens on typical models · taxes included</p>
-          <ul className="package-features"><li>Use credits across all cloud models</li><li>Compare up to 3 model replies</li><li>Chats sync across your devices</li><li>Custom bots, memory &amp; file attachments</li></ul>
-          {live && u.billing!.packages.some(x => x.id === p.id)
-            ? <button className={`btn ${p.featured ? "primary" : ""}`} data-buy={p.id} disabled={mine} onClick={() => { if (u.account.user) ui.dlg.buy = { packageId: p.id }; else ui.dlg.login = { then: p.id }; emit(); }}>{mine ? "Your current plan" : `Get ${p.name}`}</button>
+          <ul className="package-features"><li>Use credits across all cloud models</li><li>Compare up to 3 model replies</li><li>Chats sync across your devices</li><li>Image, PDF &amp; file attachments</li></ul>
+          {p.comingSoon ? <button className="btn" data-soon={p.id} disabled>Coming soon</button>
+            : live && u.billing!.packages.some(x => x.id === p.id)
+            ? renews
+              ? <button className="btn" data-buy={p.id} disabled={mine} onClick={() => B.switchPlan(p.id)}>{mine ? "Your current plan" : `Switch to ${p.name}`}</button>
+              : <button className={`btn ${p.featured ? "primary" : ""}`} data-buy={p.id} onClick={() => { if (u.account.user) ui.dlg.buy = { packageId: p.id }; else ui.dlg.login = { then: p.id }; emit(); }}>{mine && active ? `Get ${p.name} again` : `Get ${p.name}`}</button>
             : <button className={`btn ${p.featured ? "primary" : ""}`} data-package={p.id} onClick={() => { ui.dlg.pkg = p.id; emit(); }}>View {p.name} package <span aria-hidden="true">↗</span></button>}
         </article>); })}</div>
+      {u.account.user && live && <p className="invite-cta"><button type="button" className="linkish" id="plansInvite" onClick={() => { ui.dlg.account = true; emit(); }}>🎁 Invite friends — you both get 10,000 bonus credits</button></p>}
       <p className="packages-caption">Each package is for one person. Prices include applicable taxes. Paying in a currency other than INR works with international cards. Offline AI on your own computer is always free.</p>
       <section className="credit-guide" aria-labelledby="creditGuideTitle"><h2 id="creditGuideTitle">How credits work</h2>
         <p>One credit is about one token on typical models such as Claude Sonnet or GPT. Fast models (Gemini Flash, GPT mini) use far fewer credits per token; premium models use several. What you see in the model picker is the real price per token.</p>

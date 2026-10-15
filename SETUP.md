@@ -19,11 +19,16 @@ What you get once this is set up:
 The app creates its collections and indexes itself on first start:
 - `kv` holds accounts, sessions, sign-in codes, billing records and profiles.
 - `chats` holds synced chats.
+- `users`, `subscriptions` and `payments` are readable copies for reporting and a future admin panel. They're kept up to date at every sign-in, purchase, renewal and cancellation, and existing data is copied in on each start.
+  - `users`: one row per email address (signing in again updates it). Contains email, name, phone, sign-up date, last sign-in and method, and the current plan.
+  - `subscriptions`: plan, price, currency, status, months paid, and the start and end dates.
+  - `payments`: one row per successful charge, with amount, currency and date. Revenue is calculated from this collection.
+  - They never contain card details, OpenRouter keys or sign-in tokens.
 
 ## 2. Google sign-in (10 min)
 1. Go to https://console.cloud.google.com and create a project, e.g. "Perri".
 2. **APIs & Services → OAuth consent screen.** Choose External, then fill in:
-   - app name and support email
+   - app name **Perri** (this is the name Google shows on the sign-in screen and in its "You shared data with…" email), logo and support email
    - logo
    - your privacy policy URL (`https://perri.in/privacy.html`)
    - your terms URL (`https://perri.in/terms.html`)
@@ -50,7 +55,7 @@ No domain yet? Skip this step. Google sign-in still works, and the email option 
 ## 5. Razorpay (20 min, Test Mode first)
 1. **Account & Settings → API keys → Generate.** These are `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`.
 2. **To sell outside India:** ask Razorpay (Dashboard → Account & Settings → International payments, or support) to **enable International Payments, including international cards on Subscriptions**. KYC must be complete. Until this is approved, only INR purchases will work.
-3. You do **not** create plans. The server creates "Perri Starter", "Perri Pro" and so on in each currency automatically, the first time a customer picks it. They appear under Subscriptions → Plans.
+3. You do **not** create plans. The server creates "Perri Starter", "Perri Pro" and so on in each currency automatically, the first time a customer picks it. They appear under Subscriptions → Plans. Each subscription runs for 12 monthly charges (1 year); after that Razorpay marks it completed and the app asks the customer to buy again.
 4. The webhook is created in step 7, after the site has a URL.
 
 Good to know:

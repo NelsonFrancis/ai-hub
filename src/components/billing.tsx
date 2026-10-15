@@ -6,20 +6,25 @@ import { Dialog } from "./ui";
 const fmt = (n: number) => n.toLocaleString("en-IN");
 
 export function BuyDialog() {
-  const { ui: u } = useStore(); const d = u.dlg.buy; const p = B.packages().find(x => x.id === d?.packageId);
+  const { S, ui: u } = useStore(); const d = u.dlg.buy; const p = B.packages().find(x => x.id === d?.packageId && !x.comingSoon);
   const cur = B.currentCurrency(), price = p ? B.fmtPrice(p.prices[cur], cur) : "";
   const [f, setF] = useState({ name: "", email: "", phone: "", agree: false });
-  useEffect(() => { if (d) setF(x => ({ ...x, agree: false, email: x.email || u.account.user?.email || "", name: x.name || u.account.user?.name || "" })); }, [d?.packageId]); // eslint-disable-line react-hooks/exhaustive-deps
-  const ok = f.name.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(f.email.trim()) && /^\+?[0-9\s-]{10,16}$/.test(f.phone.trim()) && f.agree;
+  const acct = u.account.user?.email; // signed in: the plan is billed to the account's email
+  useEffect(() => { if (d) setF(x => ({ ...x, agree: false, email: u.account.user?.email || x.email, name: x.name || u.account.user?.name || "" })); }, [d?.packageId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const email = (acct || f.email).trim();
+  const ok = f.name.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) && /^\+?[0-9\s-]{10,16}$/.test(f.phone.trim()) && f.agree;
   return (
     <Dialog id="buyDlg" open={!!p} onClose={() => { ui.dlg.buy = undefined; emit(); }} labelledBy="buyTitle">
-      {p && <form className="sheet" id="buyForm" onSubmit={e => { e.preventDefault(); if (ok && !u.buying) B.buy(p.id, f.name.trim(), f.email.trim(), f.phone.trim(), cur); }}>
+      {p && <form className="sheet" id="buyForm" onSubmit={e => { e.preventDefault(); if (ok && !u.buying) B.buy(p.id, f.name.trim(), email, f.phone.trim(), cur, d?.replaces); }}>
         <h2 id="buyTitle">{p.name} plan · {price}/month</h2>
+        {d?.replaces && S.plan && <p className="buy-switch">Switching from {S.plan.packageName} — it stops renewing once this payment goes through.</p>}
         <p className="lead">{fmt(p.credits)} credits every month (about {fmt(p.credits)} tokens on typical models) for ChatGPT, Claude, Gemini and more. No API key needed — we set everything up the moment you pay. {cur === "INR" ? "Pay by UPI or card." : "Pay by card."}</p>
         <div className="f"><label htmlFor="buyName">Your name</label><input id="buyName" autoComplete="name" required value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></div>
-        <div className="f"><label htmlFor="buyEmail">Email (for your receipt and to restore your plan)</label><input id="buyEmail" type="email" autoComplete="email" required value={f.email} onChange={e => setF({ ...f, email: e.target.value })} /></div>
+        <div className="f"><label htmlFor="buyEmail">{acct ? "Email (your Perri account — receipts go here)" : "Email (for your receipt and to restore your plan)"}</label>
+          <input id="buyEmail" type="email" autoComplete="email" required readOnly={!!acct} value={acct || f.email} onChange={e => setF({ ...f, email: e.target.value })} />
+          {acct && <small className="buy-acct">Signed in as {acct}. The plan is added to this account.</small>}</div>
         <div className="f"><label htmlFor="buyPhone">Mobile number</label><input id="buyPhone" type="tel" autoComplete="tel" inputMode="tel" placeholder={cur === "INR" ? "+91 98765 43210" : "+ country code and number"} required value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} /></div>
-        <label className="switch" style={{ borderTop: 0 }}><span>I agree to the <a href="terms.html" target="_blank" rel="noopener">Terms</a>, <a href="refund.html" target="_blank" rel="noopener">Refund policy</a> and <a href="privacy.html" target="_blank" rel="noopener">Privacy policy</a>. The plan renews monthly until I cancel.</span>
+        <label className="switch" style={{ borderTop: 0 }}><span>I agree to the <a href="terms.html" target="_blank" rel="noopener">Terms</a>, <a href="refund.html" target="_blank" rel="noopener">Refund policy</a> and <a href="privacy.html" target="_blank" rel="noopener">Privacy policy</a>. The plan renews monthly for 12 months unless I cancel earlier.</span>
           <input type="checkbox" id="buyAgree" checked={f.agree} onChange={e => setF({ ...f, agree: e.target.checked })} /></label>
         <div className="row"><span style={{ flex: 1 }} /><button type="button" className="btn" data-close onClick={() => { ui.dlg.buy = undefined; emit(); }}>Cancel</button>
           <button className="btn primary" type="submit" id="buyGo" disabled={!ok || u.buying}>{u.buying ? "Opening payment…" : `Pay ${price} & activate`}</button></div>
@@ -42,8 +47,10 @@ export function RestoreDialog() {
 }
 
 /** Small status line used in the sidebar, settings and plans page. */
-export function planLine(S: { plan: { packageName: string; status: string; credits: number } | null }, credits: { left: number; total: number } | null) {
+export function planLine(S: { plan: { packageName: string; status: string; credits: number; monthsLeft?: number; bonusCredits?: number } | null }, credits: { left: number; total: number } | null) {
   if (!S.plan) return "";
+  if (S.plan.status === "completed") return `${S.plan.packageName} plan · 12 months finished — renew to keep chatting`;
   if (S.plan.status !== "active") return `${S.plan.packageName} plan · not active — renew to keep chatting`;
-  return credits ? `${S.plan.packageName} plan · ${fmt(credits.left)} of ${fmt(credits.total)} credits left` : `${S.plan.packageName} plan · active`;
+  const bonus = S.plan.bonusCredits ? ` (incl. ${fmt(S.plan.bonusCredits)} bonus)` : "";
+  return credits ? `${S.plan.packageName} plan · ${fmt(credits.left)} of ${fmt(credits.total)} credits left${bonus}` : `${S.plan.packageName} plan · active${bonus}`;
 }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { handleSubscribe, handleActivate, handleWebhook, handleRestore, handleStatus, handleConfig, hmacHex, planForUser, type Deps, type SubRecord, HttpError } from "../core";
+import { handleSubscribe, handleActivate, handleWebhook, handleRestore, handleStatus, handleConfig, handleCancel, hmacHex, planForUser, type Deps, type SubRecord, HttpError } from "../core";
 import { memoryStore } from "../memory";
 import { tierUsd } from "../pricing";
 
@@ -8,14 +8,16 @@ import { tierUsd } from "../pricing";
 const fakeStore = () => memoryStore();
 interface OrKey { key: string; hash: string; name: string; limit: number; usage: number; disabled: boolean }
 function fakeWorld() {
-  const keys = new Map<string, OrKey>(); const subs: string[] = []; const calls: string[] = [];
+  const keys = new Map<string, OrKey>(); const subs: string[] = []; const subBodies: Record<string, unknown>[] = []; const cancels: { id: string; body: Record<string, unknown> }[] = []; const calls: string[] = [];
   const plans: { id: string; item: { name: string; amount: number; currency: string } }[] = [];
   let n = 0;
   const fetchFn = (async (url: string | URL, init?: RequestInit) => {
     const u = String(url), method = init?.method || "GET", body = init?.body ? JSON.parse(String(init.body)) : {};
     calls.push(`${method} ${u.replace(/https:\/\/[^/]+/, "")}`);
     if (u === "https://api.razorpay.com/v1/plans") { const p = { id: "plan_T" + (++n), ...body }; plans.push(p); return Response.json(p); }
-    if (u === "https://api.razorpay.com/v1/subscriptions") { const id = "sub_TEST" + (++n).toString().padStart(4, "0"); subs.push(id); return Response.json({ id, plan_id: body.plan_id }); }
+    const cm = u.match(/^https:\/\/api\.razorpay\.com\/v1\/subscriptions\/(sub_\w+)\/cancel$/);
+    if (cm) { cancels.push({ id: cm[1], body }); return Response.json({ id: cm[1], status: "active", current_end: 1_800_000_000 }); }
+    if (u === "https://api.razorpay.com/v1/subscriptions") { const id = "sub_TEST" + (++n).toString().padStart(4, "0"); subs.push(id); subBodies.push(body); return Response.json({ id, plan_id: body.plan_id }); }
     if (u === "https://openrouter.ai/api/v1/keys" && method === "POST") {
       const k: OrKey = { key: "sk-or-v1-cust" + (++n), hash: "h" + n, name: body.name, limit: body.limit, usage: 0, disabled: false }; keys.set(k.hash, k);
       return Response.json({ data: { hash: k.hash, name: k.name, limit: k.limit, disabled: false }, key: k.key });
@@ -28,7 +30,7 @@ function fakeWorld() {
   const env = { OPENROUTER_MANAGEMENT_KEY: "mgmt", RAZORPAY_KEY_ID: "rzp_test_abc", RAZORPAY_KEY_SECRET: "rzp_secret", RAZORPAY_WEBHOOK_SECRET: "wh_secret", KEY_ENCRYPTION_SECRET: "x".repeat(40) };
   const store = fakeStore();
   const deps: Deps = { store, env, fetch: fetchFn, sleep: async () => undefined };
-  return { deps, keys, subs, calls, store, env, plans };
+  return { deps, keys, subs, subBodies, cancels, calls, store, env, plans };
 }
 const buyer = { packageId: "starter", name: "Rahul", email: "Rahul@Example.com", phone: "+91 98765 43210" };
 const sign = (secret: string, pay: string, sub: string) => hmacHex(secret, pay + "|" + sub);
@@ -54,6 +56,15 @@ test("subscribe: validates input and creates a Razorpay subscription on the righ
   assert.match(r.subscriptionId, /^sub_TEST/); assert.equal(r.keyId, "rzp_test_abc");
   const rec = await w.store.get<SubRecord>("sub:" + r.subscriptionId);
   assert.equal(rec?.email, "rahul@example.com"); assert.equal(rec?.phone, "+919876543210"); assert.equal(rec?.status, "created");
+});
+
+test("coming soon: Pro and Studio are listed but can't be bought; Starter and Creator can", async () => {
+  const w = fakeWorld(); const c = handleConfig(w.env);
+  assert.deepEqual(c.packages.filter(p => p.comingSoon).map(p => p.id), ["pro", "studio"]);
+  await rejects(handleSubscribe(w.deps, { ...buyer, packageId: "pro" }), 400);
+  await rejects(handleSubscribe(w.deps, { ...buyer, packageId: "studio" }), 400);
+  assert.equal(w.subs.length, 0, "no Razorpay subscription for a coming-soon plan");
+  assert.match((await handleSubscribe(w.deps, { ...buyer, packageId: "creator" })).subscriptionId, /^sub_TEST/);
 });
 
 test("activate: rejects forged or unknown payments", async () => {
@@ -110,6 +121,15 @@ test("webhook: renewal gives a fresh monthly allowance (no rollover) and re-enab
   assert.equal(k.limit, 2.5, "limit = used so far + new month's $1.40"); assert.equal(k.disabled, false);
   await webhook(w, "subscription.charged", subscriptionId, "pay_RENEW02"); // Razorpay retries the same event
   assert.equal(k.limit, 2.5, "a retried webhook must not add credits twice");
+});
+
+test("subscriptions run 12 monthly charges (1 year) and report the months left", async () => {
+  const w = fakeWorld(); const { subscriptionId } = await handleSubscribe(w.deps, buyer);
+  assert.equal(w.subBodies[0].total_count, 12);
+  const a = await handleActivate(w.deps, { subscriptionId, paymentId: "pay_FIRST01", signature: sign("rzp_secret", "pay_FIRST01", subscriptionId) });
+  assert.equal(a.monthsLeft, 11);
+  await webhook(w, "subscription.charged", subscriptionId, "pay_RENEW02");
+  assert.equal((await handleStatus(w.deps, { subscriptionId, token: a.token })).monthsLeft, 10);
 });
 
 test("webhook: halted / cancelled / completed / paused disable the key; activated or resumed re-enables it", async () => {
@@ -173,6 +193,89 @@ test("accounts: a plan bought while signed in follows the user; unpaid or other 
   assert.equal(await planForUser(w.deps, "u2"), null);
 });
 
+test("one plan per account: a second purchase is refused while a plan is active, allowed again once it ends", async () => {
+  const w = fakeWorld();
+  const abandoned = await handleSubscribe(w.deps, buyer, "", "u1");
+  assert.match(abandoned.subscriptionId, /^sub_TEST/);
+  const { subscriptionId } = await handleSubscribe(w.deps, buyer, "", "u1"); // an unpaid checkout doesn't block
+  await handleActivate(w.deps, { subscriptionId, paymentId: "pay_FIRST01", signature: sign("rzp_secret", "pay_FIRST01", subscriptionId) });
+  const before = w.subs.length;
+  await rejects(handleSubscribe(w.deps, buyer, "", "u1"), 409);
+  await rejects(handleSubscribe(w.deps, { ...buyer, packageId: "creator" }, "", "u1"), 409);
+  assert.equal(w.subs.length, before, "nothing created at Razorpay");
+  assert.match((await handleSubscribe(w.deps, buyer, "", "u2")).subscriptionId, /^sub_TEST/, "other accounts aren't affected");
+  for (const ended of ["subscription.cancelled", "subscription.completed"]) {
+    await webhook(w, ended, subscriptionId);
+    assert.match((await handleSubscribe(w.deps, { ...buyer, packageId: "creator" }, "", "u1")).subscriptionId, /^sub_TEST/, "can buy again after " + ended);
+    await webhook(w, "subscription.resumed", subscriptionId); // active again for the next round
+  }
+  await rejects(handleSubscribe(w.deps, buyer, "", "u1"), 409);
+});
+
+test("cancel: only the owner's active plan; stops renewing at Razorpay, keeps working until the month ends, and frees them to buy again", async () => {
+  const w = fakeWorld();
+  const { subscriptionId } = await handleSubscribe(w.deps, buyer, "", "u1");
+  await rejects(handleCancel(w.deps, "u1", { subscriptionId }), 409); // not paid yet
+  const a = await handleActivate(w.deps, { subscriptionId, paymentId: "pay_FIRST01", signature: sign("rzp_secret", "pay_FIRST01", subscriptionId) });
+  await rejects(handleCancel(w.deps, "u2", { subscriptionId }), 404); // someone else's plan
+  await rejects(handleCancel(w.deps, "u1", { subscriptionId: "nope" }), 404);
+  const c = await handleCancel(w.deps, "u1", { subscriptionId });
+  assert.deepEqual(w.cancels, [{ id: subscriptionId, body: { cancel_at_cycle_end: 1 } }]);
+  assert.equal(c.status, "active"); assert.equal(c.cancelAtEnd, true); assert.equal(c.endsAt, 1_800_000_000_000);
+  assert.equal(c.key, a.key, "the plan keeps working until the end of the month");
+  await handleCancel(w.deps, "u1", { subscriptionId }); assert.equal(w.cancels.length, 1, "cancelling twice doesn't call Razorpay again");
+  const st = await handleStatus(w.deps, { subscriptionId, token: a.token }); assert.equal(st.cancelAtEnd, true);
+
+  // switch: buy Creator now; every device gets the new plan; the old one stops at month end
+  const next = await handleSubscribe(w.deps, { ...buyer, packageId: "creator" }, "", "u1");
+  await handleActivate(w.deps, { subscriptionId: next.subscriptionId, paymentId: "pay_NEXT0001", signature: sign("rzp_secret", "pay_NEXT0001", next.subscriptionId) });
+  assert.equal((await planForUser(w.deps, "u1"))?.packageId, "creator");
+  await rejects(handleSubscribe(w.deps, buyer, "", "u1"), 409); // Creator renews, so a third plan is refused
+  const [oldKey] = [...w.keys.values()];
+  await webhook(w, "subscription.cancelled", subscriptionId); // Razorpay at the end of the month
+  assert.equal(oldKey.disabled, true); assert.equal((await planForUser(w.deps, "u1"))?.packageId, "creator");
+});
+
+test("switch: the old plan keeps renewing until the new one is paid; then it stops renewing (once)", async () => {
+  const w = fakeWorld();
+  const old = await handleSubscribe(w.deps, buyer, "", "u1");
+  await handleActivate(w.deps, { subscriptionId: old.subscriptionId, paymentId: "pay_OLD00001", signature: sign("rzp_secret", "pay_OLD00001", old.subscriptionId) });
+  // abandoned switch: allowed to start, nothing cancelled, and a plain second purchase is still refused
+  const abandoned = await handleSubscribe(w.deps, { ...buyer, packageId: "creator", replaces: old.subscriptionId }, "", "u1");
+  assert.match(abandoned.subscriptionId, /^sub_TEST/); assert.equal(w.cancels.length, 0, "nothing cancelled before payment");
+  assert.equal((await planForUser(w.deps, "u1"))?.cancelAtEnd, false, "old plan still renews");
+  await rejects(handleSubscribe(w.deps, { ...buyer, packageId: "creator" }, "", "u1"), 409);
+  // completed switch
+  const next = await handleSubscribe(w.deps, { ...buyer, packageId: "creator", replaces: old.subscriptionId }, "", "u1");
+  await handleActivate(w.deps, { subscriptionId: next.subscriptionId, paymentId: "pay_NEW00001", signature: sign("rzp_secret", "pay_NEW00001", next.subscriptionId) });
+  assert.deepEqual(w.cancels, [{ id: old.subscriptionId, body: { cancel_at_cycle_end: 1 } }]);
+  assert.equal((await w.store.get<SubRecord>("sub:" + old.subscriptionId))?.cancelAtEnd, true);
+  assert.equal((await planForUser(w.deps, "u1"))?.packageId, "creator");
+  await webhook(w, "subscription.charged", next.subscriptionId, "pay_NEW00001"); // Razorpay's copy of the same payment
+  assert.equal(w.cancels.length, 1, "not cancelled twice");
+});
+
+test("switch: completes from the webhook alone if the browser closed before activation", async () => {
+  const w = fakeWorld();
+  const old = await handleSubscribe(w.deps, buyer, "", "u1");
+  await handleActivate(w.deps, { subscriptionId: old.subscriptionId, paymentId: "pay_OLD00001", signature: sign("rzp_secret", "pay_OLD00001", old.subscriptionId) });
+  const next = await handleSubscribe(w.deps, { ...buyer, packageId: "creator", replaces: old.subscriptionId }, "", "u1");
+  await webhook(w, "subscription.charged", next.subscriptionId, "pay_NEW00001");
+  assert.deepEqual(w.cancels.map(c => c.id), [old.subscriptionId]);
+  assert.equal((await planForUser(w.deps, "u1"))?.packageId, "creator");
+});
+
+test("switch: only from your own plan that still renews", async () => {
+  const w = fakeWorld();
+  const mine = await handleSubscribe(w.deps, buyer, "", "u1");
+  await handleActivate(w.deps, { subscriptionId: mine.subscriptionId, paymentId: "pay_MINE0001", signature: sign("rzp_secret", "pay_MINE0001", mine.subscriptionId) });
+  await rejects(handleSubscribe(w.deps, { ...buyer, packageId: "creator", replaces: mine.subscriptionId }, "", "u2"), 409); // u2 has no plan to switch from
+  await rejects(handleSubscribe(w.deps, { ...buyer, packageId: "creator", replaces: mine.subscriptionId }), 401); // not signed in
+  await webhook(w, "subscription.cancelled", mine.subscriptionId);
+  await rejects(handleSubscribe(w.deps, { ...buyer, packageId: "creator", replaces: mine.subscriptionId }, "", "u1"), 409); // nothing active to switch from
+  assert.equal(w.cancels.length, 0);
+});
+
 test("lock: a failed key creation doesn't block the customer from activating later", async () => {
   const w = fakeWorld(); const { subscriptionId } = await handleSubscribe(w.deps, buyer);
   const body = { subscriptionId, paymentId: "pay_FIRST01", signature: sign("rzp_secret", "pay_FIRST01", subscriptionId) };
@@ -190,16 +293,16 @@ test("tiers: each plan's monthly key cap matches its credits (fee excluded)", ()
 
 test("plans: each tier + currency gets its own Razorpay plan, created once and reused — even when buyers race", async () => {
   const w = fakeWorld();
-  const eur = { ...buyer, packageId: "pro", currency: "EUR" };
+  const eur = { ...buyer, packageId: "creator", currency: "EUR" };
   const results = await Promise.all([handleSubscribe(w.deps, eur), handleSubscribe(w.deps, eur), handleSubscribe(w.deps, eur)]);
-  assert.equal(w.plans.length, 1, "one plan for Pro in EUR");
-  assert.deepEqual(w.plans[0].item, { name: "Perri Pro", amount: 5500, currency: "EUR", description: "3,000,000 credits every month" });
-  assert.deepEqual(results.map(r => [r.price, r.currency]), [[55, "EUR"], [55, "EUR"], [55, "EUR"]]);
-  await handleSubscribe(w.deps, { ...buyer, packageId: "pro", currency: "USD" });
-  await handleSubscribe(w.deps, { ...buyer, packageId: "pro" }); // no currency: INR
-  assert.deepEqual(w.plans.map(p => `${p.item.currency} ${p.item.amount}`), ["EUR 5500", "USD 5900", "INR 499900"]);
+  assert.equal(w.plans.length, 1, "one plan for Creator in EUR");
+  assert.deepEqual(w.plans[0].item, { name: "Perri Creator", amount: 1800, currency: "EUR", description: "1,000,000 credits every month" });
+  assert.deepEqual(results.map(r => [r.price, r.currency]), [[18, "EUR"], [18, "EUR"], [18, "EUR"]]);
+  await handleSubscribe(w.deps, { ...buyer, packageId: "creator", currency: "USD" });
+  await handleSubscribe(w.deps, { ...buyer, packageId: "creator" }); // no currency: INR
+  assert.deepEqual(w.plans.map(p => `${p.item.currency} ${p.item.amount}`), ["EUR 1800", "USD 1900", "INR 149900"]);
   const rec = await w.store.get<SubRecord>("sub:" + results[0].subscriptionId);
-  assert.equal(rec?.currency, "EUR"); assert.equal(rec?.price, 55);
+  assert.equal(rec?.currency, "EUR"); assert.equal(rec?.price, 18);
 });
 
 test("plans: unsupported currencies and retired tiers can't be bought", async () => {

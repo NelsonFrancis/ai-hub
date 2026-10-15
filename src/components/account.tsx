@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useStore, ui, emit, ago } from "../lib/state";
+import { useStore, ui, emit, ago, toast } from "../lib/state";
 import * as Acc from "../lib/account";
 import * as B from "../lib/billing";
 import { syncNowManual } from "../lib/sync";
@@ -16,13 +16,16 @@ export function LoginDialog() {
   const send = async () => { setBusy(true); const ok = await Acc.emailStart(email.trim()); setBusy(false); if (ok) { setStep("code"); setCode(""); setTimeout(() => document.getElementById("loginCode")?.focus(), 0); } };
   const verify = async () => { setBusy(true); await Acc.emailVerify(email.trim(), code.trim()); setBusy(false); };
   const down = !!u.billing?.unreachable; // the API server didn't answer — not the same as "sign-in not set up"
+  useEffect(() => { if (d && ui.billing?.unreachable) B.loadBilling(); }, [!!d]); // eslint-disable-line react-hooks/exhaustive-deps -- opening the window retries straight away
   const none = !down && !auth?.google && !auth?.email;
   return (
     <Dialog id="loginDlg" open={!!d} onClose={close} labelledBy="loginTitle">
       {d && <div className="sheet login-sheet">
         <h2 id="loginTitle">{d.resume ? "Sign in to start chatting" : d.then ? "Sign in to buy a plan" : "Sign in to Perri"}</h2>
-        <p className="lead">{d.resume ? "It's free. If you already have a plan, it's ready instantly — otherwise you can pick one next. Your message is saved." : d.then ? "Your plan is linked to your account, so it works on your phone and computer without any keys or receipts." : "Keep your chats, memory and bots in sync on all your devices. Your chats stay private."}</p>
-        {down && <div className="lead dev-hint" id="serverDown">Can't reach the Perri server right now, so sign-in isn't available. Check your connection and try again.
+        <p className="lead">{d.resume ? "It's free. If you already have a plan, it's ready instantly — otherwise you can pick one next. Your message is saved." : d.then ? "Your plan is linked to your account, so it works on your phone and computer without any keys or receipts." : "Keep your chats in sync on all your devices. Your chats stay private."}</p>
+        {down && <div className="lead dev-hint" id="serverDown" role="status">{(u.billing?.attempts || 0) <= 3
+            ? "Connecting to Perri… this can take a few seconds."
+            : "Can't reach the Perri server right now, so sign-in isn't available. Check your connection and try again."}
           <div style={{ marginTop: 8 }}><button type="button" className="btn" onClick={() => B.loadBilling()}>Try again</button></div></div>}
         {none && <p className="lead">Sign-in isn't set up on this site yet.</p>}
         {!down && !auth?.google && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && // developers only — real visitors never see this
@@ -54,6 +57,37 @@ export function syncLine(s: ReturnType<typeof useStore>["ui"]["sync"]) {
   if (s.state === "ok") return `Synced ${ago(s.at)}`;
   return "";
 }
+/* ---------------- invite friends (referrals) ---------------- */
+const n = (x: number) => x.toLocaleString("en-IN");
+function InviteFriends() {
+  const [r, setR] = useState<Acc.ReferralStatus | null>(null); const [failed, setFailed] = useState(false);
+  useEffect(() => { Acc.loadReferral().then(setR, () => setFailed(true)); }, []);
+  if (failed) return null;
+  const nav = navigator as Navigator & { share?: (d: ShareData) => Promise<void> }, canShare = typeof nav.share === "function";
+  const credits = n(r?.credits ?? 10000);
+  const text = `Join me on Perri — ChatGPT, Claude, Gemini and more in one app. Sign up with my link and start a plan, and we both get ${credits} bonus credits.`;
+  const whatsapp = () => { if (r) window.open("https://wa.me/?text=" + encodeURIComponent(text + "\n" + r.link), "_blank", "noopener"); };
+  const email = () => {
+    if (!r) return;
+    const body = `Hi,\n\nI've been using Perri — ChatGPT, Claude, Gemini and more in one app, with no API keys or setup.\n\nHere's my invite link:\n${r.link}\n\nSign up with my link and start a plan, and we both get ${credits} bonus credits.\n`;
+    location.href = `mailto:?subject=${encodeURIComponent(`Join me on Perri — we both get ${credits} bonus credits`)}&body=${encodeURIComponent(body)}`;
+  };
+  const more = () => { if (r && nav.share) nav.share({ title: "Perri", text, url: r.link }).catch(() => undefined); }; // the system share menu (Gmail, Telegram, Messages…)
+  const copy = () => { if (r) navigator.clipboard.writeText(r.link).then(() => toast("Invite link copied"), () => toast("Couldn't copy — select the link and copy it")); };
+  const stats = r ? [`${r.joined} ${r.joined === 1 ? "friend" : "friends"} joined`, `${r.bought} bought a plan`, `${n(r.earned)} credits earned`, ...(r.banked ? [`${n(r.banked)} waiting for your first plan`] : [])].join(" · ") : "";
+  return (
+    <div className="localbox" id="inviteBox"><h3>🎁 Invite friends <span className="offline-badge">+{n(r?.credits ?? 10000)} credits each</span></h3>
+      <p className="lead" style={{ margin: "4px 0" }}>When a friend signs up with your link and buys a plan, you both get {n(r?.credits ?? 10000)} bonus credits. They count toward that month's allowance.</p>
+      <div className="invite-link"><input readOnly aria-label="Your invite link" value={r?.link ?? "Loading…"} onFocus={e => e.currentTarget.select()} />
+        <button type="button" className="btn" id="inviteCopy" disabled={!r} onClick={copy}>Copy</button></div>
+      <div className="invite-share" role="group" aria-label="Share your invite link">
+        <button type="button" className="btn" id="inviteWhatsapp" disabled={!r} onClick={whatsapp}>WhatsApp</button>
+        <button type="button" className="btn" id="inviteEmail" disabled={!r} onClick={email}>Email</button>
+        {canShare && <button type="button" className="btn" id="inviteMore" disabled={!r} onClick={more}>More…</button>}</div>
+      {r && <p className="lead" id="inviteStats" style={{ margin: "6px 0 0" }}>{stats}</p>}
+    </div>);
+}
+
 export function AccountDialog() {
   const { S, ui: u } = useStore(); const user = u.account.user;
   const close = () => { ui.dlg.account = undefined; emit(); };
@@ -63,8 +97,9 @@ export function AccountDialog() {
         <h2 id="accountTitle">Your account</h2>
         <p className="lead">{user.name ? <><b>{user.name}</b> · </> : null}{user.email}{user.google ? " · Google" : ""}</p>
         <div className="localbox"><h3>⟳ Sync <span className="offline-badge">{syncLine(u.sync) || "On"}</span></h3>
-          <p className="lead" style={{ margin: "4px 0" }}>Chats, memory, bots, skills and appearance sync to every device you sign in on. Your plan key, local-AI settings and files over 1 MB stay on this device.</p>
+          <p className="lead" style={{ margin: "4px 0" }}>Chats, skills and appearance sync to every device you sign in on. Your plan key, local-AI settings and files over 1 MB stay on this device.</p>
           <div className="row" style={{ gap: 8 }}><button type="button" className="btn" disabled={u.sync.state === "syncing"} onClick={syncNowManual}>Sync now</button></div></div>
+        <InviteFriends />
         <p className="lead" style={{ marginTop: 12 }}>{S.plan ? `Plan: ${S.plan.packageName} · ${S.plan.status === "active" ? "active" : "not active"}` : "No plan on this account."}</p>
         <div className="row" style={{ gap: 8, marginTop: 8 }}>
           <button type="button" className="btn" id="logoutBtn" onClick={Acc.logoutAccount}>Sign out</button>

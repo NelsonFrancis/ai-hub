@@ -10,10 +10,9 @@
 
 - **All the major AI models in one app.** The model list comes live from [OpenRouter](https://openrouter.ai), so new models appear automatically, with no update needed.
 - **Compare and get a second opinion.** Send one message to up to 3 models at once, or ask another AI to check an answer in one tap.
-- **Work modes and bots.** 49 ready-made modes (script doctor, video prompts, coding, tax help…) and your own custom bots and skills, including Claude-compatible `SKILL.md` files.
-- **Memory.** Save facts about yourself once, and every AI uses them.
+- **Work modes and skills.** 49 ready-made modes (script doctor, video prompts, coding, tax help…) and your own skills, including Claude-compatible `SKILL.md` files.
 - **Free local AI.** Run Llama, Qwen, Gemma or Mistral on your own computer through Ollama or LM Studio. It's private, free and works offline, and a step-by-step setup guide is built in.
-- **Accounts and sync (optional).** Sign in with Google or an emailed code to keep chats, memory and bots in sync across your phone and computer. Without an account, everything stays in your browser.
+- **Accounts and sync (optional).** Sign in with Google or an emailed code to keep chats in sync across your phone and computer. Without an account, everything stays in your browser.
 - **Monthly plans in your currency.** Four plans (Starter, Creator, Pro, Studio), priced in INR, USD, EUR, GBP, AED, SGD, AUD and CAD and paid through Razorpay. Each plan has a hard monthly cap, so a customer can never cost more than they paid.
 - **Installs like an app.** It works on desktop and mobile, with voice typing, read-aloud, themes and colour palettes.
 
@@ -81,7 +80,7 @@ Plan prices live in one file, [server/pricing.ts](server/pricing.ts). The server
 | Path | What it does |
 |---|---|
 | `src/App.tsx`, `src/components/` | Screens: sidebar, composer, chat, explore, plans, sign-in, settings, setup guide |
-| `src/lib/actions.ts` | App behaviour: sending, streaming, compare, versions, memory, local AI |
+| `src/lib/actions.ts` | App behaviour: sending, streaming, compare, versions, local AI |
 | `src/lib/catalog.ts` | Model catalogue (OpenRouter + local), bots, modes, routing |
 | `src/lib/billing.ts` | Plans, currencies, Razorpay Checkout, credits |
 | `src/lib/account.ts`, `src/lib/sync.ts` | Sign-in and chat sync |

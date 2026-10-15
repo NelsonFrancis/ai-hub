@@ -6,7 +6,9 @@ import { randomBytes } from "node:crypto";
 import { createGoogleVerifier } from "./google";
 import { connectMongo } from "./mongo";
 import { memoryStore, memoryChats } from "./memory";
+import { memoryRecords } from "./records";
 import { createApp } from "./app";
+import { startNudgeTimer } from "./nudges";
 import { HttpError } from "./core";
 import type { AppDeps, AppEnv } from "./auth";
 
@@ -21,7 +23,7 @@ if (production) {
   env.SESSION_SECRET = randomBytes(32).toString("hex"); // dev only: sign-ins last until the server restarts
 }
 
-const inMemory = () => ({ store: memoryStore(), chats: memoryChats(), ping: async () => undefined, close: async () => undefined });
+const inMemory = () => ({ store: memoryStore(), chats: memoryChats(), records: memoryRecords(), ping: async () => undefined, close: async () => undefined });
 /** Plain-language reason for a failed MongoDB connection (the driver's own error is hundreds of lines long). */
 function explainMongoError(e: unknown) {
   const msg = String((e as Error)?.message || e);
@@ -62,14 +64,14 @@ function explainResendError(status: number, body: string) {
 }
 
 const deps: AppDeps = {
-  store: db.store, chats: db.chats, env, fetch,
+  store: db.store, chats: db.chats, records: db.records, env, fetch,
   verifyGoogle: idToken => verifyGoogleIdToken(idToken, env.GOOGLE_CLIENT_ID),
-  sendEmail: async (to, subject, text) => {
+  sendEmail: async (to, subject, text, opts) => {
     if (!production) console.log(`[dev email] to ${to}: ${subject}`); // local: the code is always in the terminal too
     let problem = "";
     try {
       const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: "Bearer " + env.RESEND_API_KEY, "Content-Type": "application/json" },
-        body: JSON.stringify({ from: env.EMAIL_FROM, to: [to], subject, text }) });
+        body: JSON.stringify({ from: env.EMAIL_FROM, to: [to], subject, text, ...(opts?.html ? { html: opts.html } : {}), ...(opts?.headers ? { headers: opts.headers } : {}) }) });
       if (!r.ok) problem = explainResendError(r.status, await r.text().catch(() => ""));
     } catch (e) { problem = "Couldn't reach Resend: " + (e as Error).message; }
     if (!problem) return;
@@ -87,6 +89,7 @@ server.on("error", (e: NodeJS.ErrnoException) => {
   process.exit(1);
 });
 server.listen(port, () => console.log(`[perri] API listening on http://localhost:${port}${production ? "" : " (development)"}`));
+startNudgeTimer(deps); // "pick a plan" reminder emails (see nudges.ts)
 
 const stop = () => { server.close(() => db.close().finally(() => process.exit(0))); setTimeout(() => process.exit(0), 8000).unref(); };
 process.on("SIGTERM", stop); process.on("SIGINT", stop);

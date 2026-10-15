@@ -1,9 +1,10 @@
 /* Signing in (Google or emailed code), signing out and deleting the account. Optional: the app works without it.
    Signing in syncs chats across devices and brings the user's plan to every device. */
 import { store, ui, emit, save, toast, type AccountUser } from "./state";
-import { api, applyPlan, hosted, type ActivateResult } from "./billing";
+import { api, applyPlan, hosted, onServerBack, isComingSoon, type ActivateResult } from "./billing";
 import { startSync, stopSync } from "./sync";
 import { send, goView } from "./actions";
+import { ask, confirmAsk } from "./ask";
 
 interface Me { user: AccountUser | null; plan: ActivateResult | null }
 
@@ -20,7 +21,7 @@ function signedIn(r: Me, fresh: boolean) {
 export async function loadAccount() {
   if (!hosted()) { ui.account = { user: null, checked: true }; emit(); return; }
   try { signedIn(await api<Me>("/api/auth/me"), false); }
-  catch { ui.account = { ...ui.account, checked: true }; emit(); } // offline: try again next start
+  catch { ui.account = { ...ui.account, checked: true }; emit(); onServerBack(loadAccount); } // server unreachable: check again once it answers
 }
 
 function afterLogin(r: Me) {
@@ -32,7 +33,7 @@ function afterLogin(r: Me) {
     goView("plans"); toast("Signed in. Pick a plan to start chatting — your message is saved."); return;
   }
   if (!r.plan) toast(`Signed in as ${r.user?.email}. Your chats will sync across devices.`);
-  if (then && !(active && store.S.plan?.packageId === then)) ui.dlg.buy = { packageId: then }; // continue the purchase they started
+  if (then && !isComingSoon(then)) { if (active && !store.S.plan?.cancelAtEnd) goView("plans"); else ui.dlg.buy = { packageId: then }; } // continue the purchase they started — unless the account already has a plan
   emit();
 }
 
@@ -47,13 +48,26 @@ export async function emailStart(email: string) {
   clearLoginError();
   try { await api("/api/auth/email/start", { email }); return true; } catch (e) { loginError(e); return false; }
 }
+/* ---------- referral code from an invite link (perri.in/?ref=CODE), kept 30 days ---------- */
+const REF_KEY = "perri_ref", REF_DAYS = 30;
+export function rememberRef(code: string) { try { localStorage.setItem(REF_KEY, JSON.stringify({ code, at: Date.now() })); } catch { /* storage blocked */ } }
+export function savedRef(): string | undefined {
+  try { const r = JSON.parse(localStorage.getItem(REF_KEY) || "null") as { code: string; at: number } | null; return r && Date.now() - r.at < REF_DAYS * 86400_000 ? r.code : undefined; } catch { return undefined; }
+}
+/** Sent once with the sign-in that follows; the server only counts it for a brand-new account. */
+function forgetRef() { try { localStorage.removeItem(REF_KEY); } catch { /* storage blocked */ } }
+
+/** Invite friends: the person's link and how it's going. */
+export interface ReferralStatus { code: string; link: string; credits: number; joined: number; bought: number; earned: number; banked: number }
+export const loadReferral = () => api<ReferralStatus>("/api/referral");
+
 export async function emailVerify(email: string, code: string) {
   clearLoginError();
-  try { afterLogin(await api<Me>("/api/auth/email/verify", { email, code })); return true; } catch (e) { loginError(e); return false; }
+  try { afterLogin(await api<Me>("/api/auth/email/verify", { email, code, ref: savedRef() })); forgetRef(); return true; } catch (e) { loginError(e); return false; }
 }
 async function googleCredential(credential: string) {
   clearLoginError();
-  try { afterLogin(await api<Me>("/api/auth/google", { credential })); } catch (e) { loginError(e); }
+  try { afterLogin(await api<Me>("/api/auth/google", { credential, ref: savedRef() })); forgetRef(); } catch (e) { loginError(e); }
 }
 
 /* ---------- Google Identity Services (loaded only when the sign-in window opens) ---------- */
@@ -88,15 +102,16 @@ function forgetOnDevice() {
   save(); emit();
 }
 export async function logoutAccount() {
-  if (!confirm("Sign out? Your chats stay in this browser; they stop syncing until you sign in again.")) return;
+  if (!(await confirmAsk({ title: "Sign out?", message: "Your chats stay in this browser. They stop syncing until you sign in again.", ok: "Sign out" }))) return;
   try { await api("/api/auth/logout", {}); } catch { /* the session is forgotten here either way */ }
   forgetOnDevice(); toast("Signed out");
 }
 export async function deleteAccount() {
   const email = ui.account.user?.email; if (!email) return;
-  const typed = prompt(`This permanently deletes your Perri account and every chat, memory and bot synced to it. Chats in this browser stay.\n\nType your email (${email}) to confirm:`);
+  const typed = await ask({ title: "Delete your account?", danger: true, ok: "Delete account",
+    message: "This deletes your Perri sign-in and every chat and setting synced to it. It can't be undone. Chats in this browser stay.",
+    input: { label: `Type your email (${email}) to confirm`, mustEqual: email } });
   if (typed == null) return;
-  if (typed.trim().toLowerCase() !== email) { toast("The email didn't match — nothing was deleted"); return; }
   try { await api("/api/account", {}, "DELETE"); forgetOnDevice(); toast("Your account and synced data were deleted"); }
   catch (e) { toast((e as Error).message); }
 }

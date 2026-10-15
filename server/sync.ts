@@ -42,7 +42,7 @@ export async function handleSync(d: SyncDeps, userId: string, body: unknown) {
   let profile: string | undefined;
   if (b.profile !== undefined) {
     if (typeof b.profile !== "string" || !isJsonObject(b.profile)) throw new HttpError(400, "Invalid profile.");
-    if (b.profile.length > LIMITS.profileBytes) throw new HttpError(413, "Your memory and bots are too large to sync.");
+    if (b.profile.length > LIMITS.profileBytes) throw new HttpError(413, "Your bots and settings are too large to sync.");
     profile = b.profile;
   }
 

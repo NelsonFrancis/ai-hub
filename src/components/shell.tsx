@@ -11,38 +11,16 @@ import { AccountButton } from "./account";
 /* ---------------- sidebar ---------------- */
 export function Sidebar() {
   const { S, ui: u } = useStore();
-  const sb = [...new Set([...S.favorites, ...S.bots.map(b => b.id)])].filter(x => x.startsWith("bot_") ? S.bots.some(b => b.id === x) : MODEL_MAP.has(x)).slice(0, 6);
-  const q = u.chatQuery.trim().toLowerCase();
-  const list = S.chats.filter(c => (c.messages.length || c.draft?.trim() || c.draftAtts?.length) && (!q || c.title.toLowerCase().includes(q) || c.messages.some(m => typeof m.content === "string" && m.content.toLowerCase().includes(q))));
-  const now = new Date(), day0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const groups: [string, (c: typeof list[number]) => boolean][] = [["Pinned", c => !!c.pinned], ["Today", c => c.updated >= day0], ["Yesterday", c => c.updated >= day0 - 864e5], ["Previous 7 days", c => c.updated >= day0 - 7 * 864e5], ["Older", () => true]];
-  const used = new Set<string>();
-  const sections = groups.map(([label, fn]) => { const items = list.filter(c => !used.has(c.id) && fn(c)); items.forEach(c => used.add(c.id)); return { label, items }; }).filter(g => g.items.length);
   const palette = PALETTES.find(p => p.id === S.palette)?.name || "Deep Indigo";
   const mobile = typeof matchMedia !== "undefined" && matchMedia("(max-width:860px)").matches;
-  const pickSideBot = (ref: string) => { const c = chat(); if (c && !c.messages.length && u.view === "chat") A.setChatBot(ref); else { A.touchRecent(ref); A.newChat(ref); } A.closeSide(); };
   return (
     <aside id="side" aria-label="Sidebar" className={u.sideOpen ? "open" : ""} {...(mobile && !u.sideOpen ? { inert: "" as unknown as boolean } : {})}>
       <div className="brand"><span className="logo" aria-hidden="true"><Logo size={40} /></span><span>Perri<small>YOUR CREATIVE WORKSPACE</small></span><button id="closeSide" className="side-close" aria-label="Close sidebar" onClick={A.closeSide}>×</button></div>
       <button className="newchat" id="newChat" onClick={() => A.newChat()}><Icon n="plus" />New chat<kbd id="kbdNew">{isMac ? "⌘⇧O" : "Ctrl⇧O"}</kbd></button>
       <button className="navlink" id="goSearch" onClick={() => { A.closeSide(); ui.dlg.palette = { q: "", idx: 0 }; emit(); }}><Icon n="search" />Search<span className="count" id="kbdPal">{isMac ? "⌘K" : "Ctrl K"}</span></button>
-      <button className="navlink" id="goExplore" aria-current={u.view === "explore" ? "page" : "false"} onClick={() => A.goView("explore")}><Icon n="compass" />Explore models &amp; bots</button>
-      <button className="navlink" id="goMemory" onClick={() => { ui.dlg.mem = true; A.closeSide(); }}><Icon n="bulb" />Memory<span className="count" id="memCount">{S.memory.length || ""}</span></button>
+      <button className="navlink" id="goExplore" aria-current={u.view === "explore" ? "page" : "false"} onClick={() => A.goView("explore")}><Icon n="compass" />Explore models</button>
       <button className="navlink" id="goPlans" aria-current={u.view === "plans" ? "page" : "false"} onClick={() => A.goView("plans")}><Icon n="card" />Plans &amp; credits<span className="count">{S.plan ? (S.plan.status === "active" ? "Active" : "Renew") : u.billing?.enabled ? "" : "Soon"}</span></button>
-      <div id="sideBots">{sb.length > 0 && <>
-        <div className="sideh"><span>Bots &amp; favorites</span><button data-goexplore onClick={() => A.goView("explore")}>See all</button></div>
-        {sb.map(ref => { const r = resolve(ref); return <button key={ref} className="botlink" data-usebot={ref} onClick={() => pickSideBot(ref)}><Avatar r={r} size="sm" /><span>{r.name}</span></button>; })}
-      </>}</div>
-      <input className="chatsearch" id="chatSearch" type="search" placeholder="Filter chats" aria-label="Filter chats" value={u.chatQuery} onChange={e => { ui.chatQuery = e.target.value; emit(); }} />
-      <nav className="history" id="history" aria-label="Chat history">
-        {sections.length ? sections.map(g => <div key={g.label}><div className="hgroup">{g.label}</div>{g.items.map(c => { const r = resolve(c.bot), cur = c.id === S.current && u.view === "chat"; return (
-          <div className="hitem" key={c.id} aria-current={cur}>
-            <button className="history-open" data-open={c.id} aria-current={cur} onClick={() => A.openChat(c.id)}><Avatar r={r} size="sm" />
-              <span className="t">{c.title === "New chat" && c.draft ? c.draft.slice(0, 42) : c.title}{(c.draft?.trim() || c.draftAtts?.length) ? <small className="draft-tag">Draft</small> : null}</span></button>
-            <button className="more" data-more={c.id} aria-label="Chat options" onClick={e => { e.stopPropagation(); if (!A.navigationReady()) return; const rc = (e.currentTarget as HTMLElement).getBoundingClientRect(); ui.ctx = { chatId: c.id, x: rc.left, y: rc.bottom + 4 }; emit(); }}>⋯</button>
-          </div>); })}</div>)
-          : <div className="hgroup">{q ? "No chats found" : "A fresh start. Your chats will live here."}</div>}
-      </nav>
+      <div className="side-spacer" aria-hidden="true" />
       <div className="sidefoot"><button className="appearance-link" id="sideAppearance" onClick={() => { ui.dlg.appearance = true; A.closeSide(); }}><span className="colour-orbit" aria-hidden="true" /><span>Appearance<small id="currentPalette">{palette}</small></span><span aria-hidden="true">↗</span></button>
         <AccountButton />
         <button className="navlink" id="goSettings" onClick={() => A.openSettings()}><Icon n="gear" />Settings</button>
@@ -56,7 +34,7 @@ export function Topbar() {
   const title = u.view === "plans" ? "Plans & credits" : u.view === "explore" ? "Explore" : c?.title || "New chat";
   useEffect(() => { document.title = (u.view === "chat" && !c?.title ? "Your creative workspace" : title) + " · Perri"; });
   const online = navigator.onLine !== false;
-  const label = S.plan ? (S.plan.status === "active" ? `${S.plan.packageName} plan` : "Plan not active") : S.offline ? (LOCAL.length ? "Offline · local AI" : "Offline · no local AI") : !online ? (LOCAL.length ? "Offline · local AI ready" : "Offline") : LOCAL.length ? "Local AI ready" : "Get started";
+  const label = S.plan ? (S.plan.status === "active" ? `${S.plan.packageName} plan` : S.plan.status === "completed" ? "Plan ended — renew" : "Plan not active") : S.offline ? (LOCAL.length ? "Offline · local AI" : "Offline · no local AI") : !online ? (LOCAL.length ? "Offline · local AI ready" : "Offline") : LOCAL.length ? "Local AI ready" : "Get started";
   return (
     <div className="topbar">
       <button className="menubtn" id="menuBtn" aria-label="Open sidebar" aria-controls="side" aria-expanded={u.sideOpen} onClick={() => { ui.sideOpen = true; emit(); }}><Icon n="menu" /></button>
@@ -119,12 +97,12 @@ export function Composer() {
   return (
     <div className="composer-wrap" id="composerWrap" ref={wrap} hidden={u.view !== "chat"}>
       <form className="composer" id="composer" aria-label="Message composer" onSubmit={onSubmit} style={{ ["--c" as string]: "var(--accent)" }}>
-        <div className="mention" id="mention" hidden={!u.mention.open} role="listbox" aria-label="Choose a bot to mention">
+        <div className="mention" id="mention" hidden={!u.mention.open} role="listbox" aria-label="Choose a model to mention">
           {u.mention.opts.map((o, i) => { const mr = resolve(o.ref); return <button key={o.ref + i} type="button" className="mopt" role="option" aria-selected={i === u.mention.idx} data-mi={i} onMouseDown={e => { e.preventDefault(); A.pickMention(i); }}><Avatar r={mr} size="sm" /><b>{mr.name}</b><small>@{o.handle}</small></button>; })}
         </div>
         <div className="selrow">
           <button type="button" className="sel" id="modelSel" aria-label="Choose AI model" style={{ ["--c" as string]: r.color }} onClick={() => A.openPicker("switch")}><Avatar r={r} /><span className="txt"><span className="lab">AI model</span><span className="val">{r.name}</span></span><span className="chev">▼</span></button>
-          <button type="button" className="sel" id="modeSel" aria-label="Choose type of work" style={{ ["--c" as string]: md.color }} onClick={() => { if (!A.navigationReady()) return; ui.dlg.mode = { q: "", sector: "all" }; emit(); }}><span className="modeic" style={{ ["--mc" as string]: md.color }}>{md.icon}</span><span className="txt"><span className="lab">{md.sector === "mine" ? "Your skill" : sectorOf(md.sector)[1]}</span><span className="val">{md.name}</span></span><span className="chev">▼</span></button>
+          <button type="button" className="sel" id="modeSel" aria-label="Choose a skill" style={{ ["--c" as string]: md.color }} onClick={() => { if (!A.navigationReady()) return; ui.dlg.mode = { q: "", sector: "all" }; emit(); }}><span className="modeic" style={{ ["--mc" as string]: md.color }}>{md.icon}</span><span className="txt"><span className="lab">{md.sector === "mine" ? "Your skill" : sectorOf(md.sector)[1]}</span><span className="val">{md.name}</span></span><span className="chev">▼</span></button>
         </div>
         <RouteCard />
         <Chips />
@@ -137,7 +115,7 @@ export function Composer() {
           <button type="button" className="cbtn" id="attachBtn" aria-label="Attach files" title="Attach images, PDFs or text files" onClick={() => file.current?.click()}><Icon n="clip" /></button>
           <button type="button" className="cbtn" id="compareBtn" aria-pressed={u.compareSet.length > 1} title="Send to several models at once" onClick={() => u.compareSet.length > 1 ? (ui.compareSet = [], emit()) : A.openPicker("compare")}><Icon n="compare" /><span>Compare</span></button>
           <button type="button" className="cbtn" id="routeBtn" aria-busy={u.route.state === "load"} title="Describe your task, then tap to find the right AI and skill" aria-label="Find the right AI for this task" onClick={A.routeTask}><Icon n="spark" /></button>
-          <button type="button" className="cbtn" id="atBtn" aria-label="Mention a bot" title="Ask a specific bot with @" onClick={() => {
+          <button type="button" className="cbtn" id="atBtn" aria-label="Mention a model" title="Ask a specific model with @" onClick={() => {
             const t = ta.current; if (!t) return; const p = t.selectionStart ?? t.value.length; const ins = p && !/\s$/.test(t.value.slice(0, p)) ? " @" : "@";
             ui.input = t.value.slice(0, p) + ins + t.value.slice(p); emit();
             requestAnimationFrame(() => { t.focus(); const np = p + ins.length; t.setSelectionRange(np, np); A.checkMention(t); emit(); }); }}><b style={{ fontSize: 16 }}>@</b></button>

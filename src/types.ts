@@ -40,7 +40,11 @@ export interface Chat {
 }
 export interface MemoryItem { id: string; text: string; added: number }
 
-export interface Plan { packageId: string; packageName: string; credits: number; subscriptionId: string; token: string; email: string; status: "created" | "active" | "halted" | "cancelled" | "completed" | "paused" }
+export interface Plan { packageId: string; packageName: string; credits: number; subscriptionId: string; token: string; email: string; status: "created" | "active" | "halted" | "cancelled" | "completed" | "paused"; monthsLeft?: number;
+  /** Cancelled by the customer: won't renew, keeps working until endsAt (ms). */
+  cancelAtEnd?: boolean; endsAt?: number;
+  /** Referral bonus credits added to this month's allowance. */
+  bonusCredits?: number }
 export interface AppState {
   lastMode: string; voiceLang: string; apiKey: string; theme: "system" | "light" | "dark"; palette: string;
   sysExtra: string; lastBot: string; favorites: string[]; recent: string[]; bots: Bot[]; skills: Skill[];

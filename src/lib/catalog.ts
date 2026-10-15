@@ -96,7 +96,7 @@ export async function loadLocal(): Promise<UiStateLocal> {
 type UiStateLocal = typeof ui.local.state;
 
 /* ---------- work modes, portable skills ---------- */
-export const sectorOf = (id: string) => SECTORS.find(x => x[0] === id) || SECTORS[1];
+export const sectorOf = (id: string) => SECTORS.find(x => x[0] === id) || SECTORS.find(x => x[0] === "general")!;
 export function skillPrompt(m: { steps?: string; check?: string; out?: string }) {
   return [m.steps || "", m.check ? "\n## Before you answer, check:\n" + m.check.split("\n").filter(Boolean).map(x => "- " + x).join("\n") : "", m.out ? "\n## Output format\n" + m.out : ""].join("\n").trim();
 }
@@ -122,28 +122,23 @@ export function cheapModel() {
 export function counterpart(ref?: string) {
   const cur = resolve(ref).model;
   if (store.S.offline || (isLocal(cur) && !store.S.apiKey)) return LOCAL.find(m => m.id !== cur)?.id;
-  const pickLab = (l: string) => {
-    const fav = store.S.favorites.find(f => labOf(f) === l && MODEL_MAP.has(f));
-    return fav || (l === "anthropic" ? (newestOf("anthropic", /sonnet/i) || newestOf("anthropic")) : (newestOf("openai", /gpt/i) || newestOf("openai")))?.id;
-  };
+  const pickLab = (l: string) => (l === "anthropic" ? (newestOf("anthropic", /sonnet/i) || newestOf("anthropic")) : (newestOf("openai", /gpt/i) || newestOf("openai")))?.id;
   return labOf(cur) === "anthropic" ? pickLab("openai") : pickLab("anthropic");
 }
 export const LAB_STRENGTH: Record<string, string> = { anthropic: "long-form writing, nuance, scripts and dialogue, careful reasoning, coding", openai: "step-by-step reasoning, maths, broad general knowledge, structured analysis", google: "very long documents, images and video understanding, fast and cheap", "x-ai": "current events, blunt opinions, humour", deepseek: "low-cost coding and maths", perplexity: "web research with sources", local: "private, offline, free" };
 export function routeCandidates(): Model[] {
   if (store.S.offline || (!store.S.apiKey && LOCAL.length)) return LOCAL.slice(0, 6);
-  return ["anthropic", "openai", "google", "x-ai", "deepseek", "perplexity"].map(l => {
-    const fav = store.S.favorites.find(f => labOf(f) === l && MODEL_MAP.has(f)); return fav ? MODEL_MAP.get(fav) : newestOf(l);
-  }).filter((m): m is Model => !!m);
+  return ["anthropic", "openai", "google", "x-ai", "deepseek", "perplexity"].map(l => newestOf(l)).filter((m): m is Model => !!m);
 }
 export function heuristicRoute(task: string): { model?: string; mode: string; why: string } {
   const t = task.toLowerCase();
   const pick = (lab: string, mode: string, why: string) => ({ model: (routeCandidates().find(m => labOf(m.id) === lab) || routeCandidates()[0])?.id, mode, why });
-  if (/scene|script|dialogue|screenplay|beat/.test(t)) return pick("anthropic", /audit|weak|fix|review|working|flat|check|land|improve|feedback|notes|boring|slow/.test(t) ? "sk_scene" : "script", "Strong at scripts and dialogue.");
-  if (/idea|startup|pitch|business|worth building|validate/.test(t)) return pick("anthropic", "sk_pitch", "Good at candid, structured critique.");
+  if (/scene|script|dialogue|screenplay|beat/.test(t)) return pick("anthropic", "script", "Strong at scripts and dialogue.");
+  if (/idea|startup|pitch|business|worth building|validate/.test(t)) return pick("anthropic", "general", "Good at candid, structured critique.");
   if (/shot|seedance|kling|camera|prompt for video/.test(t)) return pick("anthropic", "shot", "Precise with cinematic prompt detail.");
   if (/code|bug|script that|python|javascript|sql|excel formula/.test(t)) return pick("anthropic", /bug|error|fix/.test(t) ? "debug" : "code", "Reliable at writing and fixing code.");
   if (/math|calculate|gst|tax|invoice|budget/.test(t)) return pick("openai", /gst|invoice/.test(t) ? "accounting" : "personalfin", "Strong at step-by-step calculations.");
-  if (/news|latest|today|current/.test(t)) return pick("perplexity", "research", "Searches the web with sources.");
-  if (/pdf|long document|summari[sz]e|transcript/.test(t)) return pick("google", "research", "Handles very long documents cheaply.");
+  if (/news|latest|today|current/.test(t)) return pick("perplexity", "general", "Searches the web with sources.");
+  if (/pdf|long document|summari[sz]e|transcript/.test(t)) return pick("google", "general", "Handles very long documents cheaply.");
   return pick("anthropic", "general", "A strong all-rounder for this.");
 }

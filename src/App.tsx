@@ -2,11 +2,12 @@ import { useEffect } from "react";
 import { useStore, ui, emit } from "./lib/state";
 import * as A from "./lib/actions";
 import { Sidebar, Topbar, CatalogNotice, Composer, Toast, ChatMenu, ToBottom } from "./components/shell";
-import { Home, Thread, Explore, Plans } from "./components/views";
-import { PickerDialog, ModeDialog, SkillDialog, BotDialog, MemoryDialog, SettingsDialog, AppearanceDialog, CommandPalette, PackageDialog } from "./components/dialogs";
+import { Home, HomeRecent, Thread, Explore, Plans } from "./components/views";
+import { PickerDialog, ModeDialog, SkillDialog, SettingsDialog, AppearanceDialog, CommandPalette, PackageDialog } from "./components/dialogs";
 import { GuideDialog } from "./components/guide";
 import { BuyDialog, RestoreDialog } from "./components/billing";
 import { LoginDialog, AccountDialog } from "./components/account";
+import { AskDialog } from "./components/ask";
 import { chat } from "./lib/state";
 
 export default function App() {
@@ -50,23 +51,25 @@ export default function App() {
     if (mobile && u.sideOpen) document.getElementById("closeSide")?.focus();
   }, [u.sideOpen]);
   const c = chat();
+  const isHome = u.view === "chat" && (!c || !c.messages.length); // empty chat: chat box sits right under the hero
   return (
     <>
       <div className="app">
         <Sidebar />
         <div className={`scrim ${u.sideOpen ? "on" : ""}`} id="scrim" onClick={A.closeSide} />
-        <main className="main" id="mainContent">
+        <main className={`main ${isHome ? "home-mode" : ""}`} id="mainContent">
           <Topbar />
           <CatalogNotice />
           <div className="scroller" id="scroller"><div id="view">
-            {u.view === "plans" ? <Plans /> : u.view === "explore" ? <Explore /> : (!c || !c.messages.length) ? <Home /> : <Thread />}
+            {u.view === "plans" ? <Plans /> : u.view === "explore" ? <Explore /> : isHome ? <Home /> : <Thread />}
           </div></div>
           <ToBottom />
           <Composer />
+          {isHome && <HomeRecent />}
         </main>
       </div>
       <Toast />
-      <PickerDialog /><BotDialog /><SkillDialog /><MemoryDialog /><ModeDialog /><CommandPalette /><PackageDialog /><SettingsDialog /><AppearanceDialog /><GuideDialog /><BuyDialog /><RestoreDialog /><LoginDialog /><AccountDialog />
+      <PickerDialog /><SkillDialog /><ModeDialog /><CommandPalette /><PackageDialog /><SettingsDialog /><AppearanceDialog /><GuideDialog /><BuyDialog /><RestoreDialog /><LoginDialog /><AccountDialog /><AskDialog />
       <ChatMenu />
     </>
   );

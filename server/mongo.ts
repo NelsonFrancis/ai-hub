@@ -1,6 +1,8 @@
-/* MongoDB adapter: the key-value Store used by billing/accounts, and the per-user chat collection used by sync. */
+/* MongoDB adapter: the key-value Store used by billing/accounts, the per-user chat collection used by sync,
+   and the reporting collections (users / subscriptions / payments) for an admin panel. */
 import { MongoClient, MongoServerError, type Collection } from "mongodb";
-import type { Store } from "./core";
+import type { Store, SubRecord } from "./core";
+import { subRow, planSummary, isEnded, NUDGE_FIRST_MS, NUDGE_EVERY_MS, type Records, type UserRow, type SubRow, type PaymentRow, type NudgeTarget } from "./records";
 import type { ChatDoc, ChatStore } from "./sync";
 
 interface KvDoc { _id: string; v: unknown; expiresAt?: Date }
@@ -43,5 +45,64 @@ export async function connectMongo(uri: string, dbName = "aihub") {
     removeUser: async userId => { await chats.deleteMany({ userId }); },
   };
 
-  return { store, chats: chatStore, ping: () => db.command({ ping: 1 }), close: () => client.close() };
+  const users: Collection<UserRow> = db.collection("users"), subs: Collection<SubRow> = db.collection("subscriptions"), payments: Collection<PaymentRow> = db.collection("payments");
+  await users.createIndex({ userId: 1 }); await users.createIndex({ createdAt: -1 }); await users.createIndex({ "plan.status": 1 }); await users.createIndex({ deletedAt: 1 }); await users.createIndex({ plan: 1, lastNudgeAt: 1 });
+  await subs.createIndex({ userId: 1 }); await subs.createIndex({ status: 1 }); await subs.createIndex({ createdAt: -1 });
+  await payments.createIndex({ paidAt: -1 }); await payments.createIndex({ userId: 1 }); await payments.createIndex({ subscriptionId: 1 });
+
+  const records: Records = {
+    user: async (u, signIn, at) => { // keyed by email: the same person signing in again updates their row
+      const write = () => users.findOneAndUpdate({ _id: u.email }, {
+        $set: { userId: u.id, email: u.email, name: u.name, google: !!u.googleSub, ...(signIn ? { lastSignIn: signIn, lastLoginAt: new Date(at ?? Date.now()) } : {}) },
+        $unset: { deletedAt: "" }, // an account in use is never marked deleted (e.g. the same email signed up again)
+        $setOnInsert: { createdAt: new Date(u.createdAt) } }, { upsert: true, returnDocument: "before" });
+      let before: UserRow | null;
+      try { before = await write(); } catch (e) { if (!isDuplicate(e)) throw e; before = await write(); } // two sign-ins at once: the second becomes an update
+      return !before ? "new" : before.deletedAt ? "returning" : "existing";
+    },
+    subscription: async r => {
+      const { _id, ...fields } = r, ended = isEnded(r.status);
+      const firsts = { ...(r.monthsPaid >= 1 ? { activatedAt: r.updatedAt } : {}), ...(ended ? { endedAt: r.updatedAt } : {}) }; // keep the earliest date
+      await subs.updateOne({ _id }, { $set: fields, ...(Object.keys(firsts).length ? { $min: firsts } : {}), ...(ended ? {} : { $unset: { endedAt: "" } }) }, { upsert: true });
+      if (!r.userId) return;
+      await users.updateOne({ userId: r.userId }, { $set: { phone: r.phone } });
+      // the user's current plan: any active subscription, or a status change on the one already shown (never an unpaid checkout)
+      await users.updateOne(r.status === "active" ? { userId: r.userId } : { userId: r.userId, "plan.subscriptionId": _id }, { $set: { plan: planSummary(r) } });
+    },
+    payment: async p => { await payments.updateOne({ _id: p._id }, { $setOnInsert: p }, { upsert: true }); },
+    markDeleted: async (id, at) => { await users.updateMany({ userId: id }, { $set: { deletedAt: new Date(at) } }); },
+    claimNudges: async (now, limit) => {
+      const due = { plan: { $exists: false }, deletedAt: { $exists: false }, unsubscribed: { $ne: true }, createdAt: { $lte: new Date(now - NUDGE_FIRST_MS) },
+        $or: [{ lastNudgeAt: { $exists: false } }, { lastNudgeAt: { $lte: new Date(now - NUDGE_EVERY_MS) } }] };
+      const out: NudgeTarget[] = [];
+      for (let i = 0; i < limit; i++) { // one atomic find-and-stamp per user: a parallel run can't pick the same person
+        const u = await users.findOneAndUpdate(due, { $set: { lastNudgeAt: new Date(now) }, $inc: { nudges: 1 } }, { returnDocument: "after", sort: { createdAt: 1 } });
+        if (!u) break;
+        out.push({ userId: u.userId, email: u.email, name: u.name, nudges: u.nudges ?? 1 });
+      }
+      return out;
+    },
+    unsubscribe: async email => (await users.updateOne({ _id: email }, { $set: { unsubscribed: true } })).matchedCount > 0,
+    referral: async (id, patch) => {
+      await users.updateMany({ userId: id }, { ...(patch.referredBy ? { $set: { referredBy: patch.referredBy } } : {}), ...(patch.earned ? { $inc: { referralEarned: patch.earned } } : {}) });
+    },
+  };
+
+  /** Copy accounts and subscriptions that existed before the reporting collections (safe to run on every start). */
+  const backfill = async () => {
+    await users.deleteMany({ userId: { $exists: false } }); // rows from the first version (one per account id, not per email) are rebuilt below
+    for await (const doc of kv.find({ _id: { $regex: "^user:" } })) {
+      const u = doc.v as { id: string; email: string; name: string; googleSub?: string; createdAt: number };
+      if (u?.id) await records.user(u);
+    }
+    for await (const doc of kv.find({ _id: { $regex: "^sub:" } })) {
+      const s = doc.v as SubRecord; if (!s?.subscriptionId) continue;
+      const row = subRow(s); await records.subscription(row);
+      for (const [i, id] of (s.payments || []).entries()) if (id) await records.payment({ _id: id, subscriptionId: row._id, ...(row.userId ? { userId: row.userId } : {}),
+        email: row.email, packageId: row.packageId, amount: row.price, currency: row.currency, kind: i === 0 ? "first" : "renewal", paidAt: row.updatedAt, backfilled: true });
+    }
+  };
+  await backfill().catch(e => console.error("[perri] Couldn't copy existing accounts into the reporting collections:", (e as Error).message));
+
+  return { store, chats: chatStore, records, ping: () => db.command({ ping: 1 }), close: () => client.close() };
 }

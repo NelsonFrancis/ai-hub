@@ -20,6 +20,8 @@ export interface Tier {
   /** No longer sold; kept so existing subscribers still renew correctly. */
   hidden?: boolean;
   featured?: boolean;
+  /** Shown on the Plans page but not for sale yet — delete the flag to start selling it. */
+  comingSoon?: boolean;
 }
 
 export const TIERS = {
@@ -27,9 +29,9 @@ export const TIERS = {
     prices: { INR: 499, USD: 8, EUR: 8, GBP: 7, AED: 29, SGD: 11, AUD: 12, CAD: 11 } },
   creator: { name: "Creator", credits: 1_000_000, description: "For regular writing, scripts and production prompts.", featured: true,
     prices: { INR: 1499, USD: 19, EUR: 18, GBP: 16, AED: 69, SGD: 25, AUD: 29, CAD: 26 } },
-  pro: { name: "Pro", credits: 3_000_000, description: "For daily heavy use across premium models.",
+  pro: { name: "Pro", credits: 3_000_000, description: "For daily heavy use across premium models.", comingSoon: true,
     prices: { INR: 4999, USD: 59, EUR: 55, GBP: 49, AED: 219, SGD: 79, AUD: 89, CAD: 79 } },
-  studio: { name: "Studio", credits: 12_000_000, description: "For all-day professional use: long documents and many comparisons.",
+  studio: { name: "Studio", credits: 12_000_000, description: "For all-day professional use: long documents and many comparisons.", comingSoon: true,
     prices: { INR: 19999, USD: 229, EUR: 215, GBP: 189, AED: 849, SGD: 299, AUD: 349, CAD: 309 } },
   // legacy (pre-launch test plan)
   basic: { name: "Basic", credits: Math.round(2 / (1.4 / 300_000)), description: "", hidden: true,

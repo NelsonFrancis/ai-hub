@@ -3,6 +3,8 @@
    app receives it automatically → renewals refresh the allowance → non-payment disables the key. */
 import { createHmac, timingSafeEqual, randomBytes, createCipheriv, createDecipheriv, createHash } from "node:crypto";
 import { TIERS, isTier, tierUsd, isCurrency, visibleTiers, type TierId, type Currency, type Tier } from "./pricing";
+import { subRow, type Records, type PaymentRow } from "./records";
+import { referralRewards } from "./referrals";
 
 /* ---------- packages: prices and credits live in pricing.ts ---------- */
 export type PackageId = TierId;
@@ -19,7 +21,11 @@ export interface Env {
   OPENROUTER_MANAGEMENT_KEY: string; RAZORPAY_KEY_ID: string; RAZORPAY_KEY_SECRET: string; RAZORPAY_WEBHOOK_SECRET: string;
   KEY_ENCRYPTION_SECRET: string;
 }
-export interface Deps { store: Store; env: Env; fetch: typeof fetch; now?: () => number; sleep?: (ms: number) => Promise<void> }
+export interface Deps {
+  store: Store; env: Env; fetch: typeof fetch; now?: () => number; sleep?: (ms: number) => Promise<void>; records?: Records;
+  /** Optional here (billing works without it); the app always provides it — used for referral reward emails. */
+  sendEmail?(to: string, subject: string, text: string, opts?: { html?: string; headers?: Record<string, string> }): Promise<void>;
+}
 
 export type SubStatus = "created" | "active" | "halted" | "cancelled" | "completed" | "paused";
 export interface SubRecord {
@@ -27,6 +33,12 @@ export interface SubRecord {
   currency?: Currency; price?: number; // what the customer pays per month (absent on old records: INR)
   status: SubStatus; createdAt: number; updatedAt: number;
   keyHash?: string; keyEnc?: string; token?: string; periodsPaid: number; payments: string[];
+  /** Cancelled by the customer: no more renewals; it keeps working until endsAt (end of the paid month, ms). */
+  cancelAtEnd?: boolean; endsAt?: number;
+  /** Bought as a switch: this plan replaces that subscription, which stops renewing once this one is paid. */
+  replaces?: string;
+  /** Referral bonus credits added to this month's allowance; back to 0 at renewal (no rollover). */
+  bonusCredits?: number;
 }
 export class HttpError extends Error { constructor(public status: number, msg: string) { super(msg); } }
 const now = (d: Deps) => (d.now ? d.now() : Date.now());
@@ -77,21 +89,34 @@ export async function orGetKey(d: Deps, hash: string): Promise<{ usage: number; 
 export const orUpdateKey = (d: Deps, hash: string, patch: { limit?: number; disabled?: boolean }) =>
   orFetch(d, "/keys/" + encodeURIComponent(hash), { method: "PATCH", body: JSON.stringify(patch) });
 
-async function rzpPost(d: Deps, path: string, body: unknown): Promise<string> {
+async function rzpCall(d: Deps, path: string, body: unknown): Promise<Record<string, unknown>> {
   const auth = Buffer.from(d.env.RAZORPAY_KEY_ID + ":" + d.env.RAZORPAY_KEY_SECRET).toString("base64");
   const r = await d.fetch("https://api.razorpay.com/v1" + path, { method: "POST", headers: { Authorization: "Basic " + auth, "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.id) throw new HttpError(502, "Razorpay error: " + (j?.error?.description || r.status));
-  return j.id as string;
+  return j;
 }
+const rzpPost = async (d: Deps, path: string, body: unknown) => (await rzpCall(d, path, body)).id as string;
+/** Each subscription runs for 1 year (12 monthly charges); then Razorpay marks it "completed" and the customer buys again. */
+export const SUB_MONTHS = 12;
+const monthsLeft = (s: SubRecord) => Math.max(0, SUB_MONTHS - s.periodsPaid);
 const rzpCreateSubscription = (d: Deps, planId: string, notes: Record<string, string>) =>
-  rzpPost(d, "/subscriptions", { plan_id: planId, total_count: 120, quantity: 1, customer_notify: 1, notes });
+  rzpPost(d, "/subscriptions", { plan_id: planId, total_count: SUB_MONTHS, quantity: 1, customer_notify: 1, notes });
 
 /* ---------- storage helpers ---------- */
 const subKey = (id: string) => "sub:" + id;
 const userSubsKey = (userId: string) => "usersubs:" + userId;
-const loadSub = (d: Deps, id: string) => d.store.get<SubRecord>(subKey(id));
-const saveSub = (d: Deps, s: SubRecord) => d.store.set(subKey(s.subscriptionId), { ...s, updatedAt: now(d) });
+export const loadSub = (d: Deps, id: string) => d.store.get<SubRecord>(subKey(id));
+export const saveSub = async (d: Deps, s: SubRecord) => { const rec = { ...s, updatedAt: now(d) }; await d.store.set(subKey(s.subscriptionId), rec); await record(d, r => r.subscription(subRow(rec))); };
+
+/** Update the reporting records (users / subscriptions / payments). Never lets a reporting hiccup break a sign-in or a payment. */
+export async function record(d: Deps, write: (r: Records) => Promise<void>) {
+  if (!d.records) return;
+  try { await write(d.records); } catch (e) { console.error("[perri] Couldn't update the reporting records:", (e as Error).message); }
+}
+const paymentRow = (d: Deps, s: SubRecord, paymentId: string, kind: PaymentRow["kind"], amount?: number, currency?: string): PaymentRow => ({
+  _id: paymentId, subscriptionId: s.subscriptionId, ...(s.userId ? { userId: s.userId } : {}), email: s.email, packageId: s.packageId,
+  amount: amount ?? subRow(s).price, currency: (isCurrency(currency) ? currency : subRow(s).currency), kind, paidAt: new Date(now(d)) });
 
 /** Simple per-IP rate limit (per hour) to slow down abuse of public endpoints. */
 export async function rateLimit(d: Deps, ip: string, bucket: string, max: number) {
@@ -130,7 +155,7 @@ async function ensureRzpPlan(d: Deps, id: PackageId, currency: Currency): Promis
   const k = `rzpplan:${id}:${currency}:${amount}`;
   const existing = await d.store.get<string>(k); if (existing) return existing;
   return createOnce(d, "lock:" + k, () => d.store.get<string>(k), async () => {
-    const planId = await rzpPost(d, "/plans", { period: "monthly", interval: 1, notes: { tier: id, app: "ai-hub" },
+    const planId = await rzpPost(d, "/plans", { period: "monthly", interval: 1, notes: { tier: id, app: "perri" },
       item: { name: `Perri ${t.name}`, amount, currency, description: `${t.credits.toLocaleString("en-US")} credits every month` } });
     await d.store.set(k, planId); return planId;
   }, "Setting up this plan — please try again in a moment.");
@@ -138,29 +163,38 @@ async function ensureRzpPlan(d: Deps, id: PackageId, currency: Currency): Promis
 
 const customerView = (d: Deps, s: SubRecord) => ({
   token: s.token!, key: decrypt(d.env.KEY_ENCRYPTION_SECRET, s.keyEnc!), packageId: s.packageId, packageName: tier(s.packageId).name,
-  credits: tier(s.packageId).credits, subscriptionId: s.subscriptionId, email: s.email, status: s.status,
+  credits: tier(s.packageId).credits, subscriptionId: s.subscriptionId, email: s.email, status: s.status, monthsLeft: monthsLeft(s),
+  cancelAtEnd: !!s.cancelAtEnd, endsAt: s.endsAt, bonusCredits: s.bonusCredits || 0,
 });
 
 /* ================= endpoints ================= */
 export function handleConfig(env: Partial<Env>) {
   const enabled = !!(env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET && env.OPENROUTER_MANAGEMENT_KEY && env.KEY_ENCRYPTION_SECRET);
   return { enabled, keyId: enabled ? env.RAZORPAY_KEY_ID : undefined,
-    packages: visibleTiers().map(id => { const t = tier(id); return { id, name: t.name, credits: t.credits, description: t.description, featured: !!t.featured, prices: t.prices }; }) };
+    packages: visibleTiers().map(id => { const t = tier(id); return { id, name: t.name, credits: t.credits, description: t.description, featured: !!t.featured, comingSoon: !!t.comingSoon, prices: t.prices }; }) };
 }
 
-/** 1. Start a subscription. Returns the Razorpay subscription id for Checkout. userId links it to an account. */
-export async function handleSubscribe(d: Deps, body: unknown, ip = "", userId?: string) {
+/** 1. Start a subscription. Returns the Razorpay subscription id for Checkout. userId links it to an account;
+    accountEmail (the signed-in account's email) is always the billing email — an email typed in the request is ignored. */
+export async function handleSubscribe(d: Deps, body: unknown, ip = "", userId?: string, accountEmail?: string) {
   await rateLimit(d, ip, "subscribe", 20);
   const b = (body || {}) as Record<string, unknown>;
-  const packageId = b.packageId, currency = b.currency ?? "INR", name = clean(b.name, 80), email = clean(b.email, 254).toLowerCase(), phone = clean(b.phone, 16).replace(/[\s-]/g, "");
+  const packageId = b.packageId, currency = b.currency ?? "INR", name = clean(b.name, 80), email = (accountEmail || clean(b.email, 254)).toLowerCase(), phone = clean(b.phone, 16).replace(/[\s-]/g, "");
   if (!isTier(packageId) || tier(packageId).hidden) throw new HttpError(400, "Choose a package.");
+  if (tier(packageId).comingSoon) throw new HttpError(400, "This plan is coming soon — choose Starter or Creator for now.");
   if (!isCurrency(currency)) throw new HttpError(400, "That currency isn't supported. Choose another currency on the Plans page.");
   if (!name || !EMAIL.test(email)) throw new HttpError(400, "Enter your name and a valid email.");
   if (!PHONE.test(phone)) throw new HttpError(400, "Enter a valid mobile number.");
+  const replaces = clean(b.replaces, 40) || undefined;
+  if (userId) { // one renewing plan per account: a second one would charge them twice every month — unless it's a switch away from it
+    const current = await renewingPlanOf(d, userId);
+    if (current && current.subscriptionId !== replaces) throw new HttpError(409, `You already have an active ${tier(current.packageId).name} plan. To switch, use "Switch" on the Plans page or cancel it in Settings first.`);
+    if (replaces && !current) throw new HttpError(409, "The plan you're switching from isn't active any more. Choose a plan to buy instead.");
+  } else if (replaces) throw new HttpError(401, "Please sign in first.");
   const planId = await ensureRzpPlan(d, packageId, currency);
-  const subscriptionId = await rzpCreateSubscription(d, planId, { packageId, currency, email, app: "ai-hub" });
+  const subscriptionId = await rzpCreateSubscription(d, planId, { packageId, currency, email, app: "perri" });
   const price = tier(packageId).prices[currency];
-  const rec: SubRecord = { subscriptionId, packageId, currency, price, name, email, phone, userId, status: "created", createdAt: now(d), updatedAt: now(d), periodsPaid: 0, payments: [] };
+  const rec: SubRecord = { subscriptionId, packageId, currency, price, name, email, phone, userId, status: "created", createdAt: now(d), updatedAt: now(d), periodsPaid: 0, payments: [], ...(replaces ? { replaces } : {}) };
   await saveSub(d, rec);
   if (userId) { const ids = (await d.store.get<string[]>(userSubsKey(userId))) || []; await d.store.set(userSubsKey(userId), [...ids, subscriptionId].slice(-20)); }
   return { subscriptionId, keyId: d.env.RAZORPAY_KEY_ID, packageName: tier(packageId).name, price, currency };
@@ -176,8 +210,14 @@ export async function handleActivate(d: Deps, body: unknown, ip = "") {
   if (!sub) throw new HttpError(404, "We couldn't find this purchase.");
   if (!safeEqualHex(hmacHex(d.env.RAZORPAY_KEY_SECRET, paymentId + "|" + sub.subscriptionId), signature)) throw new HttpError(400, "Payment verification failed.");
   let s = sub;
-  if (!s.payments.includes(paymentId)) { s = { ...s, payments: [...s.payments, paymentId].slice(-50), periodsPaid: Math.max(1, s.periodsPaid), status: "active" }; await saveSub(d, s); }
+  if (!s.payments.includes(paymentId)) {
+    s = { ...s, payments: [...s.payments, paymentId].slice(-50), periodsPaid: Math.max(1, s.periodsPaid), status: "active" }; await saveSub(d, s);
+    const first = s; await record(d, r => r.payment(paymentRow(d, first, paymentId, "first")));
+  }
   s = await ensureKey(d, s);
+  await finishSwitch(d, s);
+  await referralRewards(d, s);
+  s = (await loadSub(d, s.subscriptionId)) || s; // may now carry referral bonus credits
   return customerView(d, s);
 }
 
@@ -188,7 +228,7 @@ export async function handleWebhook(d: Deps, rawBody: string, signature: string)
     throw new HttpError(503, "Webhook isn't configured yet.");
   }
   if (!safeEqualHex(hmacHex(d.env.RAZORPAY_WEBHOOK_SECRET, rawBody), signature || "")) throw new HttpError(400, "Invalid signature");
-  const evt = JSON.parse(rawBody) as { event?: string; payload?: { subscription?: { entity?: { id?: string; status?: string } }; payment?: { entity?: { id?: string } } } };
+  const evt = JSON.parse(rawBody) as { event?: string; payload?: { subscription?: { entity?: { id?: string; status?: string } }; payment?: { entity?: { id?: string; amount?: number; currency?: string } } } };
   const subId = evt.payload?.subscription?.entity?.id; if (!subId) return { ok: true, ignored: "no subscription" };
   let s = await loadSub(d, subId); if (!s) return { ok: true, ignored: "unknown subscription" };
   const event = evt.event || "";
@@ -196,16 +236,20 @@ export async function handleWebhook(d: Deps, rawBody: string, signature: string)
     const paymentId = evt.payload?.payment?.entity?.id || "";
     if (paymentId && s.payments.includes(paymentId)) { // already counted (e.g. the first payment, handled at activation)
       if (!s.keyHash) s = await ensureKey(d, s);
+      await finishSwitch(d, s); // a second chance if it didn't complete at activation
+      await referralRewards(d, s);
       return { ok: true, duplicate: true };
     }
     const renewal = s.periodsPaid >= 1;
-    s = { ...s, status: "active", periodsPaid: s.periodsPaid + 1, payments: [...s.payments, paymentId].slice(-50) };
+    s = { ...s, status: "active", periodsPaid: s.periodsPaid + 1, payments: [...s.payments, paymentId].slice(-50), ...(renewal ? { bonusCredits: 0 } : {}) }; // a new month: last month's bonus expires
     await saveSub(d, s);
+    const pay = evt.payload?.payment?.entity, charged = s;
+    if (paymentId) await record(d, r => r.payment(paymentRow(d, charged, paymentId, renewal ? "renewal" : "first", typeof pay?.amount === "number" ? pay.amount / 100 : undefined, pay?.currency)));
     s = await ensureKey(d, s);
     if (renewal) { // fresh allowance for the new month, no rollover: new limit = what's used so far + this month's allowance
       const k = await orGetKey(d, s.keyHash!);
       await orUpdateKey(d, s.keyHash!, { limit: Math.round((k.usage + tierUsd(s.packageId)) * 1e6) / 1e6, disabled: false });
-    } else await orUpdateKey(d, s.keyHash!, { disabled: false });
+    } else { await orUpdateKey(d, s.keyHash!, { disabled: false }); await finishSwitch(d, s); await referralRewards(d, s); }
     return { ok: true, renewal };
   }
   const disable: Record<string, SubStatus> = { "subscription.halted": "halted", "subscription.cancelled": "cancelled", "subscription.completed": "completed", "subscription.paused": "paused" };
@@ -234,15 +278,55 @@ export async function handleStatus(d: Deps, body: unknown) {
   const b = (body || {}) as Record<string, unknown>; const subscriptionId = clean(b.subscriptionId, 40), token = clean(b.token, 64);
   const s = RZP_ID.test(subscriptionId) ? await loadSub(d, subscriptionId) : null;
   if (!s || !s.token || !safeEqualHex(s.token, token)) throw new HttpError(404, "Not found");
-  return { status: s.status, packageId: s.packageId, packageName: tier(s.packageId).name, credits: tier(s.packageId).credits };
+  return { status: s.status, packageId: s.packageId, packageName: tier(s.packageId).name, credits: tier(s.packageId).credits, monthsLeft: monthsLeft(s), cancelAtEnd: !!s.cancelAtEnd, endsAt: s.endsAt, bonusCredits: s.bonusCredits || 0 };
+}
+
+/** A user's paid subscriptions (newest last). */
+async function paidSubsOf(d: Deps, userId: string) {
+  const ids = (await d.store.get<string[]>(userSubsKey(userId))) || [];
+  return (await Promise.all(ids.map(id => loadSub(d, id)))).filter((s): s is SubRecord => !!s && s.userId === userId && s.periodsPaid >= 1);
+}
+/** The active plan that will renew next month (a cancelled one runs out on its own and doesn't count). */
+const renewingPlanOf = async (d: Deps, userId: string) => (await paidSubsOf(d, userId)).find(s => s.status === "active" && !s.cancelAtEnd) || null;
+/** The plan a user is using right now (the renewing one first), with its key — where bonus credits go. */
+export async function activeSubOf(d: Deps, userId: string) {
+  const subs = (await paidSubsOf(d, userId)).filter(s => s.status === "active" && !!s.keyHash).reverse();
+  return subs.find(s => !s.cancelAtEnd) || subs[0] || null;
 }
 
 /** The plan to hand a logged-in user on any device: an active paid one first, otherwise their latest paid one. */
 export async function planForUser(d: Deps, userId: string) {
-  const ids = (await d.store.get<string[]>(userSubsKey(userId))) || [];
-  const subs = (await Promise.all(ids.map(id => loadSub(d, id)))).filter((s): s is SubRecord => !!s && s.userId === userId && !!s.keyHash && s.periodsPaid >= 1);
-  const best = subs.find(s => s.status === "active") || subs.sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  const subs = (await paidSubsOf(d, userId)).filter(s => !!s.keyHash).reverse(); // newest first
+  const best = subs.find(s => s.status === "active" && !s.cancelAtEnd) || subs.find(s => s.status === "active") || subs.sort((a, b) => b.updatedAt - a.updatedAt)[0];
   return best ? customerView(d, best) : null;
+}
+
+/** Cancel from inside Perri: no more renewals, the plan keeps working until the end of the month already paid for. */
+export async function handleCancel(d: Deps, userId: string, body: unknown) {
+  const subscriptionId = clean((body as Record<string, unknown> | null)?.subscriptionId, 40);
+  const s = RZP_ID.test(subscriptionId) ? await loadSub(d, subscriptionId) : null;
+  if (!s || s.userId !== userId) throw new HttpError(404, "We couldn't find this plan on your account.");
+  if (s.status !== "active" || s.periodsPaid < 1) throw new HttpError(409, "This plan isn't active, so there's nothing to cancel.");
+  return customerView(d, await cancelAtCycleEnd(d, s));
+}
+
+/** Stop renewals at Razorpay; the plan runs until the end of the month already paid for. Safe to call twice. */
+async function cancelAtCycleEnd(d: Deps, s: SubRecord): Promise<SubRecord> {
+  if (s.cancelAtEnd) return s;
+  const sub = await rzpCall(d, `/subscriptions/${s.subscriptionId}/cancel`, { cancel_at_cycle_end: 1 });
+  const end = typeof sub.current_end === "number" ? sub.current_end * 1000 : typeof sub.end_at === "number" ? sub.end_at * 1000 : undefined;
+  const updated: SubRecord = { ...s, cancelAtEnd: true, ...(end ? { endsAt: end } : {}) };
+  await saveSub(d, updated);
+  return updated;
+}
+
+/** A switch is paid for: only now does the old plan stop renewing. Runs at activation and again on the charge webhook. */
+async function finishSwitch(d: Deps, s: SubRecord) {
+  if (!s.replaces || s.periodsPaid < 1) return;
+  const old = await loadSub(d, s.replaces);
+  if (!old || old.userId !== s.userId || old.status !== "active" || old.cancelAtEnd) return;
+  try { await cancelAtCycleEnd(d, old); }
+  catch (e) { console.error(`[perri] Switch ${old.subscriptionId} → ${s.subscriptionId}: couldn't stop the old plan renewing yet (will retry on the next webhook):`, (e as Error).message); }
 }
 
 /* ---------- shared HTTP wrapper ---------- */

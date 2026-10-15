@@ -3,9 +3,10 @@ import type { Attachment, Chat, Message, MultiItem, Resolved, Version, Skill } f
 import { PALETTES, MODES } from "../data";
 import { store, ui, emit, chat, uid, toast, save, kvSet, el, focusInput, addSpend, blank, download, type PickMode, type View } from "./state";
 import { API, MODEL_MAP, MODELS, LOCAL, labOf, resolve, defaultModel, newestOf, modeOf, sectorOf, isLocal, localBase, cheapModel, counterpart, routeCandidates, heuristicRoute, LAB_STRENGTH, price, loadLocal, handleOf } from "./catalog";
-import { cleanBackup, validBackup, parseSkill, skillToMd, skillFileName } from "./content";
+import { cleanBackup, validBackup, skillToMd, skillFileName } from "./content";
 import { loadBilling, refreshCredits, refreshPlanStatus } from "./billing";
-import { loadAccount } from "./account";
+import { loadAccount, rememberRef } from "./account";
+import { ask, confirmAsk } from "./ask";
 
 const S = () => store.S;
 
@@ -62,7 +63,6 @@ export function systemPrompt(r: Resolved, c: Chat | null = chat()) {
   let s = "You are an assistant inside the user's personal multi-AI app. The user can switch between AI models at any point, so earlier assistant turns may come from other models — treat them as the conversation so far and continue naturally without commenting on the switch unless asked. Use Markdown when it helps.";
   if (r.prompt) s += `\n\n# Your role\n${r.prompt}`;
   const md = modeOf(c?.mode); if (md.prompt && md.id !== r.ref) s += `\n\n# Speciality for this chat: ${md.name} (${md.sector === "mine" ? "custom" : sectorOf(md.sector)[1]})\n${md.prompt}`;
-  if (S().useMem && S().memory.length) s += `\n\n# What the user wants every assistant to remember\n` + S().memory.map(m => `- ${m.text}`).join("\n");
   if (S().sysExtra.trim()) s += `\n\n# The user's standing instructions\n${S().sysExtra.trim()}`;
   return s;
 }
@@ -136,10 +136,6 @@ const liveUpdater = () => { let raf = 0; return () => { if (raf) return; raf = r
 export async function send() {
   const text = ui.input.trim(); if (ui.busy) return;
   if (!text && !ui.pendingAtts.length) return;
-  if (/^\/remember\s+/i.test(text)) {
-    const t = text.replace(/^\/remember\s+/i, ""); if (addMemory(t)) chat()?.messages.push({ role: "note", content: "Saved to memory · " + t });
-    ui.input = ""; captureDraft(); save(); emit(); return;
-  }
   let c = chat(); if (!c) { newChat(); c = chat()!; }
   const targets = ui.compareSet.length > 1 ? ui.compareSet.slice() : ui.mentionTarget ? [ui.mentionTarget] : [c.bot];
   if (targets.some(t => !resolve(t).model)) { toast(S().offline ? "Offline mode: choose a model under “On this device”." : "Choose an available AI model first."); openPicker("switch"); return; }
@@ -160,7 +156,6 @@ export async function send() {
   c.updated = Date.now(); S().chats = [c, ...S().chats.filter(x => x !== c)];
   targets.forEach(touchRecent); if (targets.length === 1) S().lastBot = c.bot;
   await runTargets(c, c.messages.length, targets);
-  if (S().autoMem && S().useMem && text) learn(text, c.id);
 }
 async function runTargets(c: Chat, upto: number, targets: string[]) {
   ui.busy = true; emit();
@@ -208,51 +203,17 @@ export function editMessage(i: number) {
 }
 export function cancelEdit() { restoreDraft(); emit(); }
 
-/* ================= memory ================= */
-const mkey = (s: string) => s.toLowerCase().replace(/[^a-z0-9\u0900-\u097f]+/g, " ").trim();
-export function addMemory(text: string, quiet?: boolean) {
-  text = (text || "").trim(); if (!text) return null;
-  if (S().memory.some(m => mkey(m.text) === mkey(text))) { if (!quiet) toast("Already in memory"); return null; }
-  S().memory.push({ id: uid(), text, added: Date.now() }); save(); if (!quiet) toast("Saved to memory"); emit(); return text;
-}
-export function importMemories(raw: string) {
-  const lines = raw.split(/\r?\n/).map(l => l.replace(/^\s*(?:[-*•–·]|\d+[.)])\s*/, "").replace(/\*\*/g, "").trim()).filter(l => l.length > 3 && !/:$/.test(l) && !/^#/.test(l));
-  const n = lines.map(l => addMemory(l, true)).filter(Boolean).length; toast(n ? `${n} memories added` : "Nothing new to add"); emit();
-}
-async function learn(text: string, chatId: string) {
-  if (S().offline || !S().apiKey) return;
-  const model = cheapModel(); if (!model || text.length < 15) return;
-  try {
-    const r = await fetch(API + "/chat/completions", { method: "POST", headers: { Authorization: "Bearer " + S().apiKey, "Content-Type": "application/json", "X-Title": "Perri" },
-      body: JSON.stringify({ model, usage: { include: true }, messages: [{ role: "system", content: `You keep a short memory about a user for their AI assistants. From the user's message, extract only NEW lasting facts or preferences worth remembering in future chats: their work, projects, tools, people, and how they like answers. Skip one-off questions, temporary tasks, and anything already listed. Never save health, money, passwords, ID numbers or other sensitive details. Reply with only a JSON array of short first-person statements ("I…"), or [] if nothing.\n\nAlready remembered:\n${S().memory.map(m => "- " + m.text).join("\n") || "(nothing yet)"}` }, { role: "user", content: text }] }) });
-    if (!r.ok) return; const j = await r.json(); if (j.usage?.cost) addSpend(+j.usage.cost);
-    const raw = String(j.choices?.[0]?.message?.content || "").replace(/```json|```/g, "");
-    const arr: unknown = JSON.parse(raw.slice(raw.indexOf("["), raw.lastIndexOf("]") + 1) || "[]");
-    const added = (Array.isArray(arr) ? arr : []).filter((x): x is string => typeof x === "string").map(x => addMemory(x, true)).filter(Boolean);
-    if (added.length) { S().chats.find(x => x.id === chatId)?.messages.push({ role: "note", content: "Remembered · " + added.join(" · ") }); save(); emit(); }
-  } catch { /* learning is best-effort */ }
-}
-
-/* ================= bots & skills ================= */
-export function saveBot(id: string | null, data: { emoji: string; name: string; desc: string; model: string; prompt: string; starters: string[] }) {
-  if (id) Object.assign(S().bots.find(b => b.id === id)!, data); else S().bots.push({ id: "bot_" + uid(), ...data });
-  ui.dlg.bot = undefined; save(); emit(); toast(`${data.name} saved — call it with @${handleOf(data.name)}`);
-}
-export function deleteBot(id: string) { const b = S().bots.find(x => x.id === id); if (!b || !confirm(`Delete ${b.name}?`)) return; S().bots = S().bots.filter(x => x.id !== id); S().favorites = S().favorites.filter(f => f !== id); ui.dlg.bot = undefined; save(); emit(); }
+/* ================= skills ================= */
 export function saveSkill(id: string | null, data: Omit<Skill, "id">) {
   let sid = id; if (sid) Object.assign(S().skills.find(x => x.id === sid)!, data); else { sid = "skill_" + uid(); S().skills.push({ id: sid, ...data }); }
   ui.dlg.skill = undefined; setMode(sid); save(); toast(`${data.name} saved — works on every model`);
 }
-export function deleteSkill(id: string) {
-  const k = S().skills.find(x => x.id === id); if (!k || !confirm(`Delete ${k.name}?`)) return;
+export async function deleteSkill(id: string) {
+  const k = S().skills.find(x => x.id === id); if (!k || !(await confirmAsk({ title: `Delete ${k.name}?`, ok: "Delete", danger: true }))) return;
   S().skills = S().skills.filter(x => x.id !== id); S().chats.forEach(c => { if (c.mode === id) c.mode = "general"; }); if (S().lastMode === id) S().lastMode = "general";
   ui.dlg.skill = undefined; save(); emit();
 }
 export function exportSkill(id: string) { const k = S().skills.find(x => x.id === id); if (!k) return; download(skillFileName(k), skillToMd(k), "text/markdown"); toast("Skill exported — it also works as a Claude skill file"); }
-export async function importSkill(f: File) {
-  try { const k = parseSkill(await f.text(), f.name); if (!k.steps) throw 0; const id = "skill_" + uid(); S().skills.push({ id, ...k }); save(); ui.dlg.mode = undefined; setMode(id); toast(`Imported “${k.name}” — now portable across every model`); }
-  catch { toast("Couldn't read that file as a skill"); }
-}
 export function setMode(id: string) {
   if (!navigationReady()) return; let c = chat(); if (!c) { newChat(); c = chat()!; }
   c.mode = id; S().lastMode = id; save(); emit();
@@ -261,7 +222,6 @@ export function setMode(id: string) {
   else toast(`${m.icon} ${m.name} is on`);
   focusInput();
 }
-export function toggleFav(ref: string) { S().favorites = S().favorites.includes(ref) ? S().favorites.filter(x => x !== ref) : [...S().favorites, ref]; save(); emit(); }
 
 /* ================= pickers ================= */
 export function openPicker(mode: PickMode, retry?: number) {
@@ -318,9 +278,8 @@ export function applyRoute(action: "use" | "alt" | "apply" | "close") {
 /* ================= mentions ================= */
 export function mentionCandidates(q: string) {
   q = q.toLowerCase(); const out: { ref: string; handle: string }[] = [];
-  S().bots.forEach(b => { const h = handleOf(b.name); if (!q || h.includes(q) || b.name.toLowerCase().includes(q)) out.push({ ref: b.id, handle: h }); });
   Object.entries({ gpt: "openai", claude: "anthropic", gemini: "google", grok: "x-ai", deepseek: "deepseek", perplexity: "perplexity" }).forEach(([h, lab]) => {
-    const fav = S().favorites.find(f => labOf(f) === lab && MODEL_MAP.has(f)); const m = fav ? MODEL_MAP.get(fav) : newestOf(lab);
+    const m = newestOf(lab);
     if (m && (!q || h.startsWith(q) || m.name.toLowerCase().includes(q))) out.push({ ref: m.id, handle: h });
   });
   LOCAL.forEach(m => { const h = handleOf(m.name); if (!q || h.includes(q)) out.push({ ref: m.id, handle: h }); });
@@ -366,7 +325,7 @@ export async function addFiles(files: File[]) {
 export function chatMenuAction(a: string) {
   const id = ui.ctx?.chatId; ui.ctx = null; const c = S().chats.find(x => x.id === id); emit(); if (!c) return;
   if (a === "pin") { c.pinned = !c.pinned; save(); emit(); toast(c.pinned ? "Pinned" : "Unpinned"); }
-  if (a === "rename") { const t = prompt("Rename chat", c.title); if (t && t.trim()) { c.title = t.trim().slice(0, 80); save(); emit(); } }
+  if (a === "rename") void ask({ title: "Rename chat", ok: "Rename", input: { label: "Chat name", value: c.title } }).then(t => { if (t) { c.title = t.slice(0, 80); save(); emit(); } });
   if (a === "export") {
     const md = `# ${c.title}\n\n` + c.messages.map(m => m.role === "user" ? `**You:** ${m.content}` : m.role === "assistant" ? `**${resolve(m.bot).name}:**\n\n${m.content}` : m.role === "multi" ? (m.items || []).map(it => `**${resolve(it.bot).name}:**\n\n${it.content}`).join("\n\n---\n\n") : `_${m.content}_`).join("\n\n");
     download((c.title.replace(/[^\w\- ]+/g, "").slice(0, 50) || "chat") + ".md", md, "text/markdown");
@@ -405,16 +364,19 @@ export function startLocalChat(alsoOffline: boolean) {
   const c = chat(); if (c && !c.messages.length) c.bot = first; else newChat(first);
   S().lastBot = first; ui.dlg.guide = undefined; ui.dlg.settings = undefined; save(); emit();
 }
-export function backup() { download(`ai-hub-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ ...S(), apiKey: "", plan: null }), "application/json"); toast("Backup downloaded (your plan isn't included — it comes back when you sign in)"); }
+export function backup() { download(`perri-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ ...S(), apiKey: "", plan: null }), "application/json"); toast("Backup downloaded (your plan isn't included — it comes back when you sign in)"); }
 export async function restore(f: File) {
   try {
     const d: unknown = JSON.parse(await f.text()); if (!validBackup(d)) throw 0;
-    if (!confirm("Replace everything in this browser with this backup?")) return;
+    if (!(await confirmAsk({ title: "Restore this backup?", message: "It replaces every chat and setting in this browser.", ok: "Replace", danger: true }))) return;
     const key = S().apiKey, plan = S().plan; store.S = Object.assign(blank(), cleanBackup(d), { apiKey: key, plan }); save(); ui.dlg.settings = undefined;
     if (!chat()) newChat(); else { restoreDraft(); emit(); } applyTheme(); toast("Backup restored");
   } catch { toast("That file isn't a Perri backup"); }
 }
-export async function wipe() { if (!confirm(ui.account.user ? "Delete all chats, bots and memory from this browser AND from your synced account? This can't be undone." : "Delete all chats, bots and memory from this browser?")) return; store.S = blank(); await kvSet("state", store.S); ui.dlg.settings = undefined; newChat(); applyTheme(); toast("All data deleted"); }
+export async function wipe() {
+  if (!(await confirmAsk({ title: "Delete all data?", ok: "Delete everything", danger: true,
+    message: ui.account.user ? "This deletes all chats and settings from this browser and from your synced account. It can't be undone." : "This deletes all chats and settings from this browser. It can't be undone." }))) return;
+  store.S = blank(); await kvSet("state", store.S); ui.dlg.settings = undefined; newChat(); applyTheme(); toast("All data deleted"); }
 
 /* ================= share ================= */
 export const SITE_URL = "https://perri.in/";
@@ -472,13 +434,20 @@ export async function boot() {
   applyTheme();
   const cached = await kvGet<{ list: Model[] }>("models"); if (cached?.list) setCachedModels(cached.list);
   if (!chat()) { const first = S().chats[0]; if (first) S().current = first.id; else newChat(); }
-  restoreDraft(); emit();
+  restoreDraft();
+  const q = new URLSearchParams(location.search), ref = (q.get("ref") || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
+  if (q.has("plans")) ui.view = "plans"; // link from a reminder email
+  if (ref) rememberRef(ref); // invite link: counted when they sign up
+  if (q.has("plans") || q.has("ref")) history.replaceState(null, "", location.pathname + location.hash);
+  if (ref) setTimeout(() => { if (!ui.account.user) toast("You were invited — get 10,000 bonus credits with your first plan.", { label: "Sign up", fn: () => { ui.dlg.login = {}; emit(); } }); }, 1500);
+  emit();
   loadBilling(); loadAccount(); if (S().plan) { refreshPlanStatus(); refreshCredits(); }
   if (S().localOn) await loadLocal();
   if (!S().offline) await loadModels();
   // Keep saved choices: an unavailable catalogue or a closed Ollama must not erase them.
   S().chats.forEach(c => { if (c.bot && !c.bot.startsWith("bot_") && !isLocal(c.bot) && MODELS.length && !MODEL_MAP.has(c.bot)) c.bot = defaultModel(); });
-  if (!S().lastBot || (!S().lastBot.startsWith("bot_") && !isLocal(S().lastBot) && !MODEL_MAP.has(S().lastBot))) S().lastBot = defaultModel();
-  const c = chat(); if (c && !c.messages.length && (!c.bot || (!c.bot.startsWith("bot_") && !isLocal(c.bot) && !MODEL_MAP.has(c.bot)))) c.bot = S().lastBot;
+  // bots are no longer offered: a new chat always starts on a real model (old chats with a bot still work)
+  if (!S().lastBot || S().lastBot.startsWith("bot_") || (!isLocal(S().lastBot) && !MODEL_MAP.has(S().lastBot))) S().lastBot = defaultModel();
+  const c = chat(); if (c && !c.messages.length && (!c.bot || c.bot.startsWith("bot_") || (!isLocal(c.bot) && !MODEL_MAP.has(c.bot)))) c.bot = S().lastBot;
   save(); emit();
 }

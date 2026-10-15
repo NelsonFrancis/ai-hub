@@ -6,6 +6,8 @@ import { join, extname, normalize, sep } from "node:path";
 import * as core from "./core";
 import * as auth from "./auth";
 import { handleSync } from "./sync";
+import { validUnsubscribe } from "./nudges";
+import { handleReferralStatus } from "./referrals";
 import type { AppDeps, User } from "./auth";
 
 export interface AppOptions {
@@ -18,7 +20,8 @@ export interface AppOptions {
   extraRoutes?: Record<string, (req: IncomingMessage, url: URL) => Promise<unknown>>;
 }
 
-const COOKIE = "aih_session";
+const COOKIE = "perri_session";
+const OLD_COOKIE = "aih_session"; // name before the rebrand: still accepted, and swapped for the new one on the next request
 const BODY_LIMIT = 64 * 1024, SYNC_LIMIT = 8 * 1024 * 1024;
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json", ".json": "application/json", ".txt": "text/plain" };
 const SECURITY_HEADERS = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin", "X-Frame-Options": "DENY", "Permissions-Policy": "camera=(), geolocation=()" };
@@ -41,7 +44,9 @@ async function send(res: ServerResponse, r: Response, extra: Record<string, stri
 }
 
 export function createApp(d: AppDeps, o: AppOptions) {
-  const sessionCookie = (token: string, maxAge: number) => `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${o.secureCookies ? "; Secure" : ""}`;
+  const sessionCookie = (token: string, maxAge: number, name = COOKIE) => `${name}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${o.secureCookies ? "; Secure" : ""}`;
+  const sessionToken = (req: IncomingMessage) => { const k = cookies(req); return k[COOKIE] || k[OLD_COOKIE]; };
+  const signOutCookies = (c: { setCookie: (x: string) => void }) => { c.setCookie(sessionCookie("", 0)); c.setCookie(sessionCookie("", 0, OLD_COOKIE)); };
   const deps: AppDeps = o.devEmail && !(d.env.RESEND_API_KEY && d.env.EMAIL_FROM)
     ? { ...d, sendEmail: async (to, subject) => { console.log(`[dev email] to ${to}: ${subject}`); } }
     : d;
@@ -55,7 +60,9 @@ export function createApp(d: AppDeps, o: AppOptions) {
     "GET /api/health": async () => { await o.health?.(); return { ok: true }; },
     "GET /api/config": async () => ({ ...core.handleConfig(d.env), auth: { google: d.env.GOOGLE_CLIENT_ID || null, email: emailReady } }),
     // billing (Razorpay)
-    "POST /api/subscribe": async c => core.handleSubscribe(deps, await c.body(), c.ip, (await needUser(c)).id),
+    "GET /api/referral": async c => handleReferralStatus(deps, (await needUser(c)).id),
+    "POST /api/plan/cancel": async c => core.handleCancel(deps, (await needUser(c)).id, await c.body()),
+    "POST /api/subscribe": async c => { const u = await needUser(c); return core.handleSubscribe(deps, await c.body(), c.ip, u.id, u.email); },
     "POST /api/activate": async c => core.handleActivate(deps, await c.body(), c.ip),
     "POST /api/restore": async c => core.handleRestore(deps, await c.body(), c.ip),
     "POST /api/status": async c => core.handleStatus(deps, await c.body()),
@@ -65,8 +72,8 @@ export function createApp(d: AppDeps, o: AppOptions) {
     "POST /api/auth/email/start": async c => { if (!emailReady) throw new core.HttpError(503, "Email sign-in isn't set up yet."); return auth.startEmailLogin(deps, await c.body(), c.ip); },
     "POST /api/auth/email/verify": async c => login(c, await auth.verifyEmailLogin(deps, await c.body(), c.ip)),
     "POST /api/auth/google": async c => login(c, await auth.googleLogin(deps, await c.body(), c.ip)),
-    "POST /api/auth/logout": async c => { c.setCookie(sessionCookie("", 0)); return auth.logout(deps, cookies(c.req)[COOKIE]); },
-    "DELETE /api/account": async c => { const r = await auth.deleteAccount(deps, await needUser(c)); c.setCookie(sessionCookie("", 0)); return r; },
+    "POST /api/auth/logout": async c => { signOutCookies(c); return auth.logout(deps, sessionToken(c.req)); },
+    "DELETE /api/account": async c => { const r = await auth.deleteAccount(deps, await needUser(c)); signOutCookies(c); return r; },
     // sync
     "POST /api/sync": async c => handleSync(deps, (await needUser(c)).id, await c.body()),
   };
@@ -83,6 +90,22 @@ export function createApp(d: AppDeps, o: AppOptions) {
     } catch { res.writeHead(404, { ...SECURITY_HEADERS, "Content-Type": "text/plain" }); res.end("Not found"); }
   }
 
+  /** Unsubscribe from reminder emails. The link carries an HMAC of the address, so it can't be forged; no sign-in needed. */
+  async function unsubscribe(req: IncomingMessage, res: ServerResponse, url: URL) {
+    const email = (url.searchParams.get("e") || "").trim().toLowerCase(), ok = validUnsubscribe(deps, email, url.searchParams.get("t") || "");
+    if (ok) { try { await deps.records?.unsubscribe(email); } catch (e) { console.error("[perri] Unsubscribe failed:", (e as Error).message); res.writeHead(503, SECURITY_HEADERS); res.end("Please try again in a moment."); return; } }
+    if (req.method === "POST") { res.writeHead(ok ? 200 : 400, { ...SECURITY_HEADERS, "Content-Type": "text/plain" }); res.end(ok ? "Unsubscribed" : "Invalid link"); return; }
+    if (req.method !== "GET") { res.writeHead(405, SECURITY_HEADERS); res.end(); return; }
+    const esc = (s: string) => s.replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]!);
+    const msg = ok ? `<h1>You're unsubscribed</h1><p>We won't send plan reminders to <strong>${esc(email)}</strong> any more. Sign-in codes and receipts still arrive as usual.</p>`
+      : "<h1>This link doesn't work</h1><p>It may be incomplete. Use the unsubscribe link in the latest email, or write to <a href=\"mailto:info@perri.in\">info@perri.in</a>.</p>";
+    res.writeHead(ok ? 200 : 400, { ...SECURITY_HEADERS, "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+    res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Perri · Email preferences</title><meta name="robots" content="noindex">` +
+      `<link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png"><link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/legal.css"></head><body><div class="wrap">` +
+      `<header class="top"><a class="brand" href="/"><img src="/logo.png" alt="" width="38" height="38">Perri</a><a class="btn" href="/">← Back to Perri</a></header>` +
+      `<section class="hero"><div class="kicker">Email preferences</div></section><main class="card">${msg}</main></div></body></html>`);
+  }
+
   return async function handle(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url || "/", "http://local");
     const method = req.method || "GET";
@@ -90,6 +113,7 @@ export function createApp(d: AppDeps, o: AppOptions) {
       if (method !== "GET" && method !== "HEAD") { res.writeHead(405, SECURITY_HEADERS); res.end(); return; }
       return serveStatic(res, url.pathname);
     }
+    if (url.pathname === "/api/email/unsubscribe") return unsubscribe(req, res, url); // signed link from an email (and Gmail's one-click POST)
     const extra = o.extraRoutes?.[url.pathname];
     const fn = routes[`${method} ${url.pathname}`];
     const setCookies: string[] = [];
@@ -98,7 +122,11 @@ export function createApp(d: AppDeps, o: AppOptions) {
       req, url, ip: clientIp(req), setCookie: x => setCookies.push(x),
       raw: async () => (raw ??= await readBody(req, url.pathname === "/api/sync" ? SYNC_LIMIT : BODY_LIMIT)),
       body: async () => parseJson(await c.raw()),
-      user: async () => auth.userFromSession(deps, cookies(req)[COOKIE]),
+      user: async () => {
+        const k = cookies(req), token = k[COOKIE] || k[OLD_COOKIE], u = await auth.userFromSession(deps, token);
+        if (u && !k[COOKIE] && k[OLD_COOKIE]) { c.setCookie(sessionCookie(token, auth.SESSION_DAYS * 86400)); c.setCookie(sessionCookie("", 0, OLD_COOKIE)); } // keep them signed in under the new name
+        return u;
+      },
     };
     const r = await core.respond(async () => {
       if (extra) return extra(req, url);

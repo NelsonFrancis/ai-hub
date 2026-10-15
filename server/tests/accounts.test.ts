@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { HttpError, hmacHex, handleSubscribe, handleActivate } from "../core";
+import { HttpError, hmacHex, handleSubscribe, handleActivate, handleRestore } from "../core";
 import { startEmailLogin, verifyEmailLogin, googleLogin, userFromSession, logout, me, deleteAccount, type AppDeps } from "../auth";
 import { handleSync, LIMITS } from "../sync";
 import { memoryStore, memoryChats } from "../memory";
@@ -140,13 +140,14 @@ test("http: login sets an httpOnly cookie, buying and sync need it, and cross-si
   const post = (path: string, body: unknown, headers: Record<string, string> = {}) => fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
   try {
     assert.equal((await post("/api/sync", { since: 0 })).status, 401);
+    assert.equal((await post("/api/plan/cancel", { subscriptionId: "sub_X" }, { Origin: base })).status, 401, "cancelling requires an account");
     assert.equal((await post("/api/subscribe", { packageId: "basic" })).status, 401, "buying requires an account");
     assert.equal((await post("/api/auth/google", { credential: "g1|a@b.co|1" }, { Origin: "https://evil.example" })).status, 403);
     assert.equal((await fetch(base + "/api/auth/google", { method: "POST", body: "credential=x", headers: { "Content-Type": "application/x-www-form-urlencoded" } })).status, 415);
     const login = await post("/api/auth/google", { credential: "g1|a@b.co|1" }, { Origin: base });
     assert.equal(login.status, 200); assert.equal((await login.json()).user.email, "a@b.co");
     const cookie = login.headers.get("set-cookie") || "";
-    assert.match(cookie, /aih_session=[0-9a-f]{64}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=2592000; Secure/);
+    assert.match(cookie, /perri_session=[0-9a-f]{64}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=2592000; Secure/);
     const auth = { Cookie: cookie.split(";")[0] };
     assert.equal((await post("/api/sync", { since: 0 }, auth)).status, 200);
     assert.equal((await (await fetch(base + "/api/auth/me", { headers: auth })).json()).user.email, "a@b.co");
@@ -154,5 +155,42 @@ test("http: login sets an httpOnly cookie, buying and sync need it, and cross-si
     assert.equal((await post("/api/sync", { since: 0 }, auth)).status, 401);
     const cfg = await (await fetch(base + "/api/config")).json(); assert.equal(cfg.auth.google, "cid");
     assert.equal((await fetch(base + "/../../package.json")).status, 404);
+  } finally { server.close(); }
+});
+
+test("http: a session cookie from before the rebrand (aih_session) keeps working and is swapped for perri_session", async () => {
+  const w = world();
+  const server = createServer(createApp(w.d, { distDir: "dist", secureCookies: true })).listen(0);
+  const base = `http://localhost:${(server.address() as AddressInfo).port}`;
+  try {
+    const login = await fetch(base + "/api/auth/google", { method: "POST", headers: { "Content-Type": "application/json", Origin: base }, body: JSON.stringify({ credential: "g1|a@b.co|1" }) });
+    const token = (login.headers.get("set-cookie") || "").match(/perri_session=([0-9a-f]{64})/)![1];
+    const me = await fetch(base + "/api/auth/me", { headers: { Cookie: "aih_session=" + token } });
+    assert.equal((await me.json()).user.email, "a@b.co", "still signed in with the old cookie");
+    const set = me.headers.getSetCookie();
+    assert.ok(set.some(c => c.startsWith("perri_session=" + token)), "new cookie issued"); assert.ok(set.some(c => /^aih_session=;.*Max-Age=0/.test(c)), "old cookie cleared");
+    const out = await fetch(base + "/api/auth/logout", { method: "POST", headers: { "Content-Type": "application/json", Origin: base, Cookie: "aih_session=" + token }, body: "{}" });
+    const cleared = out.headers.getSetCookie();
+    assert.ok(cleared.some(c => /^perri_session=;/.test(c)) && cleared.some(c => /^aih_session=;/.test(c)), "sign-out clears both");
+    assert.equal((await (await fetch(base + "/api/auth/me", { headers: { Cookie: "perri_session=" + token } })).json()).user, null);
+  } finally { server.close(); }
+});
+
+test("http: a signed-in purchase is always billed to the account's email, whatever email the form sends", async () => {
+  const w = world();
+  const server = createServer(createApp(w.d, { distDir: "dist", secureCookies: true })).listen(0);
+  const base = `http://localhost:${(server.address() as AddressInfo).port}`;
+  const post = (path: string, body: unknown, headers: Record<string, string> = {}) => fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json", Origin: base, ...headers }, body: JSON.stringify(body) });
+  try {
+    const login = await post("/api/auth/google", { credential: "g1|me@b.co|1" });
+    const auth = { Cookie: (login.headers.get("set-cookie") || "").split(";")[0] };
+    const r = await post("/api/subscribe", { packageId: "starter", name: "Me", email: "someone.else@b.co", phone: "9876543210", currency: "INR" }, auth);
+    assert.equal(r.status, 200);
+    const { subscriptionId } = await r.json();
+    const rec = await w.d.store.get<{ email: string; userId: string }>("sub:" + subscriptionId);
+    assert.equal(rec?.email, "me@b.co", "billing email = the signed-in account's email");
+    await handleActivate(w.d, { subscriptionId, paymentId: "pay_ACCT0001", signature: hmacHex("rzp_secret", "pay_ACCT0001|" + subscriptionId) });
+    assert.equal((await handleRestore(w.d, { email: "me@b.co", subscriptionId })).email, "me@b.co");
+    await rejects(handleRestore(w.d, { email: "someone.else@b.co", subscriptionId }), 404);
   } finally { server.close(); }
 });

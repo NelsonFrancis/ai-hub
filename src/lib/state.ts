@@ -19,7 +19,7 @@ export interface UiState {
   view: View; busy: boolean; input: string; pendingAtts: Attachment[]; compareSet: string[]; mentionTarget: string | null;
   editingMessage: { chatId: string; index: number } | null;
   catalogState: "loading" | "ready" | "cached" | "unavailable";
-  exTab: string; exQuery: string; chatQuery: string; sideOpen: boolean;
+  exTab: string; exQuery: string; sideOpen: boolean;
   toast: { text: string; action?: ToastAction; on: boolean; seq: number };
   ctx: { chatId: string; x: number; y: number } | null;
   mention: { open: boolean; opts: { ref: string; handle: string }[]; idx: number };
@@ -28,11 +28,12 @@ export interface UiState {
   dlg: {
     pick?: { mode: PickMode; sel: string[]; retry: number | null; q: string };
     mode?: { q: string; sector: string };
-    bot?: { id: string | null }; skill?: { id: string | null };
-    mem?: boolean; settings?: boolean; appearance?: boolean; guide?: boolean;
-    palette?: { q: string; idx: number }; pkg?: string; buy?: { packageId: string }; restore?: boolean;
+    skill?: { id: string | null };
+    settings?: boolean; appearance?: boolean; guide?: boolean;
+    palette?: { q: string; idx: number }; pkg?: string; buy?: { packageId: string; /** switching: the subscription this purchase replaces */ replaces?: string }; restore?: boolean;
     /** then: continue buying this package after sign-in · resume: send the message that was waiting */
     login?: { then?: string; resume?: "send"; error?: string }; account?: boolean;
+    ask?: AskState;
   };
   drop: boolean; rec: boolean; speaking: number | null;
   billing: import("./billing").BillingConfig | null;
@@ -40,11 +41,13 @@ export interface UiState {
   account: { user: AccountUser | null; checked: boolean };
   sync: { state: "off" | "syncing" | "ok" | "error" | "paused"; at: number; msg?: string };
 }
+/** Perri's own confirm / prompt dialog (lib/ask.ts). input.mustEqual: the OK button works only once this exact text is typed. */
+export interface AskState { title: string; message?: string; ok: string; danger?: boolean; input?: { label: string; value?: string; mustEqual?: string } }
 export interface AccountUser { id: string; email: string; name: string; google: boolean }
 
 export const ui: UiState = {
   view: "chat", busy: false, input: "", pendingAtts: [], compareSet: [], mentionTarget: null, editingMessage: null,
-  catalogState: "loading", exTab: "all", exQuery: "", chatQuery: "", sideOpen: false,
+  catalogState: "loading", exTab: "all", exQuery: "", sideOpen: false,
   toast: { text: "", on: false, seq: 0 }, ctx: null,
   mention: { open: false, opts: [], idx: 0 }, route: { state: "hide", rec: null },
   local: { state: "off", msg: "" }, dlg: {}, drop: false, rec: false, speaking: null,
@@ -90,14 +93,33 @@ export function toast(text: string, action?: ToastAction) {
 }
 
 /* ---------- storage: IndexedDB with localStorage fallback ---------- */
-const DBN = "ai-hub-pro", ST = "kv";
-const idb: Promise<IDBDatabase | null> = new Promise(res => {
-  try { const r = indexedDB.open(DBN, 1); r.onupgradeneeded = () => r.result.createObjectStore(ST); r.onsuccess = () => res(r.result); r.onerror = () => res(null); }
-  catch { res(null); }
+const DBN = "perri", ST = "kv";
+const OLD_DBN = "ai-hub-pro"; // the app's earlier name: data saved under it is moved over once, then removed
+/** Open a database. existingOnly: don't create it if it isn't there (resolves null instead). */
+const openDb = (name: string, existingOnly = false) => new Promise<IDBDatabase | null>(res => {
+  try {
+    const r = indexedDB.open(name, 1);
+    r.onupgradeneeded = () => { if (existingOnly) r.transaction?.abort(); else r.result.createObjectStore(ST); };
+    r.onsuccess = () => res(r.result); r.onerror = () => res(null);
+  } catch { res(null); }
 });
+const all = <T,>(db: IDBDatabase, fn: (s: IDBObjectStore) => IDBRequest<T>) => new Promise<T | null>(res => {
+  const q = fn(db.transaction(ST).objectStore(ST)); q.onsuccess = () => res(q.result); q.onerror = () => res(null);
+});
+/** One-time move from the old database name, so nobody loses their chats and settings. */
+async function moveOldData(db: IDBDatabase) {
+  if (((await all(db, s => s.count())) ?? 1) > 0) return;
+  const old = await openDb(OLD_DBN, true); if (!old) return;
+  const [keys, values] = await Promise.all([all(old, s => s.getAllKeys()), all(old, s => s.getAll())]);
+  old.close();
+  if (!keys || !values) return;
+  await new Promise<void>(res => { const t = db.transaction(ST, "readwrite"); keys.forEach((k, i) => t.objectStore(ST).put(values[i], k)); t.oncomplete = () => res(); t.onerror = () => res(); });
+  indexedDB.deleteDatabase(OLD_DBN);
+}
+const idb: Promise<IDBDatabase | null> = openDb(DBN).then(async db => { if (db) { try { await moveOldData(db); } catch { /* keep going with what's there */ } } return db; });
 export async function kvGet<T>(k: string): Promise<T | null> {
   const db = await idb;
-  if (!db) { try { return JSON.parse(localStorage.getItem(DBN + k) || "null"); } catch { return null; } }
+  if (!db) { try { return JSON.parse(localStorage.getItem(DBN + k) ?? localStorage.getItem(OLD_DBN + k) ?? "null"); } catch { return null; } }
   return new Promise(res => { const q = db.transaction(ST).objectStore(ST).get(k); q.onsuccess = () => res((q.result ?? null) as T | null); q.onerror = () => res(null); });
 }
 export async function kvSet(k: string, v: unknown): Promise<void> {
