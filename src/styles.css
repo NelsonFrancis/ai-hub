@@ -30,7 +30,7 @@ aside{background:var(--side);color:var(--side-ink);display:flex;flex-direction:c
 .brand .logo i{width:10px;height:10px;border-radius:50%;display:inline-block}
 .newchat{display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;border-radius:10px;background:var(--side-active);font-weight:600}
 .newchat:hover{background:#353B4C}
-.newchat kbd{margin-left:auto;font:12px var(--mono);color:var(--side-muted)}
+
 .navlink{display:flex;align-items:center;gap:10px;width:100%;padding:9px 12px;border-radius:10px;color:var(--side-ink);margin-top:4px}
 .navlink:hover,.navlink[aria-current="page"]{background:var(--side-hover)}
 .navlink svg,.newchat svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
@@ -358,7 +358,7 @@ aside{padding:24px 16px 16px;border-right:1px solid var(--side-border)}
 .brand .logo{height:37px;width:37px;background:var(--accent);color:var(--accent-ink);font-size:33px;border-radius:12px;font-weight:400}
 .brand small{display:block;font-size:8px;font-weight:600;letter-spacing:1.55px;color:var(--side-muted);margin-top:4px}
 .newchat{background:var(--accent);color:var(--accent-ink);padding:12px 13px;min-height:46px;border-radius:11px;box-shadow:0 3px 10px color-mix(in srgb,var(--accent) 14%,transparent);margin-bottom:12px}
-.newchat:hover{background:color-mix(in srgb,var(--accent) 90%,var(--ink))}.newchat kbd{color:inherit;opacity:1;font-size:10px}
+.newchat:hover{background:color-mix(in srgb,var(--accent) 90%,var(--ink))}
 .navlink{padding:10px 11px;min-height:42px;font-size:13px}.navlink svg{width:17px;height:17px}
 .navlink[aria-current="page"]{font-weight:600;background:var(--side-active)}
 .av{font-weight:600}

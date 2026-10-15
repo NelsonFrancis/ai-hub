@@ -16,10 +16,10 @@ export function Sidebar() {
   return (
     <aside id="side" aria-label="Sidebar" className={u.sideOpen ? "open" : ""} {...(mobile && !u.sideOpen ? { inert: "" as unknown as boolean } : {})}>
       <div className="brand"><span className="logo" aria-hidden="true"><Logo size={40} /></span><span>Perri<small>YOUR CREATIVE WORKSPACE</small></span><button id="closeSide" className="side-close" aria-label="Close sidebar" onClick={A.closeSide}>×</button></div>
-      <button className="newchat" id="newChat" onClick={() => A.newChat()}><Icon n="plus" />New chat<kbd id="kbdNew">{isMac ? "⌘⇧O" : "Ctrl⇧O"}</kbd></button>
+      <button className="newchat" id="newChat" title={`New chat (${isMac ? "⌘+Shift+O" : "Ctrl+Shift+O"})`} onClick={() => A.newChat()}><Icon n="plus" />New chat</button>
       <button className="navlink" id="goSearch" onClick={() => { A.closeSide(); ui.dlg.palette = { q: "", idx: 0 }; emit(); }}><Icon n="search" />Search<span className="count" id="kbdPal">{isMac ? "⌘K" : "Ctrl K"}</span></button>
       <button className="navlink" id="goExplore" aria-current={u.view === "explore" ? "page" : "false"} onClick={() => A.goView("explore")}><Icon n="compass" />Explore models</button>
-      <button className="navlink" id="goPlans" aria-current={u.view === "plans" ? "page" : "false"} onClick={() => A.goView("plans")}><Icon n="card" />Plans &amp; credits<span className="count">{S.plan ? (S.plan.status === "active" ? "Active" : "Renew") : u.billing?.enabled ? "" : "Soon"}</span></button>
+      <button className="navlink" id="goPlans" aria-current={u.view === "plans" ? "page" : "false"} onClick={() => A.goView("plans")}><Icon n="card" />Plans &amp; credits</button>
       <div className="side-spacer" aria-hidden="true" />
       <div className="sidefoot"><button className="appearance-link" id="sideAppearance" onClick={() => { ui.dlg.appearance = true; A.closeSide(); }}><span className="colour-orbit" aria-hidden="true" /><span>Appearance<small id="currentPalette">{palette}</small></span><span aria-hidden="true">↗</span></button>
         <AccountButton />
