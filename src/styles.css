@@ -420,7 +420,13 @@ dialog{max-height:100dvh}.sheet{padding:25px;max-width:630px;max-height:90dvh;bo
 .plans-status{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:18px 20px;border:1px solid var(--line);background:var(--panel);border-radius:14px;margin-bottom:30px}
 .plans-status strong{display:block;font-size:14px}.plans-status p{font-size:12px;color:var(--muted);margin:4px 0 0}.plans-status .btn{flex-shrink:0}
 .plans-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}.plans-heading h2{font-size:17px;font-weight:600;margin:0}
-.package-card.soon .package-price,.package-card.soon .package-credit,.package-card.soon .package-features{opacity:.6}
+.package-card.soon{border-style:dashed;box-shadow:none;background:radial-gradient(120% 70% at 50% 38%,color-mix(in srgb,var(--accent) 13%,transparent),transparent 70%),var(--soft)}
+.package-card.soon .btn{margin-top:auto}
+.soon-body{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:10px;padding:28px 4px}
+.soon-icon{width:58px;height:58px;border-radius:50%;display:grid;place-items:center;font-size:24px;color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,var(--panel));box-shadow:0 0 0 8px color-mix(in srgb,var(--accent) 7%,transparent)}
+.soon-body strong{font-size:17px;letter-spacing:-.2px}
+.soon-body p{margin:0;color:var(--muted);font-size:13px;line-height:1.55;max-width:210px}
+.soon-hint{margin-top:6px;font-size:11px;line-height:1.5;color:var(--faint,var(--muted));max-width:200px}
 .package-badge.soon-badge{color:var(--muted);background:var(--soft)}
 .package-badge{display:inline-block;font-size:11px;font-weight:600;padding:4px 9px;border-radius:6px;color:var(--accent);background:var(--accent-soft);white-space:nowrap}
 .packages-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
@@ -450,8 +456,6 @@ dialog{max-height:100dvh}.sheet{padding:25px;max-width:630px;max-height:90dvh;bo
 .route .why{font-size:13px;color:var(--muted);line-height:1.45}
 .route .row .btn{padding:6px 12px;font-size:13px}
 .route .load{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
-#routeBtn{color:var(--accent)}
-#routeBtn[aria-busy="true"] svg{animation:pulse 1s infinite}
 .persp{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:600;padding:5px 10px;border-radius:999px;border:1px solid var(--line);color:var(--ink);margin-left:2px}
 .persp:hover{border-color:var(--pc);background:color-mix(in srgb,var(--pc) 8%,var(--panel))}
 .persp .av{--s:18px}
@@ -570,10 +574,10 @@ dialog{max-height:100dvh}.sheet{padding:25px;max-width:630px;max-height:90dvh;bo
 .login-error{margin:12px 0 0;padding:10px 12px;border-radius:10px;font-size:13px;line-height:1.5;color:var(--red);background:color-mix(in srgb,var(--red) 10%,var(--panel));border:1px solid color-mix(in srgb,var(--red) 30%,transparent)}
 
 /* ---------- home: chat box right under the hero (empty chat only) ---------- */
-.main.home-mode .scroller{flex:0 1 auto}
+.main.home-mode .scroller{flex:0 1 auto;margin-top:auto} /* home: hero + chat box (+ recent chats) sit centred in the space below the top bar */
 .main.home-mode .home{padding-bottom:6px}
 .main.home-mode .composer-wrap{background:none}
-.home-after{flex:1 1 auto;min-height:0;overflow-y:auto}
+.home-after{flex:0 1 auto;min-height:0;overflow-y:auto;margin-bottom:auto;padding-bottom:4vh}
 .home-after .home{padding-top:6px}
 .home-after .home h3:first-child{margin-top:8px}
 /* sidebar: keeps Appearance / Sign in / Settings at the bottom now that the chat list is gone */

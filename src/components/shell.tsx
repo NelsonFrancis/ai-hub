@@ -114,11 +114,6 @@ export function Composer() {
         <div className="crow">
           <button type="button" className="cbtn" id="attachBtn" aria-label="Attach files" title="Attach images, PDFs or text files" onClick={() => file.current?.click()}><Icon n="clip" /></button>
           <button type="button" className="cbtn" id="compareBtn" aria-pressed={u.compareSet.length > 1} title="Send to several models at once" onClick={() => u.compareSet.length > 1 ? (ui.compareSet = [], emit()) : A.openPicker("compare")}><Icon n="compare" /><span>Compare</span></button>
-          <button type="button" className="cbtn" id="routeBtn" aria-busy={u.route.state === "load"} title="Describe your task, then tap to find the right AI and skill" aria-label="Find the right AI for this task" onClick={A.routeTask}><Icon n="spark" /></button>
-          <button type="button" className="cbtn" id="atBtn" aria-label="Mention a model" title="Ask a specific model with @" onClick={() => {
-            const t = ta.current; if (!t) return; const p = t.selectionStart ?? t.value.length; const ins = p && !/\s$/.test(t.value.slice(0, p)) ? " @" : "@";
-            ui.input = t.value.slice(0, p) + ins + t.value.slice(p); emit();
-            requestAnimationFrame(() => { t.focus(); const np = p + ins.length; t.setSelectionRange(np, np); A.checkMention(t); emit(); }); }}><b style={{ fontSize: 16 }}>@</b></button>
           <span className="spacer" />
           {A.canDictate && <button type="button" className={`cbtn ${u.rec ? "rec" : ""}`} id="micBtn" aria-label="Voice input" title="Dictate" onClick={A.toggleDictation}><Icon n="mic" /></button>}
           <button type="submit" className="send" id="sendBtn" aria-label={u.busy ? "Stop" : "Send"} disabled={disabled}><Icon n={u.busy ? "stop" : "up"} /></button>

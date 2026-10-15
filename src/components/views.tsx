@@ -131,6 +131,9 @@ export function Explore() {
 
 /* ---------------- plans ---------------- */
 const fmt = (n: number) => n.toLocaleString("en-IN");
+/** One line per plan that isn't on sale yet (no prices or details until launch). */
+const SOON_TEASER: Record<string, string> = { pro: "More credits for heavy daily use across premium models.", studio: "Our biggest allowance, for all-day professional work." };
+
 export function Plans() {
   const { S, ui: u } = useStore(); const live = !!u.billing?.enabled && (u.billing.packages || []).length > 0; const active = S.plan?.status === "active", renews = active && !S.plan?.cancelAtEnd;
   const cur = B.currentCurrency(), pkgs = B.packages(), pay = cur === "INR" ? "UPI or card" : "card";
@@ -156,9 +159,15 @@ export function Plans() {
       <div className="packages-grid">{pkgs.map(p => { const price = B.fmtPrice(p.prices[cur], cur), mine = active && S.plan?.packageId === p.id; return (
         <article key={p.id} className={`package-card ${p.featured ? "featured" : ""} ${p.comingSoon ? "soon" : ""}`} aria-labelledby={`plan-${p.id}`}>
           <div className="package-top"><h3 id={`plan-${p.id}`}>{p.name}</h3>{p.comingSoon ? <span className="package-badge soon-badge">Coming soon</span> : p.featured && <span className="package-badge">Most popular</span>}</div>
+          {p.comingSoon ? <div className="soon-body">
+            <span className="soon-icon" aria-hidden="true">✦</span>
+            <strong>Launching soon</strong>
+            <p>{SOON_TEASER[p.id] || "A bigger plan is on its way."}</p>
+            <span className="soon-hint">Start with Starter or Creator today — you can switch any time.</span>
+          </div> : <>
           <p className="package-for">{p.description}</p><div className="package-price" data-price={p.id}>{price} <small>/ month</small></div>
           <p className="package-credit">{fmt(p.credits)} credits each month</p><p className="package-tax">≈ {fmt(p.credits)} tokens on typical models · taxes included</p>
-          <ul className="package-features"><li>Use credits across all cloud models</li><li>Compare up to 3 model replies</li><li>Chats sync across your devices</li><li>Image, PDF &amp; file attachments</li></ul>
+          <ul className="package-features"><li>Use credits across all cloud models</li><li>Compare up to 3 model replies</li><li>Chats sync across your devices</li><li>Image, PDF &amp; file attachments</li></ul></>}
           {p.comingSoon ? <button className="btn" data-soon={p.id} disabled>Coming soon</button>
             : live && u.billing!.packages.some(x => x.id === p.id)
             ? renews
