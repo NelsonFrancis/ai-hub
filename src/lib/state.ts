@@ -38,6 +38,8 @@ export interface UiState {
   drop: boolean; rec: boolean; speaking: number | null;
   billing: import("./billing").BillingConfig | null;
   credits: { left: number; total: number } | null; buying: boolean;
+  /** the top-up pack whose payment window is opening */
+  topupBusy?: string;
   account: { user: AccountUser | null; checked: boolean };
   sync: { state: "off" | "syncing" | "ok" | "error" | "paused"; at: number; msg?: string };
 }

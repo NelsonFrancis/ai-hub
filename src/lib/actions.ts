@@ -5,6 +5,8 @@ import { store, ui, emit, chat, uid, toast, save, kvSet, el, focusInput, addSpen
 import { API, MODEL_MAP, MODELS, LOCAL, labOf, resolve, defaultModel, newestOf, modeOf, sectorOf, isLocal, localBase, cheapModel, counterpart, routeCandidates, heuristicRoute, LAB_STRENGTH, price, loadLocal, handleOf } from "./catalog";
 import { cleanBackup, validBackup, skillToMd, skillFileName } from "./content";
 import { loadBilling, refreshCredits, refreshPlanStatus } from "./billing";
+import { USD_PER_CREDIT } from "../../server/pricing";
+import { affordableMaxTokens, classifyPaymentError, MIN_REPLY } from "./budget";
 import { loadAccount, rememberRef } from "./account";
 import { ask, confirmAsk } from "./ask";
 
@@ -92,14 +94,30 @@ async function stream(model: string, messages: ApiMsg[], target: Target, onUpdat
   const ac = new AbortController(); aborters.push(ac); const t0 = performance.now(); const local = isLocal(model);
   try {
     if (!local && S().offline) throw new Error("Offline mode is on. Pick a model under “On this device”, or turn offline mode off in Settings.");
-    const res = local
+    const cloud = (maxTokens: number) => fetch(API + "/chat/completions", { method: "POST", signal: ac.signal, headers: { Authorization: "Bearer " + S().apiKey, "Content-Type": "application/json", "X-Title": "Perri" },
+      body: JSON.stringify({ model, stream: true, usage: { include: true }, max_tokens: maxTokens, messages }) });
+    const errText = async (r: Response) => { try { const j = await r.json(); return j.error?.message || (typeof j.error === "string" ? j.error : "") || ""; } catch { return ""; } };
+    const m = MODEL_MAP.get(model);
+    const leftUsd = S().plan && ui.credits ? ui.credits.left * USD_PER_CREDIT : null; // only for plan keys; an own key has no plan budget to respect
+    let res = local
       ? await fetch(localBase() + "/v1/chat/completions", { method: "POST", signal: ac.signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model: model.slice(6), stream: true, messages }) })
-      : await fetch(API + "/chat/completions", { method: "POST", signal: ac.signal, headers: { Authorization: "Bearer " + S().apiKey, "Content-Type": "application/json", "X-Title": "Perri" }, body: JSON.stringify({ model, stream: true, usage: { include: true }, messages }) });
+      : await cloud(Math.max(MIN_REPLY, affordableMaxTokens({ pin: m?.pin || 0, pout: m?.pout || 0, maxOut: m?.maxOut, promptChars: JSON.stringify(messages).length, leftUsd })));
+    let t = "";
+    if (!res.ok && !local && (res.status === 402 || res.status === 403)) {
+      t = await errText(res); const p = classifyPaymentError(t);
+      if (p.kind === "afford" && p.tokens - 100 >= MIN_REPLY) { res = await cloud(p.tokens - 100); t = ""; } // the plan can pay for a shorter reply: ask for that
+    }
     if (!res.ok) {
-      let t = ""; try { const j = await res.json(); t = j.error?.message || (typeof j.error === "string" ? j.error : "") || ""; } catch { /* no body */ }
+      t ||= await errText(res);
       if (local) throw new Error(res.status === 404 || /not found/i.test(t) ? `That model isn't installed on this computer. In Terminal run: ollama pull ${model.slice(6)}` : (t || `Your local AI returned an error (${res.status}).`));
+      const p = res.status === 402 || res.status === 403 ? classifyPaymentError(t) : null;
+      if (S().plan && p && /limit|afford|credits|balance|max_tokens/i.test(t)) {
+        // "can't afford" while this plan still has real credits left = Perri's own OpenRouter balance is empty, not the customer's
+        if (p.kind === "service" || (p.kind === "afford" && leftUsd != null && leftUsd > 0.02)) throw new Error("Perri's AI service is briefly unavailable — please try again in a few minutes. Your credits are safe.");
+        if (p.kind === "afford") throw new Error("You're nearly out of credits this month — top up on Plans & credits, or wait for your renewal.");
+        throw new Error("You've used all of this month's credits. They refresh on your next renewal — or top up on Plans & credits.");
+      }
       if (S().plan && (res.status === 401 || res.status === 403)) { S().plan!.status = "halted"; save(); throw new Error("Your Perri plan isn't active right now — the payment may be pending or the plan was cancelled. Open Plans & credits to renew."); }
-      if (S().plan && res.status === 402) throw new Error("You've used all of this month's credits. They refresh on your next renewal — or upgrade on Plans & credits.");
       throw new Error(res.status === 401 || res.status === 402 ? "Cloud AI isn't available on this device right now. Open Plans & credits to check your plan." : res.status === 429 ? "Rate limited — wait a moment and retry." : (t || `Request failed (${res.status}).`));
     }
     const reader = res.body!.getReader(), dec = new TextDecoder(); let buf = "";

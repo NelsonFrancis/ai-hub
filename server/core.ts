@@ -2,9 +2,10 @@
    Flow: customer pays (Razorpay Subscription) → we create a capped OpenRouter key →
    app receives it automatically → renewals refresh the allowance → non-payment disables the key. */
 import { createHmac, timingSafeEqual, randomBytes, createCipheriv, createDecipheriv, createHash } from "node:crypto";
-import { TIERS, isTier, tierUsd, isCurrency, visibleTiers, type TierId, type Currency, type Tier } from "./pricing";
+import { TIERS, TOPUPS, USD_PER_CREDIT, isTier, tierUsd, isCurrency, visibleTiers, type TierId, type Currency, type Tier } from "./pricing";
 import { subRow, type Records, type PaymentRow } from "./records";
 import { referralRewards } from "./referrals";
+import { creditTopup } from "./topups";
 
 /* ---------- packages: prices and credits live in pricing.ts ---------- */
 export type PackageId = TierId;
@@ -39,6 +40,8 @@ export interface SubRecord {
   replaces?: string;
   /** Referral bonus credits added to this month's allowance; back to 0 at renewal (no rollover). */
   bonusCredits?: number;
+  /** Credits bought as one-time top-ups this month; back to 0 at renewal too. */
+  topupCredits?: number;
 }
 export class HttpError extends Error { constructor(public status: number, msg: string) { super(msg); } }
 const now = (d: Deps) => (d.now ? d.now() : Date.now());
@@ -164,14 +167,15 @@ async function ensureRzpPlan(d: Deps, id: PackageId, currency: Currency): Promis
 const customerView = (d: Deps, s: SubRecord) => ({
   token: s.token!, key: decrypt(d.env.KEY_ENCRYPTION_SECRET, s.keyEnc!), packageId: s.packageId, packageName: tier(s.packageId).name,
   credits: tier(s.packageId).credits, subscriptionId: s.subscriptionId, email: s.email, status: s.status, monthsLeft: monthsLeft(s),
-  cancelAtEnd: !!s.cancelAtEnd, endsAt: s.endsAt, bonusCredits: s.bonusCredits || 0,
+  cancelAtEnd: !!s.cancelAtEnd, endsAt: s.endsAt, bonusCredits: s.bonusCredits || 0, topupCredits: s.topupCredits || 0,
 });
 
 /* ================= endpoints ================= */
 export function handleConfig(env: Partial<Env>) {
   const enabled = !!(env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET && env.OPENROUTER_MANAGEMENT_KEY && env.KEY_ENCRYPTION_SECRET);
   return { enabled, keyId: enabled ? env.RAZORPAY_KEY_ID : undefined,
-    packages: visibleTiers().map(id => { const t = tier(id); return { id, name: t.name, credits: t.credits, description: t.description, featured: !!t.featured, comingSoon: !!t.comingSoon, prices: t.prices }; }) };
+    packages: visibleTiers().map(id => { const t = tier(id); return { id, name: t.name, credits: t.credits, description: t.description, featured: !!t.featured, comingSoon: !!t.comingSoon, prices: t.prices }; }),
+    topups: Object.entries(TOPUPS).map(([id, t]) => ({ id, credits: t.credits, prices: t.prices })) };
 }
 
 /** 1. Start a subscription. Returns the Razorpay subscription id for Checkout. userId links it to an account;
@@ -228,7 +232,12 @@ export async function handleWebhook(d: Deps, rawBody: string, signature: string)
     throw new HttpError(503, "Webhook isn't configured yet.");
   }
   if (!safeEqualHex(hmacHex(d.env.RAZORPAY_WEBHOOK_SECRET, rawBody), signature || "")) throw new HttpError(400, "Invalid signature");
-  const evt = JSON.parse(rawBody) as { event?: string; payload?: { subscription?: { entity?: { id?: string; status?: string } }; payment?: { entity?: { id?: string; amount?: number; currency?: string } } } };
+  const evt = JSON.parse(rawBody) as { event?: string; payload?: { subscription?: { entity?: { id?: string; status?: string } }; payment?: { entity?: { id?: string; amount?: number; currency?: string } }; order?: { entity?: { id?: string } } } };
+  if (evt.event === "order.paid") { // a one-time top-up (also credited at checkout — whichever arrives first wins, once)
+    const orderId = evt.payload?.order?.entity?.id, paymentId = evt.payload?.payment?.entity?.id;
+    if (!orderId || !paymentId) return { ok: true, ignored: "order without payment" };
+    return { ok: true, topup: await creditTopup(d, orderId, paymentId) };
+  }
   const subId = evt.payload?.subscription?.entity?.id; if (!subId) return { ok: true, ignored: "no subscription" };
   let s = await loadSub(d, subId); if (!s) return { ok: true, ignored: "unknown subscription" };
   const event = evt.event || "";
@@ -241,7 +250,7 @@ export async function handleWebhook(d: Deps, rawBody: string, signature: string)
       return { ok: true, duplicate: true };
     }
     const renewal = s.periodsPaid >= 1;
-    s = { ...s, status: "active", periodsPaid: s.periodsPaid + 1, payments: [...s.payments, paymentId].slice(-50), ...(renewal ? { bonusCredits: 0 } : {}) }; // a new month: last month's bonus expires
+    s = { ...s, status: "active", periodsPaid: s.periodsPaid + 1, payments: [...s.payments, paymentId].slice(-50), ...(renewal ? { bonusCredits: 0, topupCredits: 0 } : {}) }; // a new month: last month's bonus and top-ups expire
     await saveSub(d, s);
     const pay = evt.payload?.payment?.entity, charged = s;
     if (paymentId) await record(d, r => r.payment(paymentRow(d, charged, paymentId, renewal ? "renewal" : "first", typeof pay?.amount === "number" ? pay.amount / 100 : undefined, pay?.currency)));
@@ -278,7 +287,7 @@ export async function handleStatus(d: Deps, body: unknown) {
   const b = (body || {}) as Record<string, unknown>; const subscriptionId = clean(b.subscriptionId, 40), token = clean(b.token, 64);
   const s = RZP_ID.test(subscriptionId) ? await loadSub(d, subscriptionId) : null;
   if (!s || !s.token || !safeEqualHex(s.token, token)) throw new HttpError(404, "Not found");
-  return { status: s.status, packageId: s.packageId, packageName: tier(s.packageId).name, credits: tier(s.packageId).credits, monthsLeft: monthsLeft(s), cancelAtEnd: !!s.cancelAtEnd, endsAt: s.endsAt, bonusCredits: s.bonusCredits || 0 };
+  return { status: s.status, packageId: s.packageId, packageName: tier(s.packageId).name, credits: tier(s.packageId).credits, monthsLeft: monthsLeft(s), cancelAtEnd: !!s.cancelAtEnd, endsAt: s.endsAt, bonusCredits: s.bonusCredits || 0, topupCredits: s.topupCredits || 0 };
 }
 
 /** A user's paid subscriptions (newest last). */
@@ -327,6 +336,17 @@ async function finishSwitch(d: Deps, s: SubRecord) {
   if (!old || old.userId !== s.userId || old.status !== "active" || old.cancelAtEnd) return;
   try { await cancelAtCycleEnd(d, old); }
   catch (e) { console.error(`[perri] Switch ${old.subscriptionId} → ${s.subscriptionId}: couldn't stop the old plan renewing yet (will retry on the next webhook):`, (e as Error).message); }
+}
+
+/** Add credits to a plan's current month (referral bonus or a top-up): raise its key's limit and note them for the credits display.
+    Renewal resets the limit to usage + the plan's allowance, so these expire with the month. */
+export async function addExtraCredits(d: Deps, sub: SubRecord, credits: number, kind: "bonus" | "topup") {
+  const s = (await loadSub(d, sub.subscriptionId)) || sub; if (!s.keyHash) return s;
+  const k = await orGetKey(d, s.keyHash);
+  await orUpdateKey(d, s.keyHash, { limit: Math.round(((k.limit ?? 0) + credits * USD_PER_CREDIT) * 1e6) / 1e6, disabled: false });
+  const updated: SubRecord = kind === "bonus" ? { ...s, bonusCredits: (s.bonusCredits || 0) + credits } : { ...s, topupCredits: (s.topupCredits || 0) + credits };
+  await saveSub(d, updated);
+  return updated;
 }
 
 /* ---------- shared HTTP wrapper ---------- */

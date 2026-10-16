@@ -87,6 +87,7 @@ Use the **Starter** instance (about $7/month) for real customers. Free instances
    - `subscription.completed`
    - `subscription.paused`
    - `subscription.resumed`
+   - `order.paid` (under Orders — for one-time credit top-ups)
 
 ## 8. Test the whole flow (Test Mode)
 1. Open the site → **Sign in to sync** → Continue with Google, or use an email code.

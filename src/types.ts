@@ -19,6 +19,8 @@ export interface OsInfo { label: string; app: number; appNote: string; osReq: st
 
 export interface Model {
   id: string; name: string; created: number; pin: number; pout: number; ctx: number;
+  /** the model's longest reply, in tokens (OpenRouter top_provider.max_completion_tokens) */
+  maxOut?: number;
   img: boolean; file: boolean; desc: string; local?: boolean;
 }
 export interface Attachment { kind: "image" | "pdf" | "text"; name: string; data: string }
@@ -44,7 +46,9 @@ export interface Plan { packageId: string; packageName: string; credits: number;
   /** Cancelled by the customer: won't renew, keeps working until endsAt (ms). */
   cancelAtEnd?: boolean; endsAt?: number;
   /** Referral bonus credits added to this month's allowance. */
-  bonusCredits?: number }
+  bonusCredits?: number;
+  /** Credits bought as top-ups this month. */
+  topupCredits?: number }
 export interface AppState {
   lastMode: string; voiceLang: string; apiKey: string; theme: "system" | "light" | "dark"; palette: string;
   sysExtra: string; lastBot: string; favorites: string[]; recent: string[]; bots: Bot[]; skills: Skill[];

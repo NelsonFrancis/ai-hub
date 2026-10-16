@@ -8,6 +8,7 @@ import * as auth from "./auth";
 import { handleSync } from "./sync";
 import { validUnsubscribe } from "./nudges";
 import { handleReferralStatus } from "./referrals";
+import { handleTopupOrder, handleTopupVerify } from "./topups";
 import type { AppDeps, User } from "./auth";
 
 export interface AppOptions {
@@ -60,6 +61,8 @@ export function createApp(d: AppDeps, o: AppOptions) {
     "GET /api/health": async () => { await o.health?.(); return { ok: true }; },
     "GET /api/config": async () => ({ ...core.handleConfig(d.env), auth: { google: d.env.GOOGLE_CLIENT_ID || null, email: emailReady } }),
     // billing (Razorpay)
+    "POST /api/topup/order": async c => handleTopupOrder(deps, (await needUser(c)).id, await c.body(), c.ip),
+    "POST /api/topup/verify": async c => handleTopupVerify(deps, (await needUser(c)).id, await c.body()),
     "GET /api/referral": async c => handleReferralStatus(deps, (await needUser(c)).id),
     "POST /api/plan/cancel": async c => core.handleCancel(deps, (await needUser(c)).id, await c.body()),
     "POST /api/subscribe": async c => { const u = await needUser(c); return core.handleSubscribe(deps, await c.body(), c.ip, u.id, u.email); },

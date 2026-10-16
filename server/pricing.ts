@@ -43,3 +43,12 @@ export const isTier = (x: unknown): x is TierId => typeof x === "string" && Obje
 /** Monthly OpenRouter spending cap in USD, rounded to cents. */
 export const tierUsd = (id: TierId) => Math.round(TIERS[id].credits * USD_PER_CREDIT * 100) / 100;
 export const visibleTiers = () => (Object.keys(TIERS) as TierId[]).filter(id => !(TIERS[id] as Tier).hidden);
+
+/** One-time credit top-ups for customers with an active plan: added to the current month, expire at the next renewal. */
+export const TOPUPS = {
+  small: { credits: 100_000, prices: { INR: 199, USD: 3, EUR: 3, GBP: 3, AED: 11, SGD: 4, AUD: 5, CAD: 4 } },
+  medium: { credits: 300_000, prices: { INR: 549, USD: 8, EUR: 8, GBP: 7, AED: 29, SGD: 11, AUD: 12, CAD: 11 } },
+  large: { credits: 1_000_000, prices: { INR: 1699, USD: 21, EUR: 20, GBP: 17, AED: 79, SGD: 29, AUD: 32, CAD: 29 } },
+} satisfies Record<string, { credits: number; prices: Record<Currency, number> }>;
+export type TopupId = keyof typeof TOPUPS;
+export const isTopup = (x: unknown): x is TopupId => typeof x === "string" && Object.prototype.hasOwnProperty.call(TOPUPS, x);

@@ -29,7 +29,9 @@ export interface SubRow {
 }
 export interface PaymentRow {
   _id: string; subscriptionId: string; userId?: string; email: string; packageId: string;
-  amount: number; currency: Currency; kind: "first" | "renewal"; paidAt: Date; backfilled?: boolean;
+  amount: number; currency: Currency; kind: "first" | "renewal" | "topup"; paidAt: Date; backfilled?: boolean;
+  /** Top-ups: the Razorpay order and the credits bought. */
+  orderId?: string; credits?: number;
 }
 /** Reminder emails for people who signed up but never bought a plan: first after a day, then weekly. */
 export const NUDGE_FIRST_MS = 24 * 3600_000, NUDGE_EVERY_MS = 7 * 24 * 3600_000;

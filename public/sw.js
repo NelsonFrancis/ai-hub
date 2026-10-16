@@ -1,6 +1,6 @@
 // Perri offline app shell. Caches the app itself so it opens with no internet.
 // Never touches AI requests (OpenRouter, Ollama, LM Studio) — those always go straight to the network.
-const CACHE = "perri-v22"; // bump when icons or the app shell change
+const CACHE = "perri-v23"; // bump when icons or the app shell change
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./logo.png", "./legal.css", "./legal.js", "./privacy.html", "./terms.html", "./refund.html"];
 const LIBS = /^(https:\/\/cdnjs\.cloudflare\.com|https:\/\/fonts\.(googleapis|gstatic)\.com)/;
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });

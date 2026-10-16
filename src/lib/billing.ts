@@ -5,7 +5,8 @@ import type { Plan } from "../types";
 import { TIERS, CURRENCIES, USD_PER_CREDIT, isCurrency, visibleTiers, type Currency, type Tier } from "../../server/pricing";
 
 export interface PackageInfo { id: string; name: string; credits: number; description: string; featured: boolean; comingSoon?: boolean; prices: Record<Currency, number> }
-export interface BillingConfig { enabled: boolean; keyId?: string; packages: PackageInfo[]; auth?: { google: string | null; email: boolean }; unreachable?: boolean; attempts?: number }
+export interface TopupInfo { id: string; credits: number; prices: Record<Currency, number> }
+export interface BillingConfig { enabled: boolean; keyId?: string; packages: PackageInfo[]; topups?: TopupInfo[]; auth?: { google: string | null; email: boolean }; unreachable?: boolean; attempts?: number }
 
 /* ---------- packages & currency ---------- */
 /** The server's list when it has one, otherwise the built-in price list (so the Plans page works offline too). */
@@ -75,7 +76,7 @@ addEventListener("online", retryNowIfDown);
 document.addEventListener("visibilitychange", retryNowIfDown);
 
 /* ---------- Razorpay Checkout (loaded only when someone buys) ---------- */
-interface RzpResponse { razorpay_payment_id: string; razorpay_subscription_id: string; razorpay_signature: string }
+interface RzpResponse { razorpay_payment_id: string; razorpay_subscription_id?: string; razorpay_order_id?: string; razorpay_signature: string }
 interface RzpInstance { open(): void; on(ev: string, fn: (r: { error?: { description?: string } }) => void): void }
 type RzpCtor = new (opts: Record<string, unknown>) => RzpInstance;
 let checkoutLoading: Promise<RzpCtor> | null = null;
@@ -91,11 +92,11 @@ function loadCheckout(): Promise<RzpCtor> {
   return checkoutLoading;
 }
 
-export interface ActivateResult { token: string; key: string; packageId: string; packageName: string; credits: number; subscriptionId: string; email: string; status: string; monthsLeft?: number; cancelAtEnd?: boolean; endsAt?: number; bonusCredits?: number }
+export interface ActivateResult { token: string; key: string; packageId: string; packageName: string; credits: number; subscriptionId: string; email: string; status: string; monthsLeft?: number; cancelAtEnd?: boolean; endsAt?: number; bonusCredits?: number; topupCredits?: number }
 /** Store a plan (and its capped key) on this device. Without a message it updates quietly, e.g. at start-up. */
 export function applyPlan(r: ActivateResult, message?: string) {
   const same = store.S.plan?.subscriptionId === r.subscriptionId && store.S.plan.status === r.status && store.S.apiKey === r.key;
-  store.S.plan = { packageId: r.packageId, packageName: r.packageName, credits: r.credits, subscriptionId: r.subscriptionId, token: r.token, email: r.email, status: r.status as Plan["status"], monthsLeft: r.monthsLeft, cancelAtEnd: r.cancelAtEnd, endsAt: r.endsAt, bonusCredits: r.bonusCredits };
+  store.S.plan = { packageId: r.packageId, packageName: r.packageName, credits: r.credits, subscriptionId: r.subscriptionId, token: r.token, email: r.email, status: r.status as Plan["status"], monthsLeft: r.monthsLeft, cancelAtEnd: r.cancelAtEnd, endsAt: r.endsAt, bonusCredits: r.bonusCredits, topupCredits: r.topupCredits };
   store.S.apiKey = r.key; if (!same) store.S.offline = false;
   if (message) { ui.dlg.buy = undefined; ui.dlg.restore = undefined; ui.buying = false; }
   save(); emit(); if (message) toast(message); refreshCredits();
@@ -134,6 +135,35 @@ export async function buy(packageId: string, name: string, email: string, phone:
   }
 }
 
+/* ---------- one-time credit top-ups (for an active plan; added to this month, expire at renewal) ---------- */
+export const topupPacks = (): TopupInfo[] => ui.billing?.topups || [];
+export async function buyTopup(packId: string, currency: Currency = currentCurrency()) {
+  if (!ui.billing?.enabled) { toast("Purchases aren't available yet."); return; }
+  if (!ui.account.user) { ui.dlg.login = {}; emit(); return; }
+  if (!planActive()) { toast("Top-ups are for active plans — choose a plan first."); return; }
+  ui.topupBusy = packId; emit();
+  try {
+    const o = await api<{ orderId: string; keyId: string; amount: number; currency: Currency; credits: number }>("/api/topup/order", { packId, currency });
+    const Razorpay = await loadCheckout();
+    const credits = o.credits.toLocaleString("en-IN");
+    const rzp = new Razorpay({
+      key: o.keyId, order_id: o.orderId, amount: Math.round(o.amount * 100), currency: o.currency, name: "Perri", image: new URL("logo.png", location.href).href,
+      description: `${credits} credits top-up · ${fmtPrice(o.amount, o.currency)}`,
+      prefill: { name: ui.account.user?.name || "", email: ui.account.user?.email || "" }, theme: { color: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#3F51B5" },
+      modal: { ondismiss: () => { ui.topupBusy = undefined; emit(); } },
+      handler: async (resp: RzpResponse) => {
+        try {
+          const r = await api<{ credits: number; topupCredits: number; subscriptionId?: string }>("/api/topup/verify", { orderId: resp.razorpay_order_id || o.orderId, paymentId: resp.razorpay_payment_id, signature: resp.razorpay_signature });
+          const p = store.S.plan; if (p && (!r.subscriptionId || r.subscriptionId === p.subscriptionId)) p.topupCredits = r.topupCredits;
+          ui.topupBusy = undefined; save(); emit(); refreshCredits(); toast(`${credits} credits added — they count toward this month.`);
+        } catch (e) { ui.topupBusy = undefined; emit(); toast((e as Error).message + " Your payment is safe — the credits will appear in a minute."); refreshPlanStatus(); }
+      },
+    });
+    rzp.on("payment.failed", ev => { ui.topupBusy = undefined; emit(); toast("Payment failed: " + (ev.error?.description || "please try again.")); });
+    rzp.open();
+  } catch (e) { ui.topupBusy = undefined; emit(); toast((e as Error).message); }
+}
+
 export async function restore(email: string, subscriptionId: string) {
   try { const r = await api<ActivateResult>("/api/restore", { email, subscriptionId }); applyPlan(r, `${r.packageName} plan restored on this device.`); }
   catch (e) { toast((e as Error).message); }
@@ -147,7 +177,7 @@ export async function refreshCredits() {
     if (!r.ok) { if (r.status === 401 || r.status === 403) { p.status = "halted"; save(); } emit(); return; }
     const j = await r.json(); const d = j.data || j;
     const left = d.limit_remaining != null ? +d.limit_remaining : (d.limit != null ? +d.limit - (+d.usage || 0) : null);
-    const total = p.credits + (p.bonusCredits || 0); // the plan's allowance + this month's referral bonus
+    const total = p.credits + (p.bonusCredits || 0) + (p.topupCredits || 0); // the plan's allowance + this month's referral bonus and top-ups
     ui.credits = left == null ? null : { left: Math.max(0, Math.min(total, Math.round(left / USD_PER_CREDIT))), total };
     emit();
   } catch { /* offline — keep the last value */ }
@@ -156,7 +186,7 @@ export async function refreshCredits() {
 /** Check the plan is still active (renewed / halted / cancelled). */
 export async function refreshPlanStatus() {
   const p = store.S.plan; if (!p || !hosted()) return;
-  try { const r = await api<{ status: Plan["status"]; monthsLeft?: number; cancelAtEnd?: boolean; endsAt?: number; bonusCredits?: number }>("/api/status", { subscriptionId: p.subscriptionId, token: p.token }); p.status = r.status; p.monthsLeft = r.monthsLeft; p.cancelAtEnd = r.cancelAtEnd; p.endsAt = r.endsAt; p.bonusCredits = r.bonusCredits; save(); emit(); } catch { /* keep last known */ }
+  try { const r = await api<{ status: Plan["status"]; monthsLeft?: number; cancelAtEnd?: boolean; endsAt?: number; bonusCredits?: number; topupCredits?: number }>("/api/status", { subscriptionId: p.subscriptionId, token: p.token }); p.status = r.status; p.monthsLeft = r.monthsLeft; p.cancelAtEnd = r.cancelAtEnd; p.endsAt = r.endsAt; p.bonusCredits = r.bonusCredits; p.topupCredits = r.topupCredits; save(); emit(); } catch { /* keep last known */ }
 }
 
 export async function removePlanFromDevice() {

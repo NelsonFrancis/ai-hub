@@ -45,7 +45,7 @@ export function resolve(ref?: string | null): Resolved {
 
 /* ---------- OpenRouter catalogue ---------- */
 let refreshing = false;
-interface RawModel { id?: string; name?: string; created?: number; pricing?: { prompt?: string; completion?: string }; context_length?: number; description?: string; architecture?: { input_modalities?: string[]; output_modalities?: string[] } }
+interface RawModel { id?: string; name?: string; created?: number; pricing?: { prompt?: string; completion?: string }; context_length?: number; top_provider?: { max_completion_tokens?: number | null }; description?: string; architecture?: { input_modalities?: string[]; output_modalities?: string[] } }
 export async function loadModels() {
   if (refreshing) return; refreshing = true; ui.catalogState = "loading"; emit();
   const ac = new AbortController(); const timer = setTimeout(() => ac.abort(), 12000);
@@ -55,7 +55,7 @@ export async function loadModels() {
     const j: { data?: RawModel[] } = await r.json();
     if (!Array.isArray(j.data) || !j.data.length) throw new Error("Empty catalogue");
     const models: Model[] = j.data.filter(m => m.id && (m.architecture?.output_modalities || ["text"]).includes("text")).map(m => ({
-      id: m.id!, name: cleanName(m.name || m.id!), created: m.created || 0, pin: +(m.pricing?.prompt || 0), pout: +(m.pricing?.completion || 0), ctx: m.context_length || 0,
+      id: m.id!, name: cleanName(m.name || m.id!), created: m.created || 0, pin: +(m.pricing?.prompt || 0), pout: +(m.pricing?.completion || 0), ctx: m.context_length || 0, maxOut: m.top_provider?.max_completion_tokens || undefined,
       img: (m.architecture?.input_modalities || []).includes("image"), file: (m.architecture?.input_modalities || []).includes("file"),
       desc: (m.description || "").replace(/\s+/g, " ").slice(0, 160),
     }));

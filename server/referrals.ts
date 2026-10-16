@@ -3,8 +3,7 @@
    allowance — or, if the sharer has no plan yet, the credits wait in their bank until they start one.
    Bonus credits expire with the month like plan credits (the renewal resets the key's limit). */
 import { randomBytes } from "node:crypto";
-import { HttpError, record, orGetKey, orUpdateKey, loadSub, saveSub, activeSubOf, type Deps, type SubRecord } from "./core";
-import { USD_PER_CREDIT } from "./pricing";
+import { HttpError, record, addExtraCredits, activeSubOf, type Deps, type SubRecord } from "./core";
 import { referralEmail, siteUrl } from "./emails";
 
 export const REFERRAL_CREDITS = 10_000;
@@ -48,13 +47,7 @@ export async function attachReferral(d: Deps, newUserId: string, code: unknown) 
   return true;
 }
 
-/** Add bonus credits to a subscription's current month: raise its key's limit and note it for the credits display. */
-async function addBonus(d: Deps, sub: SubRecord, credits: number) {
-  const s = (await loadSub(d, sub.subscriptionId)) || sub; if (!s.keyHash) return;
-  const k = await orGetKey(d, s.keyHash);
-  await orUpdateKey(d, s.keyHash, { limit: Math.round(((k.limit ?? 0) + credits * USD_PER_CREDIT) * 1e6) / 1e6 });
-  await saveSub(d, { ...s, bonusCredits: (s.bonusCredits || 0) + credits });
-}
+const addBonus = (d: Deps, sub: SubRecord, credits: number) => addExtraCredits(d, sub, credits, "bonus");
 
 async function tell(d: Deps, userId: string, role: "friend" | "sharer", banked = false) {
   const u = await userOf(d, userId); if (!u || !d.sendEmail) return;

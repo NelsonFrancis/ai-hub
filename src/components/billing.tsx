@@ -47,10 +47,11 @@ export function RestoreDialog() {
 }
 
 /** Small status line used in the sidebar, settings and plans page. */
-export function planLine(S: { plan: { packageName: string; status: string; credits: number; monthsLeft?: number; bonusCredits?: number } | null }, credits: { left: number; total: number } | null) {
+export function planLine(S: { plan: { packageName: string; status: string; credits: number; monthsLeft?: number; bonusCredits?: number; topupCredits?: number } | null }, credits: { left: number; total: number } | null) {
   if (!S.plan) return "";
   if (S.plan.status === "completed") return `${S.plan.packageName} plan · 12 months finished — renew to keep chatting`;
   if (S.plan.status !== "active") return `${S.plan.packageName} plan · not active — renew to keep chatting`;
-  const bonus = S.plan.bonusCredits ? ` (incl. ${fmt(S.plan.bonusCredits)} bonus)` : "";
+  const extras = [S.plan.topupCredits ? `${fmt(S.plan.topupCredits)} top-up` : "", S.plan.bonusCredits ? `${fmt(S.plan.bonusCredits)} bonus` : ""].filter(Boolean);
+  const bonus = extras.length ? ` (incl. ${extras.join(" · ")})` : "";
   return credits ? `${S.plan.packageName} plan · ${fmt(credits.left)} of ${fmt(credits.total)} credits left${bonus}` : `${S.plan.packageName} plan · active${bonus}`;
 }

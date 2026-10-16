@@ -175,6 +175,13 @@ export function Plans() {
               : <button className={`btn ${p.featured ? "primary" : ""}`} data-buy={p.id} onClick={() => { if (u.account.user) ui.dlg.buy = { packageId: p.id }; else ui.dlg.login = { then: p.id }; emit(); }}>{mine && active ? `Get ${p.name} again` : `Get ${p.name}`}</button>
             : <button className={`btn ${p.featured ? "primary" : ""}`} data-package={p.id} onClick={() => { ui.dlg.pkg = p.id; emit(); }}>View {p.name} package <span aria-hidden="true">↗</span></button>}
         </article>); })}</div>
+      {active && live && B.topupPacks().length > 0 && <section className="topups" id="topups" aria-labelledby="topupsTitle">
+        <h2 id="topupsTitle">Need more credits this month?</h2>
+        <p className="topups-note">Top up your {S.plan!.packageName} plan with a one-time pack. Added to this month's credits — expires at your next renewal.</p>
+        <div className="topup-grid">{B.topupPacks().map(t => (
+          <div key={t.id} className="topup-card"><b>{fmt(t.credits)}</b><span>credits</span><strong>{B.fmtPrice(t.prices[cur], cur)}</strong>
+            <button type="button" className="btn primary" data-topup={t.id} disabled={!!u.topupBusy} onClick={() => B.buyTopup(t.id, cur)}>{u.topupBusy === t.id ? "Opening…" : "Add"}</button></div>))}</div>
+      </section>}
       {u.account.user && live && <p className="invite-cta"><button type="button" className="linkish" id="plansInvite" onClick={() => { ui.dlg.account = true; emit(); }}>🎁 Invite friends — you both get 10,000 bonus credits</button></p>}
       <p className="packages-caption">Each package is for one person. Prices include applicable taxes. Paying in a currency other than INR works with international cards. Offline AI on your own computer is always free.</p>
       <section className="credit-guide" aria-labelledby="creditGuideTitle"><h2 id="creditGuideTitle">How credits work</h2>
