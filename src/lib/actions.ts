@@ -4,9 +4,11 @@ import { PALETTES, MODES } from "../data";
 import { store, ui, emit, chat, uid, toast, save, kvSet, el, focusInput, addSpend, blank, download, type PickMode, type View } from "./state";
 import { API, MODEL_MAP, MODELS, LOCAL, labOf, resolve, defaultModel, newestOf, modeOf, sectorOf, isLocal, localBase, cheapModel, counterpart, routeCandidates, heuristicRoute, LAB_STRENGTH, price, loadLocal, handleOf } from "./catalog";
 import { cleanBackup, validBackup, skillToMd, skillFileName } from "./content";
-import { loadBilling, refreshCredits, refreshPlanStatus } from "./billing";
+import { loadBilling, refreshCredits, refreshPlanStatus, api } from "./billing";
 import { USD_PER_CREDIT } from "../../server/pricing";
 import { affordableMaxTokens, classifyPaymentError, MIN_REPLY } from "./budget";
+import { imagesIn, mediaRequest, parseVideoPlan, VIDEO_BRIEF, VIDEO_WRITER } from "./media";
+import { putVideo } from "./videostore";
 import { loadAccount, rememberRef } from "./account";
 import { ask, confirmAsk } from "./ask";
 
@@ -95,7 +97,7 @@ async function stream(model: string, messages: ApiMsg[], target: Target, onUpdat
   try {
     if (!local && S().offline) throw new Error("Offline mode is on. Pick a model under “On this device”, or turn offline mode off in Settings.");
     const cloud = (maxTokens: number) => fetch(API + "/chat/completions", { method: "POST", signal: ac.signal, headers: { Authorization: "Bearer " + S().apiKey, "Content-Type": "application/json", "X-Title": "Perri" },
-      body: JSON.stringify({ model, stream: true, usage: { include: true }, max_tokens: maxTokens, messages }) });
+      body: JSON.stringify({ model, stream: true, usage: { include: true }, max_tokens: maxTokens, ...(MODEL_MAP.get(model)?.imgOut ? { modalities: ["image", "text"] } : {}), messages }) });
     const errText = async (r: Response) => { try { const j = await r.json(); return j.error?.message || (typeof j.error === "string" ? j.error : "") || ""; } catch { return ""; } };
     const m = MODEL_MAP.get(model);
     const leftUsd = S().plan && ui.credits ? ui.credits.left * USD_PER_CREDIT : null; // only for plan keys; an own key has no plan budget to respect
@@ -127,14 +129,18 @@ async function stream(model: string, messages: ApiMsg[], target: Target, onUpdat
       while ((nl = buf.indexOf("\n")) >= 0) {
         const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
         if (!line.startsWith("data:")) continue; const data = line.slice(5).trim(); if (data === "[DONE]") continue;
-        let j: { error?: { message?: string }; choices?: { delta?: { content?: string } }[]; usage?: { cost?: number } };
+        let j: { error?: { message?: string }; choices?: { delta?: { content?: string; images?: { image_url?: { url?: string } }[] }; message?: { images?: { image_url?: { url?: string } }[] } }[]; usage?: { cost?: number } };
         try { j = JSON.parse(data); } catch { continue; }
         if (j.error) throw new Error(j.error.message || "The model returned an error.");
         const d = j.choices?.[0]?.delta?.content; if (d) { target.content += d; target.rev = (target.rev || 0) + 1; onUpdate(); }
+        for (const url of imagesIn(j)) { // a created picture (image models): keep it with the reply
+          const atts = (target.atts ||= []); if (atts.some(a => a.data === url)) continue;
+          atts.push({ kind: "image", name: `perri-image-${atts.length + 1}.${/^data:image\/jpe?g/.test(url) ? "jpg" : "png"}`, data: url }); target.rev = (target.rev || 0) + 1; onUpdate();
+        }
         if (j.usage?.cost != null) target.cost = +j.usage.cost;
       }
     }
-    if (!target.content) target.content = "_No reply came back. Try again or pick another AI._";
+    if (!target.content && !target.atts?.length) target.content = "_No reply came back. Try again or pick another AI._";
   } catch (e) {
     const err = e as Error;
     if (err.name === "AbortError") target.content += target.content ? "\n\n_Stopped._" : "_Stopped._";
@@ -151,6 +157,65 @@ async function stream(model: string, messages: ApiMsg[], target: Target, onUpdat
 const liveUpdater = () => { let raf = 0; return () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; emit(); scrollEnd(); }); }; };
 
 /* ================= sending ================= */
+/* ---------- videos (server/videos.ts renders them with Wan 3.0, paid from the plan's credits) ---------- */
+const findVideoMsg = (chatId: string, at: number) => { const c = S().chats.find(x => x.id === chatId); const m = c?.messages[at]; return c && m?.video ? { c, m, v: m.video } : null; };
+const polling = new Set<string>();
+/** Update a video's settings while it's still a draft (length, quality, shape, prompt). */
+export function setVideo(chatId: string, at: number, patch: Partial<{ prompt: string; duration: number; resolution: string; aspectRatio: string }>) {
+  const f = findVideoMsg(chatId, at); if (!f || f.v.status !== "draft") return;
+  Object.assign(f.v, patch); f.m.rev = (f.m.rev || 0) + 1; save(); emit();
+}
+/** Start rendering (the server checks the credits first), then follow it until the file is here. */
+export async function createVideo(chatId: string, at: number) {
+  const f = findVideoMsg(chatId, at); if (!f || (f.v.status !== "draft" && f.v.status !== "failed")) return;
+  const { prompt, duration, resolution, aspectRatio } = f.v;
+  f.v.status = "pending"; f.v.error = undefined; f.m.rev = (f.m.rev || 0) + 1; save(); emit();
+  try {
+    const r = await api<{ jobId: string; status: string }>("/api/video", { prompt, duration, resolution, aspectRatio });
+    f.v.jobId = r.jobId; save(); emit();
+    void followVideo(chatId, at);
+  } catch (e) { f.v.status = "draft"; f.m.rev = (f.m.rev || 0) + 1; save(); emit(); toast((e as Error).message); }
+}
+/** Ask every 10 s until it's done; then download the MP4 into this browser. */
+export async function followVideo(chatId: string, at: number) {
+  const id = findVideoMsg(chatId, at)?.v.jobId; if (!id || polling.has(id)) return;
+  polling.add(id);
+  const bump = () => { const f = findVideoMsg(chatId, at); if (f) { f.m.rev = (f.m.rev || 0) + 1; save(); emit(); } };
+  try {
+    for (let tries = 0; tries < 90; tries++) { // up to ~15 minutes
+      const r = await api<{ status: string; ready: boolean; cost?: number; error?: string }>(`/api/video/${encodeURIComponent(id)}`).catch(() => null);
+      const f = findVideoMsg(chatId, at); if (!f || f.v.jobId !== id) return; // chat or reply gone (looked up fresh each time: sync may replace it)
+      if (r) {
+        if (r.ready) { if (r.cost != null) { f.v.cost = r.cost; f.m.cost = (f.m.cost || 0) + r.cost; } await fetchVideo(chatId, at); refreshCredits(); toast("Your video is ready"); return; }
+        if (r.status === "failed" || r.status === "cancelled" || r.status === "expired") { f.v.status = "failed"; f.v.error = r.error || "The video couldn't be made. You weren't charged."; return; }
+        const st = r.status === "in_progress" ? "in_progress" : "pending"; if (f.v.status !== st) { f.v.status = st; bump(); }
+      }
+      await new Promise(res => setTimeout(res, 10_000));
+    }
+  } finally { polling.delete(id); bump(); }
+}
+/** Download the finished file into this browser's video store. */
+export async function fetchVideo(chatId: string, at: number) {
+  const f = findVideoMsg(chatId, at); const id = f?.v.jobId; if (!f || !id) return false;
+  try {
+    const r = await fetch(`/api/video/${encodeURIComponent(id)}/content`, { credentials: "same-origin" });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error((j as { error?: string }).error || "Couldn't download the video."); }
+    await putVideo(id, await r.blob());
+    f.v.status = "completed"; f.m.rev = (f.m.rev || 0) + 1; save(); emit(); return true;
+  } catch (e) { toast((e as Error).message); return false; }
+}
+/** After a reload: keep following videos that were still rendering. */
+export function resumeVideos() {
+  for (const c of S().chats) c.messages.forEach((m, i) => { if (m.video?.jobId && (m.video.status === "pending" || m.video.status === "in_progress")) void followVideo(c.id, i); });
+}
+
+/** The message we last showed an image/video hint for — sending it again goes ahead as typed. */
+let mediaHintFor = "";
+/** The newest model that can create images, Google's first (Nano Banana). */
+function imageModel() {
+  const can = MODELS.filter(m => m.imgOut && !m.id.includes(":") && !m.id.startsWith("openrouter/"));
+  return can.filter(m => m.id.startsWith("google/")).sort((a, b) => b.created - a.created)[0] || can.sort((a, b) => b.created - a.created)[0];
+}
 export async function send() {
   const text = ui.input.trim(); if (ui.busy) return;
   if (!text && !ui.pendingAtts.length) return;
@@ -165,6 +230,18 @@ export async function send() {
   if (cloud.length && !S().apiKey && !ui.account.user && canSignIn) { ui.dlg.login = { resume: "send" }; emit(); return; }
   if (cloud.length && !S().apiKey) { goView("plans"); toast(LOCAL.length ? "Choose a plan to use cloud models — or pick a free local model." : "Choose a plan to use cloud models — or set up free local AI in Settings."); return; }
   if (ui.pendingAtts.some(a => a.kind === "image") && targets.some(t => MODEL_MAP.get(resolve(t).model)?.img === false)) { toast("Choose a model with image support for this attachment."); return; }
+  // asking a text-only model to create a picture: offer an image model first (pressing Send again sends anyway)
+  const wants = mediaRequest(text);
+  if (wants === "image" && targets.length === 1 && !isLocal(resolve(targets[0]).model) && !MODEL_MAP.get(resolve(targets[0]).model)?.imgOut && mediaHintFor !== text) {
+    const pick = imageModel(); mediaHintFor = text;
+    if (pick) { toast(`${resolve(targets[0]).name} can't create images — switch to ${pick.name}?`, { label: "Switch", fn: () => { setChatBot(pick.id); void send(); } }); return; }
+  }
+  // videos: Claude Opus 5.5 plans the shot, then Perri renders it — with any other model, offer to switch
+  const videoTurn = wants === "video" && targets.length === 1 && resolve(targets[0]).model === VIDEO_WRITER;
+  if (wants === "video" && !videoTurn && mediaHintFor !== text) {
+    mediaHintFor = text;
+    if (MODEL_MAP.has(VIDEO_WRITER) && targets.length === 1) { toast(`Video creation works with Claude Opus 5.5 — switch?`, { label: "Switch", fn: () => { setChatBot(VIDEO_WRITER); void send(); } }); return; }
+  }
   if (ui.editingMessage?.chatId === c.id) { c.messages = c.messages.slice(0, ui.editingMessage.index); ui.editingMessage = null; }
   const userMsg: Message = { role: "user", content: text, atts: ui.pendingAtts.slice() };
   if (ui.compareSet.length > 1 || (ui.mentionTarget && ui.mentionTarget !== c.bot)) userMsg.to = targets;
@@ -173,15 +250,16 @@ export async function send() {
   ui.input = ""; ui.pendingAtts = []; ui.mentionTarget = null; ui.mention.open = false; c.draft = ""; c.draftAtts = [];
   c.updated = Date.now(); S().chats = [c, ...S().chats.filter(x => x !== c)];
   targets.forEach(touchRecent); if (targets.length === 1) S().lastBot = c.bot;
-  await runTargets(c, c.messages.length, targets);
+  await runTargets(c, c.messages.length, targets, videoTurn);
 }
-async function runTargets(c: Chat, upto: number, targets: string[]) {
+async function runTargets(c: Chat, upto: number, targets: string[], videoTurn = false) {
   ui.busy = true; emit();
   if (targets.length === 1) {
     const r = resolve(targets[0]);
     const m: Message = { role: "assistant", bot: r.ref, model: r.model, mode: c.mode, content: "", streaming: true, rev: 0 };
     c.messages.splice(upto, 0, m); emit(); scrollEnd(true);
-    await stream(r.model, [{ role: "system", content: systemPrompt(r, c) }, ...apiMessages(c, upto, r.model)], m, liveUpdater());
+    await stream(r.model, [{ role: "system", content: systemPrompt(r, c) + (videoTurn ? "\n\n" + VIDEO_BRIEF : "") }, ...apiMessages(c, upto, r.model)], m, liveUpdater());
+    if (videoTurn && !m.error && m.content) { const p = parseVideoPlan(m.content); m.video = { status: "draft", prompt: p.prompt, duration: p.duration || 5, resolution: "480p", aspectRatio: p.aspectRatio || "16:9" }; }
   } else {
     const g: Message = { role: "multi", content: "", chosen: 0, rev: 0, items: targets.map(t => { const r = resolve(t); return { bot: r.ref, model: r.model, content: "", streaming: true, rev: 0 }; }) };
     c.messages.splice(upto, 0, g); emit(); scrollEnd(true);
@@ -459,7 +537,7 @@ export async function boot() {
   if (q.has("plans") || q.has("ref")) history.replaceState(null, "", location.pathname + location.hash);
   if (ref) setTimeout(() => { if (!ui.account.user) toast("You were invited — get 10,000 bonus credits with your first plan.", { label: "Sign up", fn: () => { ui.dlg.login = {}; emit(); } }); }, 1500);
   emit();
-  loadBilling(); loadAccount(); if (S().plan) { refreshPlanStatus(); refreshCredits(); }
+  loadBilling(); loadAccount(); setTimeout(resumeVideos, 3000); if (S().plan) { refreshPlanStatus(); refreshCredits(); }
   if (S().localOn) await loadLocal();
   if (!S().offline) await loadModels();
   // Keep saved choices: an unavailable catalogue or a closed Ollama must not erase them.

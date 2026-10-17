@@ -1,4 +1,4 @@
-import { memo, type MouseEvent, type ReactNode } from "react";
+import { memo, useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import type { Attachment, Message } from "../types";
 import { useStore, ui, chat, ago, toast, emit } from "../lib/state";
 import { resolve, MODELS, MODEL_MAP, LABS, labOf, shortName, price, modeOf, counterpart } from "../lib/catalog";
@@ -8,6 +8,9 @@ import { Avatar, Icon } from "./ui";
 import { planLine } from "./billing";
 import { Logo } from "./logo";
 import * as B from "../lib/billing";
+import { USD_PER_CREDIT } from "../../server/pricing";
+import { VIDEO_LENGTHS, VIDEO_QUALITIES, VIDEO_SHAPES, VIDEO_USD_PER_SECOND, VIDEO_RENDERER_NAME, VIDEO_WRITER } from "../lib/media";
+import { getVideo } from "../lib/videostore";
 
 /* ---------------- home ---------------- */
 const greeting = () => { const h = new Date().getHours(); return h < 5 ? "Working late" : h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"; };
@@ -47,6 +50,58 @@ function Body({ m, id }: { m: { content: string; error?: boolean; streaming?: bo
   if (m.streaming && !m.content) return <div className="body" id={id}><div className="thinking"><i /><i /><i /></div></div>;
   return <div className="body" id={id} dangerouslySetInnerHTML={{ __html: mdRender(m.content, !!m.streaming) }} />;
 }
+/** Browsers won't open a data: URL in a new tab, so open it as a blob. */
+function openFull(data: string) { fetch(data).then(r => r.blob()).then(b => { const u = URL.createObjectURL(b); window.open(u, "_blank", "noopener"); setTimeout(() => URL.revokeObjectURL(u), 60_000); }).catch(() => undefined); }
+/** Pictures a model created: shown large, open full size on click, with a Download button. */
+function Made({ atts }: { atts?: Attachment[] }) {
+  const imgs = (atts || []).filter(a => a.kind === "image" && /^(data:image\/|https:)/.test(a.data));
+  if (!imgs.length) return null;
+  return <div className="made">{imgs.map((a, k) => (
+    <figure key={k} className="made-img">
+      <a href={a.data} target="_blank" rel="noopener" title="Open full size" onClick={e => { if (a.data.startsWith("data:")) { e.preventDefault(); openFull(a.data); } }}><img src={a.data} alt={`Created image ${k + 1}`} loading="lazy" /></a>
+      <figcaption><a className="act" href={a.data} download={a.name}><Icon n="down" />Download</a></figcaption>
+    </figure>))}</div>;
+}
+/** A video in a reply: settings + cost → rendering → player with Download (the file lives in this browser). */
+function VideoCard({ m, i }: { m: Message; i: number }) {
+  const { ui: u } = useStore(); const v = m.video!; const cid = chat()?.id || "";
+  const [url, setUrl] = useState<string | null>(null); const [missing, setMissing] = useState(false); const [loading, setLoading] = useState(false);
+  useEffect(() => {
+    if (v.status !== "completed" || !v.jobId) return;
+    let made: string | null = null, live = true;
+    getVideo(v.jobId).then(b => { if (!live) return; if (b) { made = URL.createObjectURL(b); setUrl(made); setMissing(false); } else setMissing(true); });
+    return () => { live = false; if (made) URL.revokeObjectURL(made); };
+  }, [v.status, v.jobId, m.rev]);
+  const n = (x: number) => x.toLocaleString("en-IN");
+  const need = Math.ceil(v.duration * (VIDEO_USD_PER_SECOND[v.resolution] || 0) / USD_PER_CREDIT), left = u.credits?.left;
+  const enough = left == null || left >= need;
+  const set = (patch: Parameters<typeof A.setVideo>[2]) => A.setVideo(cid, i, patch);
+  if (v.status === "draft" || v.status === "failed") return (
+    <div className="video-card" id={`video${i}`}>
+      <div className="vc-head"><b>🎬 Create this video</b><span>Rendered by {VIDEO_RENDERER_NAME} · usually 1–3 minutes</span></div>
+      {v.status === "failed" && <p className="vc-err">{v.error || "The video couldn't be made."} You weren't charged.</p>}
+      <label className="vc-prompt"><span>Shot description (edit if you like)</span><textarea rows={4} value={v.prompt} onChange={e => set({ prompt: e.target.value })} /></label>
+      <div className="vc-opts">
+        <label><span>Length</span><select value={v.duration} onChange={e => set({ duration: +e.target.value })}>{VIDEO_LENGTHS.map(s => <option key={s} value={s}>{s} seconds</option>)}</select></label>
+        <label><span>Quality</span><select value={v.resolution} onChange={e => set({ resolution: e.target.value })}>{VIDEO_QUALITIES.map(q => <option key={q} value={q}>{q}</option>)}</select></label>
+        <label><span>Shape</span><select value={v.aspectRatio} onChange={e => set({ aspectRatio: e.target.value })}>{VIDEO_SHAPES.map(s => <option key={s} value={s}>{s === "16:9" ? "16:9 · wide" : s === "9:16" ? "9:16 · phone / reels" : "1:1 · square"}</option>)}</select></label>
+      </div>
+      <div className="vc-foot"><span className={enough ? "" : "vc-short"}>≈ {n(need)} credits{left != null ? ` · you have ${n(left)} left` : ""}</span>
+        {enough ? <button type="button" className="btn primary" id={`videoCreate${i}`} disabled={v.prompt.trim().length < 10} onClick={() => A.createVideo(cid, i)}>{v.status === "failed" ? "Try again" : "Create video"}</button>
+          : <button type="button" className="btn" onClick={() => A.goView("plans")}>Top up credits</button>}</div>
+    </div>);
+  if (v.status === "pending" || v.status === "in_progress") return (
+    <div className="video-card busy"><div className="thinking"><i /><i /><i /></div><div><b>Creating your video…</b><span>{v.duration} s · {v.resolution} · {v.aspectRatio} — usually 1–3 minutes. You can keep chatting.</span></div></div>);
+  return (
+    <div className="video-card done">
+      {url ? <video src={url} controls playsInline preload="metadata" /> : missing
+        ? <div className="vc-missing"><span>This video was made {v.jobId ? "on another device or its file was cleared here" : "elsewhere"}.</span>
+            <button type="button" className="btn" disabled={loading} onClick={async () => { setLoading(true); await A.fetchVideo(cid, i); setLoading(false); }}>{loading ? "Loading…" : "Load video"}</button></div>
+        : <div className="vc-missing"><span>Loading video…</span></div>}
+      <div className="vc-foot"><span>{v.duration} s · {v.resolution} · {v.aspectRatio}{v.cost != null ? ` · ${v.cost.toFixed(2)}` : ""}</span>
+        {url && <a className="act" href={url} download={`perri-video-${(v.jobId || "clip").slice(0, 10)}.mp4`}><Icon n="down" />Download</a>}</div>
+    </div>);
+}
 async function copy(text: string) { try { await navigator.clipboard.writeText(text); toast("Copied"); } catch { toast("Couldn't copy"); } }
 
 const MessageView = memo(function MessageView({ m, i, last }: { m: Message; i: number; last: boolean; rev?: number; busy: boolean }) {
@@ -60,7 +115,7 @@ const MessageView = memo(function MessageView({ m, i, last }: { m: Message; i: n
     <div className={`multi n${m.items?.length || 0}`}>{(m.items || []).map((it, j) => { const r = resolve(it.bot); return (
       <div key={j} className={`mcard ${m.chosen === j ? "chosen" : ""}`} style={{ ["--c" as string]: r.color }}>
         <div className="h"><Avatar r={r} size="sm" /><b>{r.name}</b>{!it.streaming && !it.error && it.ms ? <span className="badge">{(it.ms / 1000).toFixed(1)}s</span> : null}<small>{it.cost ? "$" + it.cost.toFixed(4) : ""}</small></div>
-        <Body m={it} id={`b${i}_${j}`} />
+        <Body m={it} id={`b${i}_${j}`} /><Made atts={it.atts} />
         {!it.streaming && <div className="row"><button className="pick" data-choose={`${i}_${j}`} onClick={() => A.chooseItem(i, j)}>{m.chosen === j ? "Continuing with this" : "Continue with this"}</button><button className="act" data-copy={`${i}_${j}`} aria-label="Copy" onClick={() => copy(it.content)}><Icon n="copy" /></button></div>}
       </div>); })}</div>);
   const r = resolve(m.bot), md = m.mode && m.mode !== "general" ? modeOf(m.mode) : null;
@@ -69,7 +124,7 @@ const MessageView = memo(function MessageView({ m, i, last }: { m: Message; i: n
     <div className={`m-ai ${last ? "last" : ""}`} style={{ ["--c" as string]: r.color }}><Avatar r={r} />
       <div className="body-wrap" style={{ minWidth: 0 }}>
         <div className="head"><b>{r.name}</b>{r.kind === "bot" && <small>{shortName(m.model)}</small>}{md && <span className="modetag">{md.icon} {md.name}</span>}{m.cost ? <small>${m.cost.toFixed(4)}</small> : null}</div>
-        <Body m={m} id={`b${i}`} />
+        <Body m={m} id={`b${i}`} /><Made atts={m.atts} />{m.video && <VideoCard m={m} i={i} />}
         {!m.streaming && <div className="acts">
           {m.versions && m.versions.length > 1 && <span className="vers"><button data-ver={`${i}_-1`} disabled={m.vi === 0} aria-label="Previous version" onClick={() => A.showVersion(i, -1)}>‹</button>{(m.vi || 0) + 1}/{m.versions.length}<button data-ver={`${i}_1`} disabled={m.vi === m.versions.length - 1} aria-label="Next version" onClick={() => A.showVersion(i, 1)}>›</button></span>}
           <button className="act" data-copy={i} onClick={() => copy(m.content)}><Icon n="copy" />Copy</button>
@@ -98,7 +153,7 @@ function Card({ refId }: { refId: string }) {
       <button className="card-main" data-start={refId} onClick={() => { A.touchRecent(refId); A.newChat(refId); }}>
         <span className="top"><Avatar r={r} size="md" /><span style={{ minWidth: 0, paddingRight: 20 }}><b>{r.name}</b><small>{refId}</small></span></span>
         <span className="card-description">{m?.desc || r.sub}</span>
-        <span className="meta"><span className="pill">{LABS[labOf(refId)] || labOf(refId)}</span>{m && <span className="pill">{m.local ? "Free · offline" : `In ${price(m.pin)} · Out ${price(m.pout)} / 1M tokens`}</span>}{m?.img && <span className="pill">Images</span>}{m && m.ctx >= 500000 && <span className="pill">Long context</span>}</span>
+        <span className="meta"><span className="pill">{LABS[labOf(refId)] || labOf(refId)}</span>{m && <span className="pill">{m.local ? "Free · offline" : `In ${price(m.pin)} · Out ${price(m.pout)} / 1M tokens`}</span>}{m?.imgOut && <span className="pill makes">Makes images</span>}{refId === VIDEO_WRITER && <span className="pill makes">Makes videos</span>}{m?.img && !m?.imgOut && <span className="pill">Reads images</span>}{m && m.ctx >= 500000 && <span className="pill">Long context</span>}</span>
       </button>
     </div>);
 }

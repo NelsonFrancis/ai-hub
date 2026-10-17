@@ -9,6 +9,7 @@ import { handleSync } from "./sync";
 import { validUnsubscribe } from "./nudges";
 import { handleReferralStatus } from "./referrals";
 import { handleTopupOrder, handleTopupVerify } from "./topups";
+import { handleCreateVideo, handleVideoStatus, videoContent } from "./videos";
 import type { AppDeps, User } from "./auth";
 
 export interface AppOptions {
@@ -53,7 +54,8 @@ export function createApp(d: AppDeps, o: AppOptions) {
     : d;
   const emailReady = !!(o.devEmail || (d.env.RESEND_API_KEY && d.env.EMAIL_FROM));
 
-  type Ctx = { req: IncomingMessage; url: URL; ip: string; body: () => Promise<unknown>; raw: () => Promise<string>; user: () => Promise<User | null>; setCookie: (c: string) => void };
+  /** param: the id in /api/video/:id · stream: a route's binary answer (sent as is, not as JSON) */
+  type Ctx = { req: IncomingMessage; url: URL; ip: string; body: () => Promise<unknown>; raw: () => Promise<string>; user: () => Promise<User | null>; setCookie: (c: string) => void; param: string; stream?: Response };
   const needUser = async (c: Ctx) => { const u = await c.user(); if (!u) throw new core.HttpError(401, "Please sign in first."); return u; };
   const login = async (c: Ctx, s: { token: string; user: unknown }) => { c.setCookie(sessionCookie(s.token, auth.SESSION_DAYS * 86400)); return auth.me(deps, await auth.userFromSession(deps, s.token)); };
 
@@ -61,6 +63,10 @@ export function createApp(d: AppDeps, o: AppOptions) {
     "GET /api/health": async () => { await o.health?.(); return { ok: true }; },
     "GET /api/config": async () => ({ ...core.handleConfig(d.env), auth: { google: d.env.GOOGLE_CLIENT_ID || null, email: emailReady } }),
     // billing (Razorpay)
+    // video (Claude Opus 5.5 writes the shot in chat, Wan 3.0 renders it)
+    "POST /api/video": async c => handleCreateVideo(deps, (await needUser(c)).id, await c.body()),
+    "GET /api/video/:id": async c => handleVideoStatus(deps, (await needUser(c)).id, c.param),
+    "GET /api/video/:id/content": async c => { c.stream = await videoContent(deps, (await needUser(c)).id, c.param); return null; },
     "POST /api/topup/order": async c => handleTopupOrder(deps, (await needUser(c)).id, await c.body(), c.ip),
     "POST /api/topup/verify": async c => handleTopupVerify(deps, (await needUser(c)).id, await c.body()),
     "GET /api/referral": async c => handleReferralStatus(deps, (await needUser(c)).id),
@@ -118,11 +124,12 @@ export function createApp(d: AppDeps, o: AppOptions) {
     }
     if (url.pathname === "/api/email/unsubscribe") return unsubscribe(req, res, url); // signed link from an email (and Gmail's one-click POST)
     const extra = o.extraRoutes?.[url.pathname];
-    const fn = routes[`${method} ${url.pathname}`];
+    const vm = url.pathname.match(/^\/api\/video\/([A-Za-z0-9_-]{4,80})(\/content)?$/);
+    const fn = routes[vm ? `${method} /api/video/:id${vm[2] ? "/content" : ""}` : `${method} ${url.pathname}`];
     const setCookies: string[] = [];
     let raw: string | undefined;
     const c: Ctx = {
-      req, url, ip: clientIp(req), setCookie: x => setCookies.push(x),
+      req, url, ip: clientIp(req), setCookie: x => setCookies.push(x), param: vm?.[1] || "",
       raw: async () => (raw ??= await readBody(req, url.pathname === "/api/sync" ? SYNC_LIMIT : BODY_LIMIT)),
       body: async () => parseJson(await c.raw()),
       user: async () => {
@@ -142,7 +149,8 @@ export function createApp(d: AppDeps, o: AppOptions) {
       }
       return fn(c);
     });
-    for (const sc of setCookies) r.headers.append("Set-Cookie", sc);
-    return send(res, r);
+    const out = c.stream && r.ok ? c.stream : r; // a video file goes out as bytes
+    for (const sc of setCookies) out.headers.append("Set-Cookie", sc);
+    return send(res, out);
   };
 }

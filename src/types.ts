@@ -21,11 +21,15 @@ export interface Model {
   id: string; name: string; created: number; pin: number; pout: number; ctx: number;
   /** the model's longest reply, in tokens (OpenRouter top_provider.max_completion_tokens) */
   maxOut?: number;
+  /** can create images (OpenRouter output_modalities includes "image") */
+  imgOut?: boolean;
   img: boolean; file: boolean; desc: string; local?: boolean;
 }
 export interface Attachment { kind: "image" | "pdf" | "text"; name: string; data: string }
 export interface Version { bot: string; model: string; mode?: string; content: string; cost?: number; error: boolean; ms?: number }
-export interface MultiItem { bot: string; model?: string; content: string; cost?: number; ms?: number; error?: boolean; streaming?: boolean; rev?: number }
+export interface MultiItem { bot: string; model?: string; content: string; cost?: number; ms?: number; error?: boolean; streaming?: boolean; rev?: number; /** images the model created */ atts?: Attachment[] }
+/** A video in a reply: draft (settings to confirm) → pending / in_progress → completed (file kept in this browser) or failed. */
+export interface VideoJob { status: "draft" | "pending" | "in_progress" | "completed" | "failed"; prompt: string; duration: number; resolution: string; aspectRatio: string; jobId?: string; cost?: number; error?: string }
 export interface Message {
   role: "user" | "assistant" | "note" | "multi";
   content: string;
@@ -34,6 +38,8 @@ export interface Message {
   error?: boolean; streaming?: boolean;
   versions?: Version[]; vi?: number;
   items?: MultiItem[]; chosen?: number;
+  /** a video Claude Opus 5.5 planned in this reply (rendered by Wan 3.0 once the user clicks Create) */
+  video?: VideoJob;
   rev?: number;
 }
 export interface Chat {

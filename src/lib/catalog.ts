@@ -55,7 +55,7 @@ export async function loadModels() {
     const j: { data?: RawModel[] } = await r.json();
     if (!Array.isArray(j.data) || !j.data.length) throw new Error("Empty catalogue");
     const models: Model[] = j.data.filter(m => m.id && (m.architecture?.output_modalities || ["text"]).includes("text")).map(m => ({
-      id: m.id!, name: cleanName(m.name || m.id!), created: m.created || 0, pin: +(m.pricing?.prompt || 0), pout: +(m.pricing?.completion || 0), ctx: m.context_length || 0, maxOut: m.top_provider?.max_completion_tokens || undefined,
+      id: m.id!, name: cleanName(m.name || m.id!), created: m.created || 0, pin: +(m.pricing?.prompt || 0), pout: +(m.pricing?.completion || 0), ctx: m.context_length || 0, maxOut: m.top_provider?.max_completion_tokens || undefined, imgOut: (m.architecture?.output_modalities || []).includes("image"),
       img: (m.architecture?.input_modalities || []).includes("image"), file: (m.architecture?.input_modalities || []).includes("file"),
       desc: (m.description || "").replace(/\s+/g, " ").slice(0, 160),
     }));

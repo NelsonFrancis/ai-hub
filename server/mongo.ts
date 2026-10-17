@@ -83,6 +83,7 @@ export async function connectMongo(uri: string, dbName = "aihub") {
       return out;
     },
     unsubscribe: async email => (await users.updateOne({ _id: email }, { $set: { unsubscribed: true } })).matchedCount > 0,
+    videoMade: async (id, v) => { await users.updateMany({ userId: id }, { $inc: { "videos.count": 1, "videos.seconds": v.seconds, "videos.costUsd": v.costUsd } }); },
     referral: async (id, patch) => {
       await users.updateMany({ userId: id }, { ...(patch.referredBy ? { $set: { referredBy: patch.referredBy } } : {}), ...(patch.earned ? { $inc: { referralEarned: patch.earned } } : {}) });
     },

@@ -1,7 +1,7 @@
 /* Chat & profile sync for signed-in users. The browser copy stays the working copy (the app works offline);
    changes are uploaded a moment after each save and other devices' changes are fetched every minute.
    Never synced: the plan key, spending, local-AI settings. Large attachments stay on this device. */
-import type { AppState, Attachment, Chat } from "../types";
+import type { AppState, Attachment, Chat, Message } from "../types";
 import { store, ui, emit, save, saveListeners, kvGet, kvSet, chat } from "./state";
 import { validBackup, cleanBackup } from "./content";
 import { api, ApiError } from "./billing";
@@ -27,10 +27,12 @@ function hash(s: string) {
 }
 const placeholder = (a: Attachment): Attachment => ({ kind: "text", name: a.name, data: `[“${a.name}” was too large to sync. It's only on the device where it was added.]` });
 const slim = (atts?: Attachment[]) => atts?.map(a => (a.data.length > MAX_ATT ? placeholder(a) : a));
+/** Shrink a message's attachments (uploads and created images, also in side-by-side replies) with fn. */
+const eachAtts = (m: Message, fn: (atts: Attachment[]) => Attachment[]): Message => ({ ...m, ...(m.atts ? { atts: fn(m.atts) } : {}), ...(m.items ? { items: m.items.map(it => (it.atts ? { ...it, atts: fn(it.atts) } : it)) } : {}) });
 function chatJson(c: Chat) {
-  const copy: Chat = { ...c, draftAtts: slim(c.draftAtts) || [], messages: c.messages.map(m => (m.atts ? { ...m, atts: slim(m.atts) } : m)) };
+  const copy: Chat = { ...c, draftAtts: slim(c.draftAtts) || [], messages: c.messages.map(m => eachAtts(m, x => slim(x)!)) };
   let s = JSON.stringify(copy);
-  if (s.length > MAX_CHAT) s = JSON.stringify({ ...copy, draftAtts: [], messages: copy.messages.map(m => (m.atts ? { ...m, atts: m.atts.map(placeholder) } : m)) });
+  if (s.length > MAX_CHAT) s = JSON.stringify({ ...copy, draftAtts: [], messages: copy.messages.map(m => eachAtts(m, x => x.map(placeholder))) });
   return s.length > MAX_CHAT ? null : s; // still too big: keep it on this device only
 }
 const syncable = (c: Chat) => CHAT_ID.test(c.id) && (c.messages.length > 0 || !!c.draft?.trim()) && !c.messages.some(m => m.streaming);
