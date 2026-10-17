@@ -34,6 +34,7 @@ const PATHS = {
   down: <path d="M12 5v14M5 12l7 7 7-7" />,
   stop: <rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" />,
   spark: <><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.6L12 15l-1.8-4.4L5.5 9l4.7-1.4z" /><path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z" /></>,
+  globe: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></>,
   theme: <><circle cx="12" cy="12" r="9" /><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" /></>,
 } as const;
 export type IconName = keyof typeof PATHS;

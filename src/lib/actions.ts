@@ -9,6 +9,7 @@ import { USD_PER_CREDIT } from "../../server/pricing";
 import { affordableMaxTokens, classifyPaymentError, MIN_REPLY } from "./budget";
 import { imagesIn, mediaRequest, parseVideoPlan, VIDEO_BRIEF, VIDEO_WRITER } from "./media";
 import { putVideo } from "./videostore";
+import { wantsWeb, sourcesIn, mergeSources, WEB_BRIEF } from "./web";
 import { loadAccount, rememberRef } from "./account";
 import { ask, confirmAsk } from "./ask";
 
@@ -40,6 +41,9 @@ export function newChat(ref?: string) {
   if (matchMedia("(pointer:fine)").matches) focusInput();
 }
 export function touchRecent(ref: string) { S().recent = [ref, ...S().recent.filter(x => x !== ref)].slice(0, 8); S().lastBot = ref; }
+/** 🌐 Web on/off for the open chat. */
+export const isLocalRef = (ref?: string) => !!ref && isLocal(resolve(ref).model);
+export function toggleWeb() { const c = chat(); if (!c) return; c.web = !c.web; save(); emit(); toast(c.web ? "Web search on — answers in this chat use live results" : "Web search off"); }
 export function setChatBot(ref: string) {
   if (!navigationReady()) return; const c = chat(); if (!c) return newChat(ref);
   const prev = c.bot; c.bot = ref; touchRecent(ref); save(); emit();
@@ -92,15 +96,18 @@ export function apiMessages(c: Chat, upto: number, model: string): ApiMsg[] {
 let aborters: AbortController[] = [];
 export const stopAll = () => aborters.forEach(a => a.abort());
 type Target = Message | MultiItem;
-async function stream(model: string, messages: ApiMsg[], target: Target, onUpdate: () => void) {
+/** web: search the internet first (OpenRouter's web plugin) — cloud models only; the fee comes out of the same plan key. */
+async function stream(model: string, messages: ApiMsg[], target: Target, onUpdate: () => void, web = false) {
   const ac = new AbortController(); aborters.push(ac); const t0 = performance.now(); const local = isLocal(model);
+  web = web && !local;
+  if (web) { target.web = true; target.sources = []; if (messages[0]?.role === "system") messages = [{ ...messages[0], content: messages[0].content + "\n\n" + WEB_BRIEF }, ...messages.slice(1)]; }
   try {
     if (!local && S().offline) throw new Error("Offline mode is on. Pick a model under “On this device”, or turn offline mode off in Settings.");
     const cloud = (maxTokens: number) => fetch(API + "/chat/completions", { method: "POST", signal: ac.signal, headers: { Authorization: "Bearer " + S().apiKey, "Content-Type": "application/json", "X-Title": "Perri" },
-      body: JSON.stringify({ model, stream: true, usage: { include: true }, max_tokens: maxTokens, ...(MODEL_MAP.get(model)?.imgOut ? { modalities: ["image", "text"] } : {}), messages }) });
+      body: JSON.stringify({ model, stream: true, usage: { include: true }, max_tokens: maxTokens, ...(MODEL_MAP.get(model)?.imgOut ? { modalities: ["image", "text"] } : {}), ...(web ? { plugins: [{ id: "web", max_results: 5 }] } : {}), messages }) });
     const errText = async (r: Response) => { try { const j = await r.json(); return j.error?.message || (typeof j.error === "string" ? j.error : "") || ""; } catch { return ""; } };
     const m = MODEL_MAP.get(model);
-    const leftUsd = S().plan && ui.credits ? ui.credits.left * USD_PER_CREDIT : null; // only for plan keys; an own key has no plan budget to respect
+    const leftUsd = S().plan && ui.credits ? Math.max(0, ui.credits.left * USD_PER_CREDIT - (web ? 0.03 : 0)) : null; // only for plan keys (keeping room for the search fee)
     let res = local
       ? await fetch(localBase() + "/v1/chat/completions", { method: "POST", signal: ac.signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model: model.slice(6), stream: true, messages }) })
       : await cloud(Math.max(MIN_REPLY, affordableMaxTokens({ pin: m?.pin || 0, pout: m?.pout || 0, maxOut: m?.maxOut, promptChars: JSON.stringify(messages).length, leftUsd })));
@@ -133,6 +140,7 @@ async function stream(model: string, messages: ApiMsg[], target: Target, onUpdat
         try { j = JSON.parse(data); } catch { continue; }
         if (j.error) throw new Error(j.error.message || "The model returned an error.");
         const d = j.choices?.[0]?.delta?.content; if (d) { target.content += d; target.rev = (target.rev || 0) + 1; onUpdate(); }
+        const found = web ? sourcesIn(j) : []; if (found.length) { target.sources = mergeSources(target.sources, found); target.rev = (target.rev || 0) + 1; onUpdate(); }
         for (const url of imagesIn(j)) { // a created picture (image models): keep it with the reply
           const atts = (target.atts ||= []); if (atts.some(a => a.data === url)) continue;
           atts.push({ kind: "image", name: `perri-image-${atts.length + 1}.${/^data:image\/jpe?g/.test(url) ? "jpg" : "png"}`, data: url }); target.rev = (target.rev || 0) + 1; onUpdate();
@@ -254,17 +262,18 @@ export async function send() {
 }
 async function runTargets(c: Chat, upto: number, targets: string[], videoTurn = false) {
   ui.busy = true; emit();
+  const web = !!c.web || wantsWeb(c.messages[upto - 1]?.content || ""); // 🌐 on for this chat, or the message clearly needs fresh information
   if (targets.length === 1) {
     const r = resolve(targets[0]);
     const m: Message = { role: "assistant", bot: r.ref, model: r.model, mode: c.mode, content: "", streaming: true, rev: 0 };
     c.messages.splice(upto, 0, m); emit(); scrollEnd(true);
-    await stream(r.model, [{ role: "system", content: systemPrompt(r, c) + (videoTurn ? "\n\n" + VIDEO_BRIEF : "") }, ...apiMessages(c, upto, r.model)], m, liveUpdater());
+    await stream(r.model, [{ role: "system", content: systemPrompt(r, c) + (videoTurn ? "\n\n" + VIDEO_BRIEF : "") }, ...apiMessages(c, upto, r.model)], m, liveUpdater(), web && !videoTurn);
     if (videoTurn && !m.error && m.content) { const p = parseVideoPlan(m.content); m.video = { status: "draft", prompt: p.prompt, duration: p.duration || 5, resolution: "480p", aspectRatio: p.aspectRatio || "16:9" }; }
   } else {
     const g: Message = { role: "multi", content: "", chosen: 0, rev: 0, items: targets.map(t => { const r = resolve(t); return { bot: r.ref, model: r.model, content: "", streaming: true, rev: 0 }; }) };
     c.messages.splice(upto, 0, g); emit(); scrollEnd(true);
     const tick = liveUpdater();
-    await Promise.all(g.items!.map(it => { const r = resolve(it.bot); return stream(r.model, [{ role: "system", content: systemPrompt(r, c) }, ...apiMessages(c, upto, r.model)], it, () => { g.rev = (g.rev || 0) + 1; tick(); }); }));
+    await Promise.all(g.items!.map(it => { const r = resolve(it.bot); return stream(r.model, [{ role: "system", content: systemPrompt(r, c) }, ...apiMessages(c, upto, r.model)], it, () => { g.rev = (g.rev || 0) + 1; tick(); }, web); }));
     g.rev = (g.rev || 0) + 1; ui.compareSet = [];
   }
   ui.busy = false; c.updated = Date.now(); save(); emit(); if (S().plan) refreshCredits();
@@ -274,9 +283,10 @@ export async function retryWith(i: number, ref?: string) {
   const c = chat(); if (!c || ui.busy) return; const m = c.messages[i]; if (!m || m.role !== "assistant") return;
   const r = resolve(ref || m.bot);
   if (!m.versions) { m.versions = [snap(m)]; m.vi = 0; }
-  Object.assign(m, { bot: r.ref, model: r.model, mode: c.mode, content: "", cost: 0, error: false, streaming: true, rev: (m.rev || 0) + 1 });
+  const web = !!c.web || !!m.web || wantsWeb(c.messages[i - 1]?.content || "");
+  Object.assign(m, { bot: r.ref, model: r.model, mode: c.mode, content: "", cost: 0, error: false, streaming: true, rev: (m.rev || 0) + 1, web: false, sources: undefined });
   ui.busy = true; emit();
-  await stream(r.model, [{ role: "system", content: systemPrompt(r, c) }, ...apiMessages(c, i, r.model)], m, liveUpdater());
+  await stream(r.model, [{ role: "system", content: systemPrompt(r, c) }, ...apiMessages(c, i, r.model)], m, liveUpdater(), web);
   m.versions.push(snap(m)); m.vi = m.versions.length - 1; touchRecent(r.ref);
   ui.busy = false; c.updated = Date.now(); save(); emit();
 }

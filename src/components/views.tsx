@@ -50,6 +50,13 @@ function Body({ m, id }: { m: { content: string; error?: boolean; streaming?: bo
   if (m.streaming && !m.content) return <div className="body" id={id}><div className="thinking"><i /><i /><i /></div></div>;
   return <div className="body" id={id} dangerouslySetInnerHTML={{ __html: mdRender(m.content, !!m.streaming) }} />;
 }
+/** Pages a web-search answer cited (numbered like the [1], [2] in the text). */
+function Sources({ s, web, streaming }: { s?: { url: string; title: string }[]; web?: boolean; streaming?: boolean }) {
+  if (!web) return null;
+  const host = (u: string) => { try { return new URL(u).hostname.replace(/^www./, ""); } catch { return u; } };
+  return <div className="sources"><div className="src-h">🌐 Searched the web{streaming && !s?.length ? "…" : ""}</div>
+    {!!s?.length && <ol>{s.map((x, k) => <li key={x.url}><a href={x.url} target="_blank" rel="noopener noreferrer nofollow"><span className="src-n">{k + 1}</span><b>{host(x.url)}</b>{x.title && <span>{x.title}</span>}</a></li>)}</ol>}</div>;
+}
 /** Browsers won't open a data: URL in a new tab, so open it as a blob. */
 function openFull(data: string) { fetch(data).then(r => r.blob()).then(b => { const u = URL.createObjectURL(b); window.open(u, "_blank", "noopener"); setTimeout(() => URL.revokeObjectURL(u), 60_000); }).catch(() => undefined); }
 /** Pictures a model created: shown large, open full size on click, with a Download button. */
@@ -115,7 +122,7 @@ const MessageView = memo(function MessageView({ m, i, last }: { m: Message; i: n
     <div className={`multi n${m.items?.length || 0}`}>{(m.items || []).map((it, j) => { const r = resolve(it.bot); return (
       <div key={j} className={`mcard ${m.chosen === j ? "chosen" : ""}`} style={{ ["--c" as string]: r.color }}>
         <div className="h"><Avatar r={r} size="sm" /><b>{r.name}</b>{!it.streaming && !it.error && it.ms ? <span className="badge">{(it.ms / 1000).toFixed(1)}s</span> : null}<small>{it.cost ? "$" + it.cost.toFixed(4) : ""}</small></div>
-        <Body m={it} id={`b${i}_${j}`} /><Made atts={it.atts} />
+        <Body m={it} id={`b${i}_${j}`} /><Made atts={it.atts} /><Sources s={it.sources} web={it.web} streaming={it.streaming} />
         {!it.streaming && <div className="row"><button className="pick" data-choose={`${i}_${j}`} onClick={() => A.chooseItem(i, j)}>{m.chosen === j ? "Continuing with this" : "Continue with this"}</button><button className="act" data-copy={`${i}_${j}`} aria-label="Copy" onClick={() => copy(it.content)}><Icon n="copy" /></button></div>}
       </div>); })}</div>);
   const r = resolve(m.bot), md = m.mode && m.mode !== "general" ? modeOf(m.mode) : null;
@@ -124,7 +131,7 @@ const MessageView = memo(function MessageView({ m, i, last }: { m: Message; i: n
     <div className={`m-ai ${last ? "last" : ""}`} style={{ ["--c" as string]: r.color }}><Avatar r={r} />
       <div className="body-wrap" style={{ minWidth: 0 }}>
         <div className="head"><b>{r.name}</b>{r.kind === "bot" && <small>{shortName(m.model)}</small>}{md && <span className="modetag">{md.icon} {md.name}</span>}{m.cost ? <small>${m.cost.toFixed(4)}</small> : null}</div>
-        <Body m={m} id={`b${i}`} /><Made atts={m.atts} />{m.video && <VideoCard m={m} i={i} />}
+        <Body m={m} id={`b${i}`} /><Made atts={m.atts} /><Sources s={m.sources} web={m.web} streaming={m.streaming} />{m.video && <VideoCard m={m} i={i} />}
         {!m.streaming && <div className="acts">
           {m.versions && m.versions.length > 1 && <span className="vers"><button data-ver={`${i}_-1`} disabled={m.vi === 0} aria-label="Previous version" onClick={() => A.showVersion(i, -1)}>‹</button>{(m.vi || 0) + 1}/{m.versions.length}<button data-ver={`${i}_1`} disabled={m.vi === m.versions.length - 1} aria-label="Next version" onClick={() => A.showVersion(i, 1)}>›</button></span>}
           <button className="act" data-copy={i} onClick={() => copy(m.content)}><Icon n="copy" />Copy</button>

@@ -27,7 +27,7 @@ export interface Model {
 }
 export interface Attachment { kind: "image" | "pdf" | "text"; name: string; data: string }
 export interface Version { bot: string; model: string; mode?: string; content: string; cost?: number; error: boolean; ms?: number }
-export interface MultiItem { bot: string; model?: string; content: string; cost?: number; ms?: number; error?: boolean; streaming?: boolean; rev?: number; /** images the model created */ atts?: Attachment[] }
+export interface MultiItem { bot: string; model?: string; content: string; cost?: number; ms?: number; error?: boolean; streaming?: boolean; rev?: number; /** images the model created */ atts?: Attachment[]; /** pages a web-search answer cited */ sources?: { url: string; title: string }[]; web?: boolean }
 /** A video in a reply: draft (settings to confirm) → pending / in_progress → completed (file kept in this browser) or failed. */
 export interface VideoJob { status: "draft" | "pending" | "in_progress" | "completed" | "failed"; prompt: string; duration: number; resolution: string; aspectRatio: string; jobId?: string; cost?: number; error?: string }
 export interface Message {
@@ -38,6 +38,8 @@ export interface Message {
   error?: boolean; streaming?: boolean;
   versions?: Version[]; vi?: number;
   items?: MultiItem[]; chosen?: number;
+  /** this reply searched the web; sources = the pages it cited */
+  web?: boolean; sources?: { url: string; title: string }[];
   /** a video Claude Opus 5.5 planned in this reply (rendered by Wan 3.0 once the user clicks Create) */
   video?: VideoJob;
   rev?: number;
@@ -45,6 +47,8 @@ export interface Message {
 export interface Chat {
   id: string; title: string; bot: string; mode: string; messages: Message[];
   updated: number; draft: string; draftAtts: Attachment[]; pinned?: boolean;
+  /** 🌐 Web on: every message in this chat searches the web first */
+  web?: boolean;
 }
 export interface MemoryItem { id: string; text: string; added: number }
 
