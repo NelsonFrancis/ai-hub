@@ -1,7 +1,7 @@
 /* perri.in/admin — read-only admin panel. Access is checked on the server for every request (server/admin.ts):
    a normal Perri sign-in, an email listed in ADMIN_EMAILS, and a sign-in within the last 12 hours. */
 import { useEffect, useState, type ReactNode } from "react";
-import { useStore, ui, emit, store, kvGet } from "../lib/state";
+import { useStore, ui, emit, store, kvGet, toast } from "../lib/state";
 import { api, ApiError, loadBilling } from "../lib/billing";
 import { loadAccount } from "../lib/account";
 import { applyTheme } from "../lib/actions";
@@ -19,13 +19,14 @@ const dateTime = (x?: string | Date | null) => (x ? new Date(x).toLocaleString(u
 const get = <T,>(path: string) => api<T>("/api/admin/" + path);
 
 type Gate = "loading" | "ok" | "signin" | "reauth" | "denied" | "error";
-const TABS = [["overview", "Overview"], ["users", "Users"], ["subscriptions", "Subscriptions"], ["payments", "Payments"]] as const;
+const TABS = [["overview", "Overview"], ["users", "Users"], ["subscriptions", "Subscriptions"], ["payments", "Payments"], ["costs", "Costs & usage"], ["growth", "Growth"]] as const;
 type Tab = typeof TABS[number][0];
 
 export default function AdminApp() {
   const { ui: u } = useStore();
   const [gate, setGate] = useState<Gate>("loading"), [msg, setMsg] = useState(""), [me, setMe] = useState("");
   const [tab, setTab] = useState<Tab>(() => (TABS.some(t => t[0] === location.hash.slice(1)) ? location.hash.slice(1) as Tab : "overview"));
+  const [form, setForm] = useState<FormSpec | null>(null); showForm = setForm;
   useEffect(() => {
     document.title = "Perri · Admin";
     kvGet<AppState>("state").then(s => { if (s) Object.assign(store.S, { theme: s.theme, palette: s.palette }); applyTheme(); });
@@ -48,7 +49,7 @@ export default function AdminApp() {
       <header className="admin-top"><a className="admin-brand" href="/"><Logo size={30} /><span>Perri <em>Admin</em></span></a>{me && <span className="admin-me">{me}</span>}</header>
       {gate === "ok" ? <>
         <nav className="admin-tabs" aria-label="Admin sections">{TABS.map(([id, label]) => <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}</nav>
-        <main className="admin-main">{tab === "overview" ? <Overview /> : tab === "users" ? <Users /> : tab === "subscriptions" ? <Subscriptions /> : <Payments />}</main>
+        <main className="admin-main">{tab === "overview" ? <Overview /> : tab === "users" ? <Users /> : tab === "subscriptions" ? <Subscriptions /> : tab === "payments" ? <Payments /> : tab === "costs" ? <Costs /> : <Growth />}</main>
       </> : <main className="admin-main"><div className="admin-gate">
         {gate === "loading" && <p>Checking access…</p>}
         {gate === "signin" && <><h1>Admin panel</h1><p>Sign in with an admin account to continue.</p><button className="btn primary" onClick={signIn}>Sign in</button></>}
@@ -56,15 +57,38 @@ export default function AdminApp() {
         {gate === "denied" && <><h1>No access</h1><p>{msg} You're signed in as {u.account.user?.email}.</p><a className="btn" href="/">Back to Perri</a></>}
         {gate === "error" && <><h1>Couldn't load</h1><p>{msg || "Please try again."}</p><button className="btn" onClick={() => location.reload()}>Retry</button></>}
       </div></main>}
+      {form && <ActionForm f={form} close={() => setForm(null)} />}
       <LoginDialog /><Toast />
     </div>);
 }
 
 /* ---------- shared pieces ---------- */
-function useData<T>(path: string) {
+function useData<T>(path: string, again = 0) {
   const [data, setData] = useState<T | null>(null), [err, setErr] = useState("");
-  useEffect(() => { let live = true; setErr(""); get<T>(path).then(d => live && setData(d), (e: Error) => live && setErr(e.message)); return () => { live = false; }; }, [path]);
+  useEffect(() => { let live = true; setErr(""); get<T>(path).then(d => live && setData(d), (e: Error) => live && setErr(e.message)); return () => { live = false; }; }, [path, again]);
   return { data, err };
+}
+
+/* ---------- admin actions: a small form with a required reason, then the server does it and logs it ---------- */
+interface Field { name: string; label: string; options?: [string, string][]; value?: string; placeholder?: string }
+interface FormSpec { title: string; message?: string; ok: string; danger?: boolean; fields: Field[]; run: (v: Record<string, string>) => Promise<string>; done?: () => void }
+let showForm: (f: FormSpec | null) => void = () => undefined;
+const act = (action: string, body: Record<string, unknown>) => api<Record<string, unknown>>(`/api/admin/actions/${action}`, body);
+const REASON: Field = { name: "reason", label: "Reason (saved in the admin log)", placeholder: "e.g. Customer emailed about a failed reply" };
+function ActionForm({ f, close }: { f: FormSpec; close: () => void }) {
+  const [v, setV] = useState<Record<string, string>>(() => Object.fromEntries(f.fields.map(x => [x.name, x.value ?? (x.options?.[0]?.[0] || "")])));
+  const [busy, setBusy] = useState(false), [err, setErr] = useState("");
+  const submit = async () => { setBusy(true); setErr(""); try { const msg = await f.run(v); toast(msg); close(); f.done?.(); } catch (e) { setErr((e as Error).message); setBusy(false); } };
+  return <div className="admin-drawer admin-modal" role="dialog" aria-label={f.title} onClick={e => { if (e.target === e.currentTarget && !busy) close(); }}>
+    <form className="admin-form" onSubmit={e => { e.preventDefault(); if (!busy) void submit(); }}>
+      <h2>{f.title}</h2>{f.message && <p className="admin-muted">{f.message}</p>}
+      {f.fields.map(x => <label key={x.name}><span>{x.label}</span>{x.options
+        ? <select value={v[x.name]} onChange={e => setV({ ...v, [x.name]: e.target.value })}>{x.options.map(([val, l]) => <option key={val} value={val}>{l}</option>)}</select>
+        : <input value={v[x.name]} placeholder={x.placeholder} onChange={e => setV({ ...v, [x.name]: e.target.value })} />}</label>)}
+      {err && <p className="admin-err">{err}</p>}
+      <div className="admin-form-row"><button type="button" className="btn" disabled={busy} onClick={close}>Cancel</button>
+        <button type="submit" className={`btn ${f.danger ? "danger solid" : "primary"}`} disabled={busy || (v.reason ?? "x").trim().length < 3}>{busy ? "Working…" : f.ok}</button></div>
+    </form></div>;
 }
 const Stat = ({ label, value, sub, warn }: { label: string; value: ReactNode; sub?: ReactNode; warn?: boolean }) =>
   <div className={`admin-stat ${warn ? "warn" : ""}`}><span>{label}</span><b>{value}</b>{sub && <small>{sub}</small>}</div>;
@@ -89,7 +113,7 @@ interface OverviewData {
   users: { total: number; new24h: number; new7d: number; new30d: number; paying: number; endedPlans: number; neverPaid: number; deleted: number; unsubscribed: number };
   conversionPct: number; mrr: Money; openRouterBalanceUsd: number | null;
   subscriptions: { active: number; renewing: number; cancelling: number; halted: number; cancelled: number; completed: number; unpaidCheckouts: number; planSplit: Record<string, number> };
-  revenue: { thisMonth: Money; lastMonth: Money; allTime: Money; byKind: { first: Money; renewal: Money; topup: Money } };
+  revenue: { thisMonth: Money; lastMonth: Money; allTime: Money; byKind: { first: Money; renewal: Money; topup: Money }; refundsThisMonth: Money; refundsAllTime: Money };
   signupsWeekly: { week: string; count: number }[]; revenueMonthly: { month: string; byCurrency: Money }[];
   referrals: { friendsJoined: number; creditsEarnedBySharers: number }; videos: { count: number; seconds: number; costUsd: number };
 }
@@ -104,7 +128,7 @@ function Overview() {
       <Stat label="Paying now" value={n(d.users.paying)} sub={Object.entries(d.subscriptions.planSplit).map(([k, v]) => `${k} ${v}`).join(" · ") || "—"} />
       <Stat label="Signed up → paid" value={`${d.conversionPct}%`} sub={`${n(d.users.neverPaid)} never bought`} />
       <Stat label="Monthly recurring revenue" value={money(d.mrr)} sub={`${n(d.subscriptions.renewing)} renewing · ${n(d.subscriptions.cancelling)} cancelling`} />
-      <Stat label="Revenue this month" value={money(d.revenue.thisMonth)} sub={`Last month ${money(d.revenue.lastMonth)}`} />
+      <Stat label="Revenue this month (net)" value={money(d.revenue.thisMonth)} sub={`Last month ${money(d.revenue.lastMonth)}${Object.keys(d.revenue.refundsThisMonth).length ? ` · refunds ${money(d.revenue.refundsThisMonth)}` : ""}`} />
       <Stat label="OpenRouter balance" value={bal == null ? "—" : `$${bal.toFixed(2)}`} sub={bal != null && bal < 5 ? "Low — top up at openrouter.ai" : "Shared by every plan"} warn={bal != null && bal < 5} />
     </section>
     <section className="admin-card admin-charts">
@@ -114,7 +138,7 @@ function Overview() {
     <section className="admin-grid">
       <div className="admin-card"><h3>Revenue by type (all time)</h3><dl>
         <dt>First payments</dt><dd>{money(d.revenue.byKind.first)}</dd><dt>Renewals</dt><dd>{money(d.revenue.byKind.renewal)}</dd>
-        <dt>Top-ups</dt><dd>{money(d.revenue.byKind.topup)}</dd><dt>All time</dt><dd><b>{money(d.revenue.allTime)}</b></dd></dl></div>
+        <dt>Top-ups</dt><dd>{money(d.revenue.byKind.topup)}</dd><dt>Refunds</dt><dd>{money(d.revenue.refundsAllTime)}</dd><dt>All time (net)</dt><dd><b>{money(d.revenue.allTime)}</b></dd></dl></div>
       <div className="admin-card"><h3>Subscriptions</h3><dl>
         <dt>Active</dt><dd>{n(d.subscriptions.active)}</dd><dt>Payment failed (halted)</dt><dd>{n(d.subscriptions.halted)}</dd>
         <dt>Cancelled</dt><dd>{n(d.subscriptions.cancelled)}</dd><dt>Finished 12 months</dt><dd>{n(d.subscriptions.completed)}</dd><dt>Abandoned checkouts</dt><dd>{n(d.subscriptions.unpaidCheckouts)}</dd></dl></div>
@@ -139,7 +163,7 @@ function Users() {
   return <>
     <div className="admin-bar"><input type="search" placeholder="Search email or name" value={q} onChange={e => setQ(e.target.value)} />
       <a className="btn" href="/api/admin/export?type=users">Export CSV</a></div>
-    <Chips value={filter} set={v => { setFilter(v); setPage(1); }} options={[["all", "All"], ["paying", "Paying"], ["free", "Never bought"], ["ended", "Plan ended"], ["unsubscribed", "Unsubscribed"], ["deleted", "Deleted"]]} />
+    <Chips value={filter} set={v => { setFilter(v); setPage(1); }} options={[["all", "All"], ["paying", "Paying"], ["free", "Never bought"], ["ended", "Plan ended"], ["heavy", "Heavy users (80%+)"], ["unsubscribed", "Unsubscribed"], ["deleted", "Deleted"]]} />
     {!data ? <Loading err={err} /> : <div className="admin-card admin-table-wrap"><p className="admin-muted">{n(data.total)} users</p>
       <table className="admin-table admin-users"><thead><tr><th>Email</th><th>Name</th><th>Plan</th><th>Signed up</th><th>Last sign-in</th><th>Via</th><th>Invited by</th></tr></thead>
         <tbody>{data.rows.map(r => <tr key={r.email} onClick={() => setOpen(r.id)} className={r.deletedAt ? "muted" : ""}>
@@ -150,21 +174,40 @@ function Users() {
   </>;
 }
 interface SubRowView { _id: string; userId?: string; email: string; name: string; phone: string; packageName: string; currency: string; price: number; status: string; monthsPaid: number; createdAt: string; activatedAt?: string; endedAt?: string; cancelAtEnd?: boolean; endsAt?: string }
-interface PaymentView { _id: string; subscriptionId: string; email: string; packageId: string; amount: number; currency: string; kind: string; paidAt: string; credits?: number }
+interface PaymentView { _id: string; subscriptionId: string; email: string; packageId: string; amount: number; currency: string; kind: string; paidAt: string; credits?: number; refunded?: { amount: number; at: string } }
+const refundLeft = (p: PaymentView) => Math.round((p.amount - (p.refunded?.amount || 0)) * 100) / 100;
+const refundForm = (p: PaymentView, done: () => void): FormSpec => ({ title: `Refund ${SYM[p.currency] || p.currency}${refundLeft(p)} to ${p.email}?`, danger: true, ok: "Refund",
+  message: "The money goes back to the customer's card or UPI through Razorpay (usually 5–7 working days). Leave the amount as is for a full refund, or lower it for a partial one. This doesn't cancel their plan.",
+  fields: [{ name: "amount", label: `Amount (${p.currency})`, value: String(refundLeft(p)) }, REASON],
+  run: async v => { const r = await act("refund", { paymentId: p._id, amount: v.amount, reason: v.reason }); return `Refunded ${SYM[p.currency] || ""}${r.refunded}`; }, done });
 function UserDrawer({ id, close }: { id: string; close: () => void }) {
-  const { data: d, err } = useData<{ user: UserView; subscriptions: SubRowView[]; payments: PaymentView[]; usage: { usedCredits: number; limitCredits: number | null; disabled: boolean } | null }>(`users/${encodeURIComponent(id)}`);
+  const [again, setAgain] = useState(0); const reload = () => setAgain(x => x + 1);
+  const { data: d, err } = useData<{ user: UserView; subscriptions: SubRowView[]; payments: PaymentView[]; usage: { usedCredits: number; limitCredits: number | null; disabled: boolean } | null }>(`users/${encodeURIComponent(id)}`, again);
+  const live = d?.subscriptions.find(s => s.status === "active");
   return <div className="admin-drawer" role="dialog" aria-label="User details" onClick={e => { if (e.target === e.currentTarget) close(); }}>
     <div className="admin-panel"><button className="btn admin-close" onClick={close}>Close</button>
       {!d ? <Loading err={err} /> : <>
         <h2>{d.user.name || d.user.email}</h2><p className="admin-muted">{d.user.email}{d.user.phone ? ` · ${d.user.phone}` : ""}</p>
         <dl><dt>Signed up</dt><dd>{date(d.user.createdAt)}</dd><dt>Last sign-in</dt><dd>{dateTime(d.user.lastLoginAt)} ({d.user.lastSignIn || "—"})</dd>
-          <dt>Plan</dt><dd>{planText(d.user.plan)}{d.user.plan ? ` · ${SYM[d.user.plan.currency] || ""}${d.user.plan.price}/mo · ${d.user.plan.monthsPaid} months paid` : ""}</dd>
+          <dt>Plan</dt><dd>{planText(d.user.plan)}{d.user.plan ? ` · ${SYM[d.user.plan.currency] || ""}${d.user.plan.price}/mo · ${d.user.plan.monthsPaid} month${d.user.plan.monthsPaid === 1 ? "" : "s"} paid` : ""}</dd>
           <dt>Credits this month</dt><dd>{d.usage ? `${n(d.usage.usedCredits)} used of ${n(d.usage.limitCredits)}${d.usage.disabled ? " (key disabled)" : ""}` : "—"}</dd>
           <dt>Invited by</dt><dd>{d.user.referredBy || "—"}</dd><dt>Earned by inviting</dt><dd>{n(d.user.referralEarned)} credits</dd>
           <dt>Videos made</dt><dd>{n(d.user.videos?.count || 0)}</dd><dt>Plan reminders sent</dt><dd>{n(d.user.reminders)}{d.user.unsubscribed ? " (unsubscribed)" : ""}</dd>
           {d.user.deletedAt && <><dt>Deleted</dt><dd>{date(d.user.deletedAt)}</dd></>}</dl>
+        {live && <div className="admin-actions"><h3>Actions</h3>
+          <button className="btn" onClick={() => showForm({ title: `Add bonus credits for ${d.user.email}`, ok: "Add credits",
+            message: "Added to this month's allowance on their " + live.packageName + " plan; they expire at the next renewal, like other credits.",
+            fields: [{ name: "credits", label: "Credits", options: [["10000", "10,000"], ["50000", "50,000"], ["100000", "1,00,000"], ["300000", "3,00,000"], ["1000000", "10,00,000"]] }, REASON],
+            run: async v => { await act("bonus", { userId: id, credits: +v.credits, reason: v.reason }); return `Added ${n(+v.credits)} credits`; }, done: reload })}>Add bonus credits</button>
+          {!live.cancelAtEnd && <button className="btn" onClick={() => showForm({ title: "Cancel at the end of the month?", ok: "Cancel at month end",
+            message: `${d.user.email}'s ${live.packageName} plan stops renewing and keeps working until the month they paid for ends.`, fields: [REASON],
+            run: async v => { await act("cancel", { subscriptionId: live._id, reason: v.reason }); return "Plan will end at the end of the month"; }, done: reload })}>Cancel at month end</button>}
+          <button className="btn danger" onClick={() => showForm({ title: "Cancel this plan now?", ok: "Cancel now", danger: true,
+            message: "The plan stops immediately and they can't chat with cloud models any more. The rest of the month is NOT refunded — refund a payment below if you want to.", fields: [REASON],
+            run: async v => { await act("cancel-now", { subscriptionId: live._id, reason: v.reason }); return "Plan cancelled"; }, done: reload })}>Cancel now</button></div>}
         <h3>Subscriptions</h3>{d.subscriptions.length ? <table className="admin-table"><tbody>{d.subscriptions.map(s => <tr key={s._id}><td>{s.packageName}</td><td>{s.status}{s.cancelAtEnd ? " (cancelling)" : ""}</td><td>{date(s.createdAt)}</td><td>{s.monthsPaid} mo</td><td className="mono">{s._id}</td></tr>)}</tbody></table> : <p className="admin-muted">None</p>}
-        <h3>Payments</h3>{d.payments.length ? <table className="admin-table"><tbody>{d.payments.map(p => <tr key={p._id}><td>{date(p.paidAt)}</td><td>{p.kind}</td><td>{SYM[p.currency] || p.currency}{p.amount}</td><td className="mono">{p._id}</td></tr>)}</tbody></table> : <p className="admin-muted">None</p>}
+        <h3>Payments</h3>{d.payments.length ? <table className="admin-table"><tbody>{d.payments.map(p => <tr key={p._id}><td>{date(p.paidAt)}</td><td>{p.kind}</td><td>{SYM[p.currency] || p.currency}{p.amount}{p.refunded && <small>refunded {SYM[p.currency] || ""}{p.refunded.amount}</small>}</td><td className="mono">{p._id}</td>
+            <td>{refundLeft(p) > 0 && <button className="btn admin-mini" onClick={() => showForm(refundForm(p, reload))}>Refund</button>}</td></tr>)}</tbody></table> : <p className="admin-muted">None</p>}
       </>}</div></div>;
 }
 
@@ -184,16 +227,81 @@ function Subscriptions() {
 
 /* ---------- Payments ---------- */
 function Payments() {
-  const [kind, setKind] = useState("all"), [from, setFrom] = useState(""), [to, setTo] = useState(""), [page, setPage] = useState(1);
-  const { data, err } = useData<PageOf<PaymentView> & { totals: Money }>(`payments?kind=${kind}&from=${from}&to=${to}&page=${page}`);
+  const [kind, setKind] = useState("all"), [from, setFrom] = useState(""), [to, setTo] = useState(""), [page, setPage] = useState(1), [again, setAgain] = useState(0);
+  const { data, err } = useData<PageOf<PaymentView> & { totals: Money }>(`payments?kind=${kind}&from=${from}&to=${to}&page=${page}`, again);
   return <>
     <div className="admin-bar"><label>From <input type="date" value={from} onChange={e => { setFrom(e.target.value); setPage(1); }} /></label>
       <label>To <input type="date" value={to} onChange={e => { setTo(e.target.value); setPage(1); }} /></label>
       <a className="btn" href="/api/admin/export?type=payments">Export CSV</a></div>
     <Chips value={kind} set={v => { setKind(v); setPage(1); }} options={[["all", "All"], ["first", "First payments"], ["renewal", "Renewals"], ["topup", "Top-ups"]]} />
-    {!data ? <Loading err={err} /> : <div className="admin-card admin-table-wrap"><p className="admin-muted">{n(data.total)} payments · total {money(data.totals)}</p>
-      <table className="admin-table"><thead><tr><th>Date</th><th>Customer</th><th>Type</th><th>Plan</th><th>Amount</th><th>Payment ID</th></tr></thead>
-        <tbody>{data.rows.map(p => <tr key={p._id}><td>{dateTime(p.paidAt)}</td><td>{p.email}</td><td>{p.kind}{p.credits ? ` · ${n(p.credits)} credits` : ""}</td><td>{p.packageId}</td><td>{SYM[p.currency] || p.currency}{p.amount}</td><td className="mono">{p._id}</td></tr>)}</tbody></table>
+    {!data ? <Loading err={err} /> : <div className="admin-card admin-table-wrap"><p className="admin-muted">{n(data.total)} payments · total {money(data.totals)} (net of refunds)</p>
+      <table className="admin-table"><thead><tr><th>Date</th><th>Customer</th><th>Type</th><th>Plan</th><th>Amount</th><th>Payment ID</th><th></th></tr></thead>
+        <tbody>{data.rows.map(p => <tr key={p._id}><td>{dateTime(p.paidAt)}</td><td>{p.email}</td><td>{p.kind}{p.credits ? ` · ${n(p.credits)} credits` : ""}</td><td>{p.packageId}</td><td>{SYM[p.currency] || p.currency}{p.amount}{p.refunded && <small>refunded {SYM[p.currency] || ""}{p.refunded.amount}</small>}</td><td className="mono">{p._id}</td>
+          <td>{refundLeft(p) > 0 && <button className="btn admin-mini" onClick={() => showForm(refundForm(p, () => setAgain(x => x + 1)))}>Refund</button>}</td></tr>)}</tbody></table>
       <Pager page={data.page} pages={data.pages} set={setPage} /></div>}
+  </>;
+}
+
+/* ---------- Costs & usage ---------- */
+interface UsageRow { subscriptionId: string; userId?: string; email: string; packageName: string; usedUsd: number; allowanceUsd: number; pct: number; sinceStart: boolean }
+interface CostsData {
+  available: boolean; aiSpendThisMonthUsd: number; payingCustomers: number; avgSpendPerCustomerUsd: number; openRouterBalanceUsd: number | null;
+  byPlan: Record<string, { customers: number; spendUsd: number; avgSpendUsd: number; avgPct: number }>; revenueThisMonth: Money;
+  heaviest: UsageRow[]; videos: { count: number; costUsd: number }; topupCreditsSoldThisMonth: number; partial: boolean;
+}
+const usd = (x: number) => `$${x < 1 ? x.toFixed(4).replace(/0+$/, "").replace(/\.$/, "") : x.toFixed(2)}`;
+function Costs() {
+  const { data: d, err } = useData<CostsData>("costs");
+  const [open, setOpen] = useState<string | null>(null);
+  if (!d) return <Loading err={err} />;
+  const bal = d.openRouterBalanceUsd;
+  return <>
+    {!d.available && <p className="admin-err">Couldn't read usage from OpenRouter right now — the figures below that need it are empty. Try again in a minute.</p>}
+    <section className="admin-stats">
+      <Stat label="AI spend this month" value={usd(d.aiSpendThisMonthUsd)} sub={`${n(d.payingCustomers)} paying customers`} />
+      <Stat label="Revenue this month (net)" value={money(d.revenueThisMonth)} sub="per currency, no conversion" />
+      <Stat label="Avg AI cost per customer" value={usd(d.avgSpendPerCustomerUsd)} sub="this month" />
+      <Stat label="OpenRouter balance" value={bal == null ? "—" : `$${bal.toFixed(2)}`} sub={bal != null && bal < 5 ? "Low — top up at openrouter.ai" : "Shared by every plan"} warn={bal != null && bal < 5} />
+      <Stat label="Videos made" value={n(d.videos.count)} sub={`${usd(d.videos.costUsd)} spent on video`} />
+      <Stat label="Top-up credits sold" value={n(d.topupCreditsSoldThisMonth)} sub="this month" />
+    </section>
+    <section className="admin-grid">
+      <div className="admin-card"><h3>By plan (this month)</h3>{Object.keys(d.byPlan).length ? <table className="admin-table"><thead><tr><th>Plan</th><th>Customers</th><th>AI spend</th><th>Avg / customer</th><th>Avg allowance used</th></tr></thead>
+        <tbody>{Object.entries(d.byPlan).map(([plan, b]) => <tr key={plan}><td>{plan}</td><td>{n(b.customers)}</td><td>{usd(b.spendUsd)}</td><td>{usd(b.avgSpendUsd)}</td><td>{b.avgPct}%</td></tr>)}</tbody></table> : <p className="admin-muted">No active plans.</p>}</div>
+    </section>
+    <section className="admin-card admin-table-wrap"><h3>Heaviest users this month</h3>
+      {d.heaviest.length ? <table className="admin-table admin-users"><thead><tr><th>Customer</th><th>Plan</th><th>Used</th><th>Of allowance</th><th></th></tr></thead>
+        <tbody>{d.heaviest.map(r => <tr key={r.subscriptionId} onClick={() => r.userId && setOpen(r.userId)}><td>{r.email}</td><td>{r.packageName}</td><td>{usd(r.usedUsd)}{r.sinceStart ? <small>since plan start</small> : null}</td>
+          <td><div className="admin-meter"><i className={r.pct >= 80 ? "hot" : ""} style={{ width: `${Math.min(100, r.pct)}%` }} /></div></td><td>{r.pct}%</td></tr>)}</tbody></table> : <p className="admin-muted">No usage yet.</p>}
+      {d.partial && <p className="admin-muted">“since plan start”: plans bought before usage tracking count from their start until their next renewal.</p>}</section>
+    {open && <UserDrawer id={open} close={() => setOpen(null)} />}
+  </>;
+}
+
+/* ---------- Growth ---------- */
+interface GrowthData {
+  funnel: { signedUp: number; bought: number; renewed: number; stillPaying: number; boughtPct: number; renewedPct: number; stillPayingPct: number };
+  signIn: { google: number; email: number };
+  referrals: { email: string; friends: number; friendsPaid: number; creditsEarned: number }[];
+  reminders: { reminded: number; one: number; two: number; threePlus: number; boughtAfter: number; unsubscribed: number; unsubscribePct: number };
+  cohorts: { week: string; signedUp: number; paidPct: number }[];
+}
+function Growth() {
+  const { data: d, err } = useData<GrowthData>("growth");
+  if (!d) return <Loading err={err} />;
+  const f = d.funnel, steps: [string, number, string][] = [["Signed up", f.signedUp, ""], ["Bought a plan", f.bought, `${f.boughtPct}% of sign-ups`], ["Renewed at least once", f.renewed, `${f.renewedPct}% of buyers`], ["Still paying", f.stillPaying, `${f.stillPayingPct}% of buyers`]];
+  const top = Math.max(1, f.signedUp);
+  return <>
+    <section className="admin-card"><h3>Funnel</h3>{steps.map(([label, v, note]) => <div className="admin-bar-row" key={label}><span>{label}</span><i style={{ width: `${Math.max(2, (v / top) * 100)}%` }} /><b>{n(v)}</b>{note && <small className="admin-muted" style={{ gridColumn: "2 / 4" }}>{note}</small>}</div>)}</section>
+    <section className="admin-grid">
+      <div className="admin-card"><h3>Sign-in method</h3><dl><dt>Google</dt><dd>{n(d.signIn.google)}</dd><dt>Email code</dt><dd>{n(d.signIn.email)}</dd></dl></div>
+      <div className="admin-card"><h3>Plan reminder emails</h3><dl>
+        <dt>People reminded</dt><dd>{n(d.reminders.reminded)}</dd><dt>Got 1 / 2 / 3+</dt><dd>{n(d.reminders.one)} / {n(d.reminders.two)} / {n(d.reminders.threePlus)}</dd>
+        <dt>Bought after a reminder</dt><dd>{n(d.reminders.boughtAfter)}</dd><dt>Unsubscribed</dt><dd>{n(d.reminders.unsubscribed)} ({d.reminders.unsubscribePct}%)</dd></dl></div>
+    </section>
+    <section className="admin-card admin-table-wrap"><h3>Top inviters</h3>{d.referrals.length ? <table className="admin-table"><thead><tr><th>Inviter</th><th>Friends joined</th><th>Friends who paid</th><th>Credits earned</th></tr></thead>
+      <tbody>{d.referrals.map(r => <tr key={r.email}><td>{r.email}</td><td>{n(r.friends)}</td><td>{n(r.friendsPaid)}</td><td>{n(r.creditsEarned)}</td></tr>)}</tbody></table> : <p className="admin-muted">No invites yet.</p>}</section>
+    <section className="admin-card admin-table-wrap"><h3>Sign-ups by week → share who paid</h3><table className="admin-table"><thead><tr><th>Week of</th><th>Signed up</th><th>Went on to pay</th></tr></thead>
+      <tbody>{[...d.cohorts].reverse().map(c => <tr key={c.week}><td>{date(c.week)}</td><td>{n(c.signedUp)}</td><td>{c.signedUp ? `${c.paidPct}%` : "—"}</td></tr>)}</tbody></table></section>
   </>;
 }

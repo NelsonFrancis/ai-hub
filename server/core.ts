@@ -42,6 +42,8 @@ export interface SubRecord {
   bonusCredits?: number;
   /** Credits bought as one-time top-ups this month; back to 0 at renewal too. */
   topupCredits?: number;
+  /** The key's OpenRouter usage (USD) when this billing month started — this month's AI cost = usage − this. */
+  periodStartUsage?: number;
 }
 export class HttpError extends Error { constructor(public status: number, msg: string) { super(msg); } }
 const now = (d: Deps) => (d.now ? d.now() : Date.now());
@@ -92,7 +94,7 @@ export async function orGetKey(d: Deps, hash: string): Promise<{ usage: number; 
 export const orUpdateKey = (d: Deps, hash: string, patch: { limit?: number; disabled?: boolean }) =>
   orFetch(d, "/keys/" + encodeURIComponent(hash), { method: "PATCH", body: JSON.stringify(patch) });
 
-async function rzpCall(d: Deps, path: string, body: unknown): Promise<Record<string, unknown>> {
+export async function rzpCall(d: Deps, path: string, body: unknown): Promise<Record<string, unknown>> {
   const auth = Buffer.from(d.env.RAZORPAY_KEY_ID + ":" + d.env.RAZORPAY_KEY_SECRET).toString("base64");
   const r = await d.fetch("https://api.razorpay.com/v1" + path, { method: "POST", headers: { Authorization: "Basic " + auth, "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
@@ -146,7 +148,7 @@ async function ensureKey(d: Deps, sub: SubRecord): Promise<SubRecord> {
   return createOnce(d, "lock:" + sub.subscriptionId, reload, async () => {
     const fresh = (await loadSub(d, sub.subscriptionId)) || sub;
     const { key, hash } = await orCreateKey(d, `Perri · ${tier(fresh.packageId).name} · ${fresh.email}`, tierUsd(fresh.packageId));
-    const updated: SubRecord = { ...fresh, keyHash: hash, keyEnc: encrypt(d.env.KEY_ENCRYPTION_SECRET, key), token: fresh.token || randomBytes(24).toString("hex") };
+    const updated: SubRecord = { ...fresh, keyHash: hash, keyEnc: encrypt(d.env.KEY_ENCRYPTION_SECRET, key), token: fresh.token || randomBytes(24).toString("hex"), periodStartUsage: 0 };
     await saveSub(d, updated); return updated;
   }, "Activation is still in progress. Please try again in a moment.");
 }
@@ -258,6 +260,7 @@ export async function handleWebhook(d: Deps, rawBody: string, signature: string)
     if (renewal) { // fresh allowance for the new month, no rollover: new limit = what's used so far + this month's allowance
       const k = await orGetKey(d, s.keyHash!);
       await orUpdateKey(d, s.keyHash!, { limit: Math.round((k.usage + tierUsd(s.packageId)) * 1e6) / 1e6, disabled: false });
+      s = { ...s, periodStartUsage: k.usage }; await saveSub(d, s); // this month's AI cost is counted from here (admin panel)
     } else { await orUpdateKey(d, s.keyHash!, { disabled: false }); await finishSwitch(d, s); await referralRewards(d, s); }
     return { ok: true, renewal };
   }
@@ -320,7 +323,7 @@ export async function handleCancel(d: Deps, userId: string, body: unknown) {
 }
 
 /** Stop renewals at Razorpay; the plan runs until the end of the month already paid for. Safe to call twice. */
-async function cancelAtCycleEnd(d: Deps, s: SubRecord): Promise<SubRecord> {
+export async function cancelAtCycleEnd(d: Deps, s: SubRecord): Promise<SubRecord> {
   if (s.cancelAtEnd) return s;
   const sub = await rzpCall(d, `/subscriptions/${s.subscriptionId}/cancel`, { cancel_at_cycle_end: 1 });
   const end = typeof sub.current_end === "number" ? sub.current_end * 1000 : typeof sub.end_at === "number" ? sub.end_at * 1000 : undefined;

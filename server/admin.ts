@@ -1,7 +1,7 @@
 /* Admin panel API (perri.in/admin). Read-only. Who may use it: a normal Perri sign-in whose email is in ADMIN_EMAILS,
    signed in within the last 12 hours. Every request is written to the admin_log collection.
    Figures are computed here from the reporting collections (users / subscriptions / payments) — one place, unit-tested. */
-import { HttpError, loadSub, orGetKey } from "./core";
+import { HttpError, loadSub, saveSub, orGetKey, orUpdateKey, addExtraCredits, cancelAtCycleEnd, activeSubOf, rzpCall, type SubRecord } from "./core";
 import { sessionInfo, type AppDeps } from "./auth";
 import { USD_PER_CREDIT } from "./pricing";
 import { readBalance } from "./balance";
@@ -40,17 +40,19 @@ export function overview(snap: Snap, now: number) {
   const planSplit: Record<string, number> = {}; for (const s of active) planSplit[s.packageName] = (planSplit[s.packageName] || 0) + 1;
   const mrr: Money = {}; for (const s of active.filter(renewing)) add(mrr, s.currency, s.price);
   const thisM = monthStart(now), lastM = monthStart(now, 1);
-  const rev = { thisMonth: {} as Money, lastMonth: {} as Money, allTime: {} as Money, byKind: { first: {} as Money, renewal: {} as Money, topup: {} as Money } };
+  // revenue is net of refunds (a refund reduces the payment it belongs to); refunds are also listed on their own
+  const rev = { thisMonth: {} as Money, lastMonth: {} as Money, allTime: {} as Money, byKind: { first: {} as Money, renewal: {} as Money, topup: {} as Money }, refundsThisMonth: {} as Money, refundsAllTime: {} as Money };
   for (const p of snap.payments) {
-    const at = t(p.paidAt);
-    add(rev.allTime, p.currency, p.amount); add(rev.byKind[p.kind] || (rev.byKind[p.kind] = {}), p.currency, p.amount);
-    if (at >= thisM) add(rev.thisMonth, p.currency, p.amount); else if (at >= lastM) add(rev.lastMonth, p.currency, p.amount);
+    const at = t(p.paidAt), net = p.amount - (p.refunded?.amount || 0);
+    add(rev.allTime, p.currency, net); add(rev.byKind[p.kind] || (rev.byKind[p.kind] = {}), p.currency, net);
+    if (at >= thisM) add(rev.thisMonth, p.currency, net); else if (at >= lastM) add(rev.lastMonth, p.currency, net);
+    if (p.refunded?.amount) { add(rev.refundsAllTime, p.currency, p.refunded.amount); if (t(p.refunded.at) >= thisM) add(rev.refundsThisMonth, p.currency, p.refunded.amount); }
   }
   const weeks = Array.from({ length: 12 }, (_, k) => weekStart(now) - (11 - k) * 7 * DAY);
   const signupsWeekly = weeks.map(w => ({ week: new Date(w).toISOString().slice(0, 10), count: snap.users.filter(u => { const c = t(u.createdAt); return c >= w && c < w + 7 * DAY; }).length }));
   const months = Array.from({ length: 12 }, (_, k) => monthStart(now, 11 - k));
   const revenueMonthly = months.map((m, k) => { const end = k < 11 ? months[k + 1] : Infinity; const byCur: Money = {};
-    for (const p of snap.payments) { const at = t(p.paidAt); if (at >= m && at < end) add(byCur, p.currency, p.amount); }
+    for (const p of snap.payments) { const at = t(p.paidAt); if (at >= m && at < end) add(byCur, p.currency, p.amount - (p.refunded?.amount || 0)); }
     return { month: monthKey(m), byCurrency: byCur }; });
   const videos = live.reduce((a, u) => ({ count: a.count + (u.videos?.count || 0), seconds: a.seconds + (u.videos?.seconds || 0), costUsd: Math.round((a.costUsd + (u.videos?.costUsd || 0)) * 100) / 100 }), { count: 0, seconds: 0, costUsd: 0 });
   return {
@@ -93,7 +95,7 @@ export function listSubs(snap: Snap, q: URLSearchParams) {
 export function listPayments(snap: Snap, q: URLSearchParams) {
   const kind = q.get("kind"), from = q.get("from") ? t(q.get("from")!) : 0, to = q.get("to") ? t(q.get("to")!) + DAY : Infinity;
   const rows = snap.payments.filter(p => (!kind || kind === "all" || p.kind === kind) && t(p.paidAt) >= from && t(p.paidAt) < to).sort((a, b) => t(b.paidAt) - t(a.paidAt));
-  const totals: Money = {}; for (const p of rows) add(totals, p.currency, p.amount);
+  const totals: Money = {}; for (const p of rows) add(totals, p.currency, p.amount - (p.refunded?.amount || 0));
   return { ...page(rows, pageNo(q)), totals };
 }
 
@@ -111,6 +113,124 @@ export async function userDetail(d: AppDeps, snap: Snap, id: string) {
     } catch { usage = null; } // OpenRouter unreachable: show the rest
   }
   return { user: userView(u), subscriptions: subs, payments, usage };
+}
+
+/* ---------- costs & usage (live from OpenRouter) ---------- */
+interface KeyInfo { hash: string; usage: number; limit: number | null; disabled: boolean }
+/** Every key on the account, from OpenRouter's management API (paged). */
+async function orKeys(d: AppDeps): Promise<Map<string, KeyInfo> | null> {
+  if (!d.env.OPENROUTER_MANAGEMENT_KEY) return null;
+  const out = new Map<string, KeyInfo>();
+  try {
+    for (let offset = 0, pages = 0; pages < 100; pages++) {
+      const r = await d.fetch(`https://openrouter.ai/api/v1/keys?offset=${offset}`, { headers: { Authorization: "Bearer " + d.env.OPENROUTER_MANAGEMENT_KEY } });
+      if (!r.ok) return out.size ? out : null;
+      const list = ((await r.json()) as { data?: KeyInfo[] }).data || [];
+      for (const k of list) if (k?.hash) out.set(k.hash, { hash: k.hash, usage: +k.usage || 0, limit: k.limit == null ? null : +k.limit, disabled: !!k.disabled });
+      if (list.length === 0) break;
+      offset += list.length;
+    }
+  } catch { return out.size ? out : null; }
+  return out;
+}
+export interface UsageRow { subscriptionId: string; userId?: string; email: string; packageName: string; usedUsd: number; allowanceUsd: number; pct: number; sinceStart: boolean }
+/** This month's AI use per active plan: key usage since the billing month started. */
+export async function usageRows(d: AppDeps, snap: Snap): Promise<UsageRow[] | null> {
+  const keys = await orKeys(d); if (!keys) return null;
+  const rows: UsageRow[] = [];
+  for (const s of snap.subs.filter(x => x.status === "active")) {
+    const rec = await loadSub(d, s._id); const k = rec?.keyHash ? keys.get(rec.keyHash) : undefined; if (!rec || !k) continue;
+    const start = rec.periodStartUsage, used = Math.max(0, k.usage - (start ?? 0)), allowance = Math.max(0.0001, (k.limit ?? 0) - (start ?? 0));
+    rows.push({ subscriptionId: s._id, userId: s.userId, email: s.email, packageName: s.packageName, usedUsd: Math.round(used * 1e4) / 1e4,
+      allowanceUsd: Math.round(allowance * 1e4) / 1e4, pct: Math.round((used / allowance) * 1000) / 10, sinceStart: start == null });
+  }
+  return rows;
+}
+export function costs(snap: Snap, rows: UsageRow[] | null, now: number) {
+  const thisM = monthStart(now);
+  const byPlan: Record<string, { customers: number; spendUsd: number; avgSpendUsd: number; avgPct: number }> = {};
+  for (const r of rows || []) { const b = (byPlan[r.packageName] ||= { customers: 0, spendUsd: 0, avgSpendUsd: 0, avgPct: 0 }); b.customers++; b.spendUsd += r.usedUsd; b.avgPct += r.pct; }
+  for (const b of Object.values(byPlan)) { b.avgSpendUsd = Math.round((b.spendUsd / b.customers) * 1e4) / 1e4; b.avgPct = Math.round((b.avgPct / b.customers) * 10) / 10; b.spendUsd = Math.round(b.spendUsd * 1e4) / 1e4; }
+  const spend = (rows || []).reduce((a, r) => a + r.usedUsd, 0);
+  const revenue: Money = {}; for (const p of snap.payments) if (t(p.paidAt) >= thisM) add(revenue, p.currency, p.amount - (p.refunded?.amount || 0));
+  return {
+    available: !!rows, aiSpendThisMonthUsd: Math.round(spend * 100) / 100, payingCustomers: rows?.length || 0,
+    avgSpendPerCustomerUsd: rows?.length ? Math.round((spend / rows.length) * 1e4) / 1e4 : 0, byPlan, revenueThisMonth: revenue,
+    heaviest: [...(rows || [])].sort((a, b) => b.pct - a.pct || b.usedUsd - a.usedUsd).slice(0, 20),
+    videos: snap.users.reduce((a, u) => ({ count: a.count + (u.videos?.count || 0), costUsd: Math.round((a.costUsd + (u.videos?.costUsd || 0)) * 100) / 100 }), { count: 0, costUsd: 0 }),
+    topupCreditsSoldThisMonth: snap.payments.filter(p => p.kind === "topup" && t(p.paidAt) >= thisM).reduce((a, p) => a + (p.credits || 0), 0),
+    partial: (rows || []).some(r => r.sinceStart),
+  };
+}
+
+/* ---------- growth ---------- */
+export function growth(snap: Snap, now: number) {
+  const all = snap.users, paid = all.filter(u => u.plan), renewed = paid.filter(u => (u.plan?.monthsPaid || 0) >= 2), still = paid.filter(u => u.plan?.status === "active");
+  const pct = (a: number, b: number) => (b ? Math.round((a / b) * 1000) / 10 : 0);
+  const sharers = new Map<string, { email: string; friends: number; friendsPaid: number; creditsEarned: number }>();
+  const sharer = (email: string) => { let s = sharers.get(email); if (!s) { s = { email, friends: 0, friendsPaid: 0, creditsEarned: 0 }; sharers.set(email, s); } return s; };
+  for (const u of all) if (u.referredBy) { const s = sharer(u.referredBy); s.friends++; if (u.plan) s.friendsPaid++; }
+  for (const u of all) if (u.referralEarned) sharer(u.email).creditsEarned = u.referralEarned;
+  const reminded = all.filter(u => (u.nudges || 0) > 0), unsub = all.filter(u => u.unsubscribed).length;
+  const weeks = Array.from({ length: 12 }, (_, k) => weekStart(now) - (11 - k) * 7 * DAY);
+  return {
+    funnel: { signedUp: all.length, bought: paid.length, renewed: renewed.length, stillPaying: still.length,
+      boughtPct: pct(paid.length, all.length), renewedPct: pct(renewed.length, paid.length), stillPayingPct: pct(still.length, paid.length) },
+    signIn: { google: all.filter(u => u.google).length, email: all.filter(u => !u.google).length },
+    referrals: [...sharers.values()].sort((a, b) => b.friendsPaid - a.friendsPaid || b.friends - a.friends || b.creditsEarned - a.creditsEarned).slice(0, 20),
+    reminders: { reminded: reminded.length, one: reminded.filter(u => u.nudges === 1).length, two: reminded.filter(u => u.nudges === 2).length, threePlus: reminded.filter(u => (u.nudges || 0) >= 3).length,
+      boughtAfter: reminded.filter(u => !!u.plan).length, unsubscribed: unsub, unsubscribePct: pct(unsub, reminded.length) },
+    cohorts: weeks.map(w => { const c = all.filter(u => { const x = t(u.createdAt); return x >= w && x < w + 7 * DAY; }); return { week: new Date(w).toISOString().slice(0, 10), signedUp: c.length, paidPct: pct(c.filter(u => u.plan).length, c.length) }; }),
+  };
+}
+
+/* ---------- actions (audited; the panel asks for confirmation and a reason) ---------- */
+export async function adminAction(d: AppDeps, token: string | undefined, action: string, body: unknown) {
+  const now = d.now ? d.now() : Date.now();
+  const admin = await needAdmin(d, token, now);
+  const b = (body || {}) as Record<string, unknown>;
+  const reason = typeof b.reason === "string" ? b.reason.trim().slice(0, 500) : "";
+  if (reason.length < 3) throw new HttpError(400, "Write a short reason — it goes in the admin log.");
+  const log = (target: string, details: Record<string, unknown>) =>
+    d.records?.adminLog({ at: new Date(now), admin: admin.email, path: "actions/" + action, query: "", action, target, details, reason }).catch(() => undefined);
+  const sub = async (id: unknown) => { const s = typeof id === "string" ? await loadSub(d, id) : null; if (!s) throw new HttpError(404, "No such subscription."); return s; };
+
+  if (action === "bonus") {
+    const credits = Math.round(Number(b.credits)), userId = String(b.userId || "");
+    if (!(credits >= 10_000 && credits <= 1_000_000)) throw new HttpError(400, "Bonus credits must be between 10,000 and 1,000,000.");
+    const s = await activeSubOf(d, userId); if (!s) throw new HttpError(409, "This customer has no active plan to add credits to.");
+    const updated = await addExtraCredits(d, s, credits, "bonus");
+    await log(s.subscriptionId, { userId, credits });
+    return { ok: true, bonusCredits: updated.bonusCredits || credits };
+  }
+  if (action === "cancel") {
+    const s = await sub(b.subscriptionId); if (s.status !== "active") throw new HttpError(409, "This plan isn't active.");
+    const updated = await cancelAtCycleEnd(d, s);
+    await log(s.subscriptionId, { endsAt: updated.endsAt });
+    return { ok: true, cancelAtEnd: true, endsAt: updated.endsAt };
+  }
+  if (action === "cancel-now") {
+    const s = await sub(b.subscriptionId); if (s.status !== "active") throw new HttpError(409, "This plan isn't active.");
+    await rzpCall(d, `/subscriptions/${s.subscriptionId}/cancel`, { cancel_at_cycle_end: 0 });
+    const updated: SubRecord = { ...s, status: "cancelled" }; await saveSub(d, updated);
+    if (s.keyHash) await orUpdateKey(d, s.keyHash, { disabled: true });
+    await log(s.subscriptionId, {});
+    return { ok: true, status: "cancelled" };
+  }
+  if (action === "refund") {
+    const paymentId = String(b.paymentId || "");
+    const p = (await d.records?.adminSnapshot())?.payments.find(x => x._id === paymentId);
+    if (!p) throw new HttpError(404, "No such payment.");
+    const left = Math.round((p.amount - (p.refunded?.amount || 0)) * 100) / 100;
+    const amount = b.amount == null || b.amount === "" ? left : Math.round(Number(b.amount) * 100) / 100;
+    if (!(amount > 0)) throw new HttpError(400, "Enter an amount to refund.");
+    if (amount > left) throw new HttpError(400, `At most ${left} ${p.currency} can still be refunded on this payment.`);
+    const r = await rzpCall(d, `/payments/${encodeURIComponent(paymentId)}/refund`, { amount: Math.round(amount * 100), notes: { reason: reason.slice(0, 250), by: "perri-admin" } });
+    await d.records?.markRefunded(paymentId, { amount, at: new Date(now), refundId: String(r.id) });
+    await log(paymentId, { amount, currency: p.currency, refundId: r.id });
+    return { ok: true, refunded: amount, currency: p.currency, refundId: r.id };
+  }
+  throw new HttpError(404, "Unknown action.");
 }
 
 /* ---------- CSV ---------- */
@@ -136,7 +256,14 @@ export async function adminRequest(d: AppDeps, token: string | undefined, path: 
   const snap = await d.records.adminSnapshot();
   if (path === "me") return { email: admin.email };
   if (path === "overview") return { ...overview(snap, now), openRouterBalanceUsd: await readBalance(d) };
+  if (path === "users" && q.get("filter") === "heavy") { // over 80% of this month's allowance (live from OpenRouter)
+    const heavy = new Set((await usageRows(d, snap) || []).filter(r => r.pct >= 80).map(r => r.userId));
+    const s = (q.get("q") || "").trim().toLowerCase();
+    return listUsers({ ...snap, users: snap.users.filter(u => heavy.has(u.userId) && (!s || u.email.toLowerCase().includes(s) || (u.name || "").toLowerCase().includes(s))) }, new URLSearchParams({ page: q.get("page") || "1" }));
+  }
   if (path === "users") return listUsers(snap, q);
+  if (path === "costs") return { ...costs(snap, await usageRows(d, snap), now), openRouterBalanceUsd: await readBalance(d) };
+  if (path === "growth") return growth(snap, now);
   if (path.startsWith("users/")) return userDetail(d, snap, decodeURIComponent(path.slice(6)));
   if (path === "subscriptions") return listSubs(snap, q);
   if (path === "payments") return listPayments(snap, q);

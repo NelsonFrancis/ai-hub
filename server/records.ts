@@ -34,6 +34,8 @@ export interface PaymentRow {
   amount: number; currency: Currency; kind: "first" | "renewal" | "topup"; paidAt: Date; backfilled?: boolean;
   /** Top-ups: the Razorpay order and the credits bought. */
   orderId?: string; credits?: number;
+  /** Refunded by an admin (total so far, the last refund's time, Razorpay refund ids). */
+  refunded?: { amount: number; at: Date; refundIds: string[] };
 }
 /** Reminder emails for people who signed up but never bought a plan: first after a day, then weekly. */
 export const NUDGE_FIRST_MS = 24 * 3600_000, NUDGE_EVERY_MS = 7 * 24 * 3600_000;
@@ -63,8 +65,10 @@ export interface Records {
   adminSnapshot(): Promise<{ users: UserRow[]; subs: SubRow[]; payments: PaymentRow[] }>;
   /** Admin panel audit trail: who looked at what, and when. */
   adminLog(entry: AdminLogRow): Promise<void>;
+  /** A refund went through: add it to the payment's refunded total. */
+  markRefunded(paymentId: string, r: { amount: number; at: Date; refundId: string }): Promise<void>;
 }
-export interface AdminLogRow { at: Date; admin: string; path: string; query: string }
+export interface AdminLogRow { at: Date; admin: string; path: string; query: string; action?: string; target?: string; details?: Record<string, unknown>; reason?: string }
 
 const ENDED: SubStatus[] = ["halted", "cancelled", "completed", "paused"];
 export const isEnded = (s: SubStatus) => ENDED.includes(s);
@@ -87,6 +91,7 @@ export function memoryRecords(): Records & { users: Map<string, UserRow>; subs: 
   return { users, subs, payments, log,
     adminSnapshot: async () => ({ users: [...users.values()], subs: [...subs.values()], payments: [...payments.values()] }),
     adminLog: async e => { log.push(e); },
+    markRefunded: async (id, r) => { const p = payments.get(id); if (!p) return; const o = p.refunded; payments.set(id, { ...p, refunded: { amount: Math.round(((o?.amount || 0) + r.amount) * 100) / 100, at: r.at, refundIds: [...(o?.refundIds || []), r.refundId] } }); },
     user: async (u, signIn, at) => {
       const before = users.get(u.email);
       const { deletedAt: _wasDeleted, ...old } = before || ({} as Partial<UserRow>); // an account in use is never marked deleted

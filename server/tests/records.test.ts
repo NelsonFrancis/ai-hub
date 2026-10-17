@@ -105,7 +105,7 @@ test("records: deleting the account keeps the user's row (marked deleted), subsc
 });
 
 test("records: a reporting failure never breaks sign-in or payment", async () => {
-  const broken: Records = { user: async () => { throw new Error("db down"); }, subscription: async () => { throw new Error("db down"); }, payment: async () => { throw new Error("db down"); }, markDeleted: async () => { throw new Error("db down"); }, claimNudges: async () => { throw new Error("db down"); }, unsubscribe: async () => { throw new Error("db down"); }, referral: async () => { throw new Error("db down"); }, videoMade: async () => { throw new Error("db down"); }, adminSnapshot: async () => { throw new Error("db down"); }, adminLog: async () => { throw new Error("db down"); } };
+  const broken: Records = { user: async () => { throw new Error("db down"); }, subscription: async () => { throw new Error("db down"); }, payment: async () => { throw new Error("db down"); }, markDeleted: async () => { throw new Error("db down"); }, claimNudges: async () => { throw new Error("db down"); }, unsubscribe: async () => { throw new Error("db down"); }, referral: async () => { throw new Error("db down"); }, videoMade: async () => { throw new Error("db down"); }, adminSnapshot: async () => { throw new Error("db down"); }, adminLog: async () => { throw new Error("db down"); }, markRefunded: async () => { throw new Error("db down"); } };
   const w = world(broken);
   const log = console.error; console.error = () => undefined;
   try {

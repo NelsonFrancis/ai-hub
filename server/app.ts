@@ -10,7 +10,7 @@ import { validUnsubscribe } from "./nudges";
 import { handleReferralStatus } from "./referrals";
 import { handleTopupOrder, handleTopupVerify } from "./topups";
 import { handleCreateVideo, handleVideoStatus, videoContent } from "./videos";
-import { adminRequest } from "./admin";
+import { adminRequest, adminAction } from "./admin";
 import type { AppDeps, User } from "./auth";
 
 export interface AppOptions {
@@ -125,9 +125,18 @@ export function createApp(d: AppDeps, o: AppOptions) {
       return serveStatic(res, url.pathname);
     }
     if (url.pathname === "/api/email/unsubscribe") return unsubscribe(req, res, url); // signed link from an email (and Gmail's one-click POST)
-    if (url.pathname.startsWith("/api/admin/")) { // admin panel: read-only, signed-in + ADMIN_EMAILS + recent sign-in (server/admin.ts)
-      if (method !== "GET") { res.writeHead(405, SECURITY_HEADERS); res.end(); return; }
+    if (url.pathname.startsWith("/api/admin/")) { // admin panel: signed-in + ADMIN_EMAILS + recent sign-in (server/admin.ts)
       const k = cookies(req), token = k[COOKIE] || k[OLD_COOKIE];
+      const action = url.pathname.match(/^\/api\/admin\/actions\/([a-z-]+)$/)?.[1];
+      if (action && method === "POST") { // audited actions: same-site JSON only, like every other write
+        return send(res, await core.respond(async () => {
+          const origin = req.headers.origin;
+          if (origin && (() => { try { return new URL(origin).host !== req.headers.host; } catch { return true; } })()) throw new core.HttpError(403, "Cross-site request blocked.");
+          if (!String(req.headers["content-type"] || "").startsWith("application/json")) throw new core.HttpError(415, "Send JSON.");
+          return adminAction(deps, token, action, parseJson(await readBody(req, BODY_LIMIT)));
+        }), { "X-Robots-Tag": "noindex" });
+      }
+      if (method !== "GET") { res.writeHead(405, SECURITY_HEADERS); res.end(); return; }
       let out: unknown = null;
       const r = await core.respond(async () => { out = await adminRequest(deps, token, url.pathname.slice("/api/admin/".length), url.searchParams); const o2 = out as { csv?: unknown }; return o2?.csv ? null : out; });
       const file = (out as { csv?: { name: string; body: string } } | null)?.csv;
