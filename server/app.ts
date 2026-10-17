@@ -10,6 +10,7 @@ import { validUnsubscribe } from "./nudges";
 import { handleReferralStatus } from "./referrals";
 import { handleTopupOrder, handleTopupVerify } from "./topups";
 import { handleCreateVideo, handleVideoStatus, videoContent } from "./videos";
+import { adminRequest } from "./admin";
 import type { AppDeps, User } from "./auth";
 
 export interface AppOptions {
@@ -88,13 +89,14 @@ export function createApp(d: AppDeps, o: AppOptions) {
   };
 
   async function serveStatic(res: ServerResponse, pathname: string) {
-    let rel: string; try { rel = decodeURIComponent(pathname === "/" ? "/index.html" : pathname); } catch { rel = "/"; }
+    const admin = pathname === "/admin" || pathname === "/admin/"; // the admin panel is part of the same single-page app
+    let rel: string; try { rel = decodeURIComponent(pathname === "/" || admin ? "/index.html" : pathname); } catch { rel = "/"; }
     const root = normalize(o.distDir), p = normalize(join(root, rel));
     if (!p.startsWith(root + sep)) { res.writeHead(404, SECURITY_HEADERS); res.end("Not found"); return; }
     try {
       const body = await readFile(p);
       const ext = extname(p);
-      res.writeHead(200, { ...SECURITY_HEADERS, "Content-Type": TYPES[ext] || "application/octet-stream", "Cache-Control": ext === ".html" || p.endsWith("sw.js") ? "no-cache" : "public, max-age=86400" });
+      res.writeHead(200, { ...SECURITY_HEADERS, "Content-Type": TYPES[ext] || "application/octet-stream", "Cache-Control": ext === ".html" || p.endsWith("sw.js") ? "no-cache" : "public, max-age=86400", ...(admin ? { "X-Robots-Tag": "noindex, nofollow" } : {}) });
       res.end(body);
     } catch { res.writeHead(404, { ...SECURITY_HEADERS, "Content-Type": "text/plain" }); res.end("Not found"); }
   }
@@ -123,6 +125,15 @@ export function createApp(d: AppDeps, o: AppOptions) {
       return serveStatic(res, url.pathname);
     }
     if (url.pathname === "/api/email/unsubscribe") return unsubscribe(req, res, url); // signed link from an email (and Gmail's one-click POST)
+    if (url.pathname.startsWith("/api/admin/")) { // admin panel: read-only, signed-in + ADMIN_EMAILS + recent sign-in (server/admin.ts)
+      if (method !== "GET") { res.writeHead(405, SECURITY_HEADERS); res.end(); return; }
+      const k = cookies(req), token = k[COOKIE] || k[OLD_COOKIE];
+      let out: unknown = null;
+      const r = await core.respond(async () => { out = await adminRequest(deps, token, url.pathname.slice("/api/admin/".length), url.searchParams); const o2 = out as { csv?: unknown }; return o2?.csv ? null : out; });
+      const file = (out as { csv?: { name: string; body: string } } | null)?.csv;
+      if (file && r.ok) { res.writeHead(200, { ...SECURITY_HEADERS, "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${file.name}"`, "Cache-Control": "no-store" }); res.end("﻿" + file.body); return; }
+      return send(res, r, { "X-Robots-Tag": "noindex" });
+    }
     const extra = o.extraRoutes?.[url.pathname];
     const vm = url.pathname.match(/^\/api\/video\/([A-Za-z0-9_-]{4,80})(\/content)?$/);
     const fn = routes[vm ? `${method} /api/video/:id${vm[2] ? "/content" : ""}` : `${method} ${url.pathname}`];

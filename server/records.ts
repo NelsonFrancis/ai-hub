@@ -59,7 +59,12 @@ export interface Records {
   referral(userId: string, patch: { referredBy?: string; earned?: number }): Promise<void>;
   /** A video finished: add it to the user's video usage. */
   videoMade(userId: string, v: { seconds: number; costUsd: number }): Promise<void>;
+  /** Admin panel: every reporting row (no secrets live in these collections). Fine up to tens of thousands of rows. */
+  adminSnapshot(): Promise<{ users: UserRow[]; subs: SubRow[]; payments: PaymentRow[] }>;
+  /** Admin panel audit trail: who looked at what, and when. */
+  adminLog(entry: AdminLogRow): Promise<void>;
 }
+export interface AdminLogRow { at: Date; admin: string; path: string; query: string }
 
 const ENDED: SubStatus[] = ["halted", "cancelled", "completed", "paused"];
 export const isEnded = (s: SubStatus) => ENDED.includes(s);
@@ -76,9 +81,12 @@ export const planSummary = (r: SubRow): PlanSummary => ({ subscriptionId: r._id,
   ...(r.cancelAtEnd ? { cancelAtEnd: true } : {}), ...(r.endsAt ? { endsAt: r.endsAt } : {}) });
 
 /** In-memory version with the same rules as MongoDB — for tests and local development without a database. */
-export function memoryRecords(): Records & { users: Map<string, UserRow>; subs: Map<string, SubRow>; payments: Map<string, PaymentRow> } {
+export function memoryRecords(): Records & { users: Map<string, UserRow>; subs: Map<string, SubRow>; payments: Map<string, PaymentRow>; log: AdminLogRow[] } {
   const users = new Map<string, UserRow>(), subs = new Map<string, SubRow>(), payments = new Map<string, PaymentRow>();
-  return { users, subs, payments,
+  const log: AdminLogRow[] = [];
+  return { users, subs, payments, log,
+    adminSnapshot: async () => ({ users: [...users.values()], subs: [...subs.values()], payments: [...payments.values()] }),
+    adminLog: async e => { log.push(e); },
     user: async (u, signIn, at) => {
       const before = users.get(u.email);
       const { deletedAt: _wasDeleted, ...old } = before || ({} as Partial<UserRow>); // an account in use is never marked deleted

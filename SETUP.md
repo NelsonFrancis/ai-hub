@@ -129,3 +129,10 @@ npm test                 # billing, accounts, sync and HTTP security tests
 npm run typecheck
 npm run lint
 ```
+
+## Admin panel (perri.in/admin)
+1. Sign up on Perri (Google or email code) with the email you want to use as admin.
+2. Render → your service → **Environment** → add `ADMIN_EMAILS` = that email (several: comma-separated, e.g. `info@perri.in, you@gmail.com`) → Save. Locally, add the same line to `.env`.
+3. Open **https://perri.in/admin** and sign in. Admin access needs a sign-in within the last 12 hours.
+
+What it shows (read-only): users and sign-ups, paying customers by plan, conversion, monthly recurring revenue, revenue by month and type (first payments, renewals, top-ups) per currency, subscriptions (renewing, cancelling, ending soon, payment failed, cancelled, finished), payments with date filters, the OpenRouter balance, referrals and videos. Users and payments can be exported as CSV. Each customer's detail shows this month's credits used, read live from OpenRouter. Every admin request is recorded in the `admin_log` collection. Chats are never shown.

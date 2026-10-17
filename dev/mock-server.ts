@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import * as core from "../server/core";
 import { createApp } from "../server/app";
 import { memoryStore, memoryChats } from "../server/memory";
+import { memoryRecords } from "../server/records";
 import type { AppDeps, AppEnv } from "../server/auth";
 
 const DIST = process.argv[2] || "dist", PORT = +(process.argv[3] || 8095);
@@ -20,9 +21,9 @@ const fakeFetch = (async (url: string | URL, init?: RequestInit) => {
   if (mm) { const k = keys.get(mm[1]); if (!k) return Response.json({}, { status: 404 }); if (m === "PATCH") Object.assign(k, body); return Response.json({ data: k }); }
   return Response.json({ error: { message: "unexpected " + u } }, { status: 500 });
 }) as typeof fetch;
-const env: AppEnv = { OPENROUTER_MANAGEMENT_KEY: "mgmt", RAZORPAY_KEY_ID: "rzp_test_mock", RAZORPAY_KEY_SECRET: "rzp_secret", RAZORPAY_WEBHOOK_SECRET: "wh_secret", KEY_ENCRYPTION_SECRET: "k".repeat(40), SESSION_SECRET: "s".repeat(40), GOOGLE_CLIENT_ID: "mock-client-id" };
+const env: AppEnv = { OPENROUTER_MANAGEMENT_KEY: "mgmt", RAZORPAY_KEY_ID: "rzp_test_mock", RAZORPAY_KEY_SECRET: "rzp_secret", RAZORPAY_WEBHOOK_SECRET: "wh_secret", KEY_ENCRYPTION_SECRET: "k".repeat(40), SESSION_SECRET: "s".repeat(40), GOOGLE_CLIENT_ID: "mock-client-id", ADMIN_EMAILS: process.env.ADMIN_EMAILS || "admin@example.com" } as AppEnv; // /admin: sign in as admin@example.com
 const deps: AppDeps = {
-  store: memoryStore(), chats: memoryChats(), env, fetch: fakeFetch,
+  store: memoryStore(), chats: memoryChats(), records: memoryRecords(), env, fetch: fakeFetch,
   verifyGoogle: async t => { const email = t.replace(/^test:/, ""); return { sub: "g-" + email, email, emailVerified: true, name: email.split("@")[0] }; },
   sendEmail: async (to, subject) => { console.log(`[mock email] to ${to}: ${subject}`); },
 };

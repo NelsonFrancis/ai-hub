@@ -64,6 +64,14 @@ async function createSession(d: AppDeps, { user, created }: { user: User; create
   return { token, user: publicUser(user) };
 }
 
+/** The signed-in user and when they signed in (the admin panel wants a recent sign-in). */
+export async function sessionInfo(d: AppDeps, token: string | undefined): Promise<{ user: User; createdAt: number } | null> {
+  if (!token || !/^[0-9a-f]{64}$/.test(token)) return null;
+  const s = await d.store.get<{ userId: string; createdAt: number }>(K.session(sha(token)));
+  const user = s ? await d.store.get<User>(K.user(s.userId)) : null;
+  return user && s ? { user, createdAt: s.createdAt } : null;
+}
+
 /** The signed-in user for a session cookie, or null. Deleted accounts lose their sessions automatically. */
 export async function userFromSession(d: AppDeps, token: string | undefined): Promise<User | null> {
   if (!token || !/^[0-9a-f]{64}$/.test(token)) return null;

@@ -2,7 +2,7 @@
    and the reporting collections (users / subscriptions / payments) for an admin panel. */
 import { MongoClient, MongoServerError, type Collection } from "mongodb";
 import type { Store, SubRecord } from "./core";
-import { subRow, planSummary, isEnded, NUDGE_FIRST_MS, NUDGE_EVERY_MS, type Records, type UserRow, type SubRow, type PaymentRow, type NudgeTarget } from "./records";
+import { subRow, planSummary, isEnded, NUDGE_FIRST_MS, NUDGE_EVERY_MS, type Records, type UserRow, type SubRow, type PaymentRow, type NudgeTarget, type AdminLogRow } from "./records";
 import type { ChatDoc, ChatStore } from "./sync";
 
 interface KvDoc { _id: string; v: unknown; expiresAt?: Date }
@@ -45,6 +45,7 @@ export async function connectMongo(uri: string, dbName = "aihub") {
     removeUser: async userId => { await chats.deleteMany({ userId }); },
   };
 
+  const adminLog: Collection<AdminLogRow> = db.collection("admin_log");
   const users: Collection<UserRow> = db.collection("users"), subs: Collection<SubRow> = db.collection("subscriptions"), payments: Collection<PaymentRow> = db.collection("payments");
   await users.createIndex({ userId: 1 }); await users.createIndex({ createdAt: -1 }); await users.createIndex({ "plan.status": 1 }); await users.createIndex({ deletedAt: 1 }); await users.createIndex({ plan: 1, lastNudgeAt: 1 });
   await subs.createIndex({ userId: 1 }); await subs.createIndex({ status: 1 }); await subs.createIndex({ createdAt: -1 });
@@ -83,6 +84,8 @@ export async function connectMongo(uri: string, dbName = "aihub") {
       return out;
     },
     unsubscribe: async email => (await users.updateOne({ _id: email }, { $set: { unsubscribed: true } })).matchedCount > 0,
+    adminSnapshot: async () => ({ users: await users.find().toArray(), subs: await subs.find().toArray(), payments: await payments.find().toArray() }),
+    adminLog: async e => { await adminLog.insertOne(e); },
     videoMade: async (id, v) => { await users.updateMany({ userId: id }, { $inc: { "videos.count": 1, "videos.seconds": v.seconds, "videos.costUsd": v.costUsd } }); },
     referral: async (id, patch) => {
       await users.updateMany({ userId: id }, { ...(patch.referredBy ? { $set: { referredBy: patch.referredBy } } : {}), ...(patch.earned ? { $inc: { referralEarned: patch.earned } } : {}) });
