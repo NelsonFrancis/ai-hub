@@ -40,7 +40,7 @@ export interface UiState {
   credits: { left: number; total: number } | null; buying: boolean;
   /** the top-up pack whose payment window is opening */
   topupBusy?: string;
-  account: { user: AccountUser | null; checked: boolean };
+  account: { user: AccountUser | null; checked: boolean; confirmed?: boolean }; // confirmed: the server answered (not just unreachable)
   sync: { state: "off" | "syncing" | "ok" | "error" | "paused"; at: number; msg?: string };
 }
 /** Perri's own confirm / prompt dialog (lib/ask.ts). input.mustEqual: the OK button works only once this exact text is typed. */
@@ -118,8 +118,7 @@ async function moveOldData(db: IDBDatabase) {
   await new Promise<void>(res => { const t = db.transaction(ST, "readwrite"); keys.forEach((k, i) => t.objectStore(ST).put(values[i], k)); t.oncomplete = () => res(); t.onerror = () => res(); });
   indexedDB.deleteDatabase(OLD_DBN);
 }
-const idb: Promise<IDBDatabase | null> = openDb(DBN).then(async db => { if (db) { try { await moveOldData(db); } catch { /* keep going with what's there */ } } return db; });
-export async function kvGet<T>(k: string): Promise<T | null> {
+const idb: Promise<IDBDatabase | null> = openDb(DBN).then(async db => { if (db) { try { await moveOldData(db); } catch { /* keep going with what's there */ } } return db; });export async function kvGet<T>(k: string): Promise<T | null> {
   const db = await idb;
   if (!db) { try { return JSON.parse(localStorage.getItem(DBN + k) ?? localStorage.getItem(OLD_DBN + k) ?? "null"); } catch { return null; } }
   return new Promise(res => { const q = db.transaction(ST).objectStore(ST).get(k); q.onsuccess = () => res((q.result ?? null) as T | null); q.onerror = () => res(null); });

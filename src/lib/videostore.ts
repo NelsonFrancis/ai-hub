@@ -9,6 +9,11 @@ export async function putVideo(id: string, blob: Blob) {
   const d = await db; if (!d) return;
   await new Promise<void>(res => { const t = d.transaction(STORE, "readwrite"); t.objectStore(STORE).put(blob, id); t.oncomplete = () => res(); t.onerror = () => res(); });
 }
+/** Signing out: remove every saved video from this browser. */
+export async function clearVideos() {
+  const d = await db; if (!d) return;
+  await new Promise<void>(res => { const t = d.transaction(STORE, "readwrite"); t.objectStore(STORE).clear(); t.oncomplete = () => res(); t.onerror = () => res(); });
+}
 export async function getVideo(id: string): Promise<Blob | null> {
   const d = await db; if (!d) return null;
   return new Promise(res => { const q = d.transaction(STORE).objectStore(STORE).get(id); q.onsuccess = () => res((q.result as Blob) || null); q.onerror = () => res(null); });

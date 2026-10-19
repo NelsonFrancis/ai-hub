@@ -1,0 +1,29 @@
+# Perri
+
+> Perri (https://perri.in) is a web app that puts ChatGPT, Claude, Gemini and hundreds of other AI models in one place, with one subscription. People use it to chat with any model, compare answers side by side, create images and short videos, and get answers from the live web with sources.
+
+## What Perri does
+- **Every top AI in one place**: ChatGPT (OpenAI), Claude (Anthropic), Gemini (Google), Grok, DeepSeek, Perplexity, Llama, Mistral and hundreds more — switch any time, mid-conversation.
+- **Compare answers side by side**: Send one question to up to three models at once and keep the best answer.
+- **Create images**: Image models like Google's Nano Banana and OpenAI's GPT Image make pictures right in the chat, ready to download.
+- **Create videos**: Claude Opus 5.5 writes the shot and Wan 3.0 renders it — clips up to 15 seconds, in 480p, 720p or 1080p.
+- **Search the web**: Any model can search the internet and answer with live results and sources.
+- **Skills for real work**: Ready-made skills for film & video, design, marketing, technology, finance and careers — pick one and any model follows it.
+- **Your chats on every device**: Sign in with Google or an email code and your chats sync across phone and computer.
+- **Free offline AI**: Run open models like Llama on your own computer with Ollama — private and free. Just sign in; no plan needed.
+
+## Pricing
+- Starter: 300,000 credits a month — $8 / ₹499 (also priced in EUR, GBP, AED, SGD, AUD, CAD)
+- Creator: 1,000,000 credits a month — $19 / ₹1,499 (also priced in EUR, GBP, AED, SGD, AUD, CAD)
+- One credit is roughly one token on typical models. Top-ups from $3 add credits to the current month. Cancel any time.
+
+## Pages
+- [Features](https://perri.in/features): One app for ChatGPT, Claude, Gemini and hundreds of AI models: compare answers, create images and videos, and search the web with sources.
+- [Pricing](https://perri.in/pricing): One monthly plan for ChatGPT, Claude, Gemini and more, from $8 / ₹499 a month. Credits refresh every month, top up any time, cancel any time.
+- [AI image generator](https://perri.in/ai-image-generator): Create images from text with Google's Nano Banana, OpenAI's GPT Image and more, right inside Perri's chat. Download in one click.
+- [AI video generator](https://perri.in/ai-video-generator): Turn an idea into a video clip: Claude Opus 5.5 writes the shot and Wan 3.0 renders it — up to 15 seconds, 480p to 1080p, inside Perri.
+- [AI web search](https://perri.in/ai-web-search): Ask any AI model in Perri to search the internet. Get current answers for news, prices and facts, with numbered sources you can open.
+- [Privacy](https://perri.in/privacy.html), [Terms](https://perri.in/terms.html), [Refunds](https://perri.in/refund.html)
+
+## Contact
+info@perri.in

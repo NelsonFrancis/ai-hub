@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PALETTES, SECTORS, MODES } from "../data";
 import { useStore, ui, emit, chat, store } from "../lib/state";
-import { resolve, MODELS, MODEL_MAP, LOCAL, LABS, labOf, newestOf, price, modeOf, sectorOf } from "../lib/catalog";
+import { resolve, MODELS, MODEL_MAP, LOCAL, LABS, labOf, newestOf, modeOf, sectorOf } from "../lib/catalog";
 import * as A from "../lib/actions";
 import { VIDEO_WRITER } from "../lib/media";
 import { Avatar, Dialog } from "./ui";
@@ -40,7 +40,7 @@ export function PickerDialog() {
           <button key={ref} className="pk" data-pick={ref} aria-pressed={p.mode === "compare" ? p.sel.includes(ref) : undefined} aria-current={p.mode === "switch" && ref === cur} onClick={() => A.pickRef(ref)}>
             {p.mode === "compare" && <span className="pick-check" aria-hidden="true">{p.sel.includes(ref) ? "✓" : ""}</span>}
             <Avatar r={r} /><span style={{ minWidth: 0 }}><span className="nm">{r.name}</span><span className="ds">{r.kind === "bot" ? r.desc : (LABS[labOf(ref)] || labOf(ref))}{m?.imgOut && <span className="makes-tag"> · Makes images</span>}{ref === VIDEO_WRITER && <span className="makes-tag"> · Makes videos</span>}</span></span>
-            <span className="r">{m && r.kind !== "bot" ? (m.local ? "Free" : price(m.pin) + " / " + price(m.pout)) : ""}</span></button>); })}</div> : null)
+            <span className="r">{m?.local && r.kind !== "bot" ? "Free" : ""}</span></button>); })}</div> : null)
           : <p className="lead">{S.offline ? "No local models yet — open Settings → Local AI." : "Nothing matches."}</p>}
       </div>
       <div className="row" style={{ marginTop: 12 }}><button className="btn" id="pickExplore" onClick={() => { ui.dlg.pick = undefined; A.goView("explore"); }}>Explore all</button><span className="spacer" style={{ flex: 1 }} />

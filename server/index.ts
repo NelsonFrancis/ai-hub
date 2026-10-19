@@ -11,6 +11,7 @@ import { createApp } from "./app";
 import { startNudgeTimer } from "./nudges";
 import { startBalanceWatch } from "./balance";
 import { HttpError } from "./core";
+import { indexNowOnStart } from "./seo";
 import type { AppDeps, AppEnv } from "./auth";
 
 const production = process.env.NODE_ENV === "production";
@@ -82,7 +83,8 @@ const deps: AppDeps = {
   },
 };
 
-const app = createApp(deps, { distDir: process.env.DIST_DIR || "dist", secureCookies: production, devEmail: !production, health: db.ping });
+const distDir = process.env.DIST_DIR || "dist";
+const app = createApp(deps, { distDir, secureCookies: production, devEmail: !production, health: db.ping });
 const port = Number(env.PORT) || 8080;
 const server = createServer((req, res) => { app(req, res).catch(e => { console.error("[perri]", e); if (!res.headersSent) res.writeHead(500); res.end(); }); });
 server.on("error", (e: NodeJS.ErrnoException) => {
@@ -92,6 +94,7 @@ server.on("error", (e: NodeJS.ErrnoException) => {
 server.listen(port, () => console.log(`[perri] API listening on http://localhost:${port}${production ? "" : " (development)"}`));
 startNudgeTimer(deps); // "pick a plan" reminder emails (see nudges.ts)
 startBalanceWatch(deps); // warns when the shared OpenRouter balance runs low (see balance.ts)
+if (production) void indexNowOnStart(deps, distDir); // tells Bing & co. about the pages, once per build (see seo.ts)
 
 const stop = () => { server.close(() => db.close().finally(() => process.exit(0))); setTimeout(() => process.exit(0), 8000).unref(); };
 process.on("SIGTERM", stop); process.on("SIGINT", stop);

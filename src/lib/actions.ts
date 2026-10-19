@@ -8,7 +8,8 @@ import { loadBilling, refreshCredits, refreshPlanStatus, api } from "./billing";
 import { USD_PER_CREDIT } from "../../server/pricing";
 import { affordableMaxTokens, classifyPaymentError, MIN_REPLY } from "./budget";
 import { imagesIn, mediaRequest, parseVideoPlan, VIDEO_BRIEF, VIDEO_WRITER } from "./media";
-import { putVideo } from "./videostore";
+import { putVideo, clearVideos } from "./videostore";
+import { appVisible } from "./gate";
 import { wantsWeb, sourcesIn, mergeSources, WEB_BRIEF } from "./web";
 import { loadAccount, rememberRef } from "./account";
 import { ask, confirmAsk } from "./ask";
@@ -484,6 +485,14 @@ export async function wipe() {
     message: ui.account.user ? "This deletes all chats and settings from this browser and from your synced account. It can't be undone." : "This deletes all chats and settings from this browser. It can't be undone." }))) return;
   store.S = blank(); await kvSet("state", store.S); ui.dlg.settings = undefined; newChat(); applyTheme(); toast("All data deleted"); }
 
+/** Signing out: this account's chats and settings leave the browser (they're kept in the account). Appearance stays. */
+export async function clearLocalData() {
+  const { theme, palette } = S();
+  store.S = Object.assign(blank(), { theme, palette });
+  await kvSet("state", store.S); await kvSet("sync", null); await clearVideos();
+  ui.view = "chat"; ui.sideOpen = false; newChat(); applyTheme(); emit();
+}
+
 /* ================= share ================= */
 export const SITE_URL = "https://perri.in/";
 export function shareApp() {
@@ -544,8 +553,8 @@ export async function boot() {
   const q = new URLSearchParams(location.search), ref = (q.get("ref") || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
   if (q.has("plans")) ui.view = "plans"; // link from a reminder email
   if (ref) rememberRef(ref); // invite link: counted when they sign up
-  if (q.has("plans") || q.has("ref")) history.replaceState(null, "", location.pathname + location.hash);
-  if (ref) setTimeout(() => { if (!ui.account.user) toast("You were invited — get 10,000 bonus credits with your first plan.", { label: "Sign up", fn: () => { ui.dlg.login = {}; emit(); } }); }, 1500);
+  if (q.has("plans") || q.has("ref") || q.has("start")) history.replaceState(null, "", location.pathname + location.hash);
+  if ((ref || q.has("start")) && !appVisible()) ui.dlg.login = {}; // invite or "Open Perri" link while signed out: straight to sign-in (the window mentions the invite)
   emit();
   loadBilling(); loadAccount(); setTimeout(resumeVideos, 3000); if (S().plan) { refreshPlanStatus(); refreshCredits(); }
   if (S().localOn) await loadLocal();

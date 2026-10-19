@@ -1,7 +1,7 @@
 import { memo, useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import type { Attachment, Message } from "../types";
 import { useStore, ui, chat, ago, toast, emit } from "../lib/state";
-import { resolve, MODELS, MODEL_MAP, LABS, labOf, shortName, price, modeOf, counterpart } from "../lib/catalog";
+import { resolve, MODELS, MODEL_MAP, LABS, labOf, shortName, modeOf, counterpart } from "../lib/catalog";
 import { mdRender } from "../lib/content";
 import * as A from "../lib/actions";
 import { Avatar, Icon } from "./ui";
@@ -160,7 +160,7 @@ function Card({ refId }: { refId: string }) {
       <button className="card-main" data-start={refId} onClick={() => { A.touchRecent(refId); A.newChat(refId); }}>
         <span className="top"><Avatar r={r} size="md" /><span style={{ minWidth: 0, paddingRight: 20 }}><b>{r.name}</b><small>{refId}</small></span></span>
         <span className="card-description">{m?.desc || r.sub}</span>
-        <span className="meta"><span className="pill">{LABS[labOf(refId)] || labOf(refId)}</span>{m && <span className="pill">{m.local ? "Free · offline" : `In ${price(m.pin)} · Out ${price(m.pout)} / 1M tokens`}</span>}{m?.imgOut && <span className="pill makes">Makes images</span>}{refId === VIDEO_WRITER && <span className="pill makes">Makes videos</span>}{m?.img && !m?.imgOut && <span className="pill">Reads images</span>}{m && m.ctx >= 500000 && <span className="pill">Long context</span>}</span>
+        <span className="meta"><span className="pill">{LABS[labOf(refId)] || labOf(refId)}</span>{m?.local && <span className="pill">Free · offline</span>}{m?.imgOut && <span className="pill makes">Makes images</span>}{refId === VIDEO_WRITER && <span className="pill makes">Makes videos</span>}{m?.img && !m?.imgOut && <span className="pill">Reads images</span>}{m && m.ctx >= 500000 && <span className="pill">Long context</span>}</span>
       </button>
     </div>);
 }

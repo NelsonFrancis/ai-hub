@@ -39,7 +39,7 @@ export function resolve(ref?: string | null): Resolved {
   const m = MODEL_MAP.get(r), lab = labOf(r);
   return {
     ref: r, kind: "model", name: m ? m.name : r.split("/").pop() || "Choose a model", emoji: "", color: labColor(lab), model: r, prompt: "", desc: m?.desc || "", starters: [],
-    sub: m?.local ? "On this device · free · works offline" : m ? `${LABS[lab] || lab} · ${price(m.pin)} / ${price(m.pout)} per 1M tokens` : (LABS[lab] || ""),
+    sub: m?.local ? "On this device · free · works offline" : (LABS[lab] || ""),
   };
 }
 

@@ -26,7 +26,7 @@ export interface AppOptions {
 const COOKIE = "perri_session";
 const OLD_COOKIE = "aih_session"; // name before the rebrand: still accepted, and swapped for the new one on the next request
 const BODY_LIMIT = 64 * 1024, SYNC_LIMIT = 8 * 1024 * 1024;
-const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json", ".json": "application/json", ".txt": "text/plain" };
+const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".webp": "image/webp", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json", ".json": "application/json", ".txt": "text/plain; charset=utf-8", ".xml": "application/xml; charset=utf-8" };
 const SECURITY_HEADERS = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin", "X-Frame-Options": "DENY", "Permissions-Policy": "camera=(), geolocation=()" };
 
 async function readBody(req: IncomingMessage, limit: number) {
@@ -90,15 +90,18 @@ export function createApp(d: AppDeps, o: AppOptions) {
 
   async function serveStatic(res: ServerResponse, pathname: string) {
     const admin = pathname === "/admin" || pathname === "/admin/"; // the admin panel is part of the same single-page app
-    let rel: string; try { rel = decodeURIComponent(pathname === "/" || admin ? "/index.html" : pathname); } catch { rel = "/"; }
+    let rel: string; try { rel = decodeURIComponent(pathname === "/" || admin ? "/index.html" : pathname.replace(/(.)\/+$/, "$1")); } catch { rel = "/"; }
     const root = normalize(o.distDir), p = normalize(join(root, rel));
     if (!p.startsWith(root + sep)) { res.writeHead(404, SECURITY_HEADERS); res.end("Not found"); return; }
-    try {
-      const body = await readFile(p);
-      const ext = extname(p);
-      res.writeHead(200, { ...SECURITY_HEADERS, "Content-Type": TYPES[ext] || "application/octet-stream", "Cache-Control": ext === ".html" || p.endsWith("sw.js") ? "no-cache" : "public, max-age=86400", ...(admin ? { "X-Robots-Tag": "noindex, nofollow" } : {}) });
-      res.end(body);
-    } catch { res.writeHead(404, { ...SECURITY_HEADERS, "Content-Type": "text/plain" }); res.end("Not found"); }
+    // clean URLs: /pricing serves pricing.html (server/seo.ts pages)
+    for (const file of extname(p) ? [p] : [p + ".html", p]) {
+      let body: Buffer; try { body = await readFile(file); } catch { continue; }
+      const ext = extname(file);
+      res.writeHead(200, { ...SECURITY_HEADERS, "Content-Type": TYPES[ext] || "application/octet-stream", "Cache-Control": ext === ".html" || file.endsWith("sw.js") ? "no-cache" : "public, max-age=86400", ...(admin ? { "X-Robots-Tag": "noindex, nofollow" } : {}) });
+      res.end(body); return;
+    }
+    const page = await readFile(join(root, "404.html")).catch(() => null); // styled, noindex
+    res.writeHead(404, { ...SECURITY_HEADERS, "Content-Type": page ? TYPES[".html"] : "text/plain", "X-Robots-Tag": "noindex" }); res.end(page || "Not found");
   }
 
   /** Unsubscribe from reminder emails. The link carries an HMAC of the address, so it can't be forged; no sign-in needed. */

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { useStore, ui, emit } from "./lib/state";
 import * as A from "./lib/actions";
 import { Sidebar, Topbar, CatalogNotice, Composer, Toast, ChatMenu, ToBottom } from "./components/shell";
@@ -9,6 +9,7 @@ import { BuyDialog, RestoreDialog } from "./components/billing";
 import { LoginDialog, AccountDialog } from "./components/account";
 import { AskDialog } from "./components/ask";
 import { chat } from "./lib/state";
+import { appVisible } from "./lib/gate";
 
 export default function App() {
   const { ui: u } = useStore();
@@ -50,6 +51,13 @@ export default function App() {
     if (side) side.inert = mobile && !u.sideOpen; if (main) main.inert = mobile && u.sideOpen;
     if (mobile && u.sideOpen) document.getElementById("closeSide")?.focus();
   }, [u.sideOpen]);
+  // Signed out on the hosted site: the landing page stays, with only the sign-in window on top of it (lib/gate.ts)
+  const showApp = appVisible();
+  useLayoutEffect(() => {
+    document.documentElement.classList.toggle("no-landing", showApp);
+    if (!showApp) document.getElementById("landing")?.scrollTo(0, 0);
+  }, [showApp]);
+  if (!showApp) return <><Toast /><LoginDialog /><AskDialog /></>;
   const c = chat();
   const isHome = u.view === "chat" && (!c || !c.messages.length); // empty chat: chat box sits right under the hero
   return (

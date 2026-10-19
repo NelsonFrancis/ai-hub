@@ -2,16 +2,23 @@
    Signing in syncs chats across devices and brings the user's plan to every device. */
 import { store, ui, emit, save, toast, type AccountUser } from "./state";
 import { api, applyPlan, hosted, onServerBack, isComingSoon, type ActivateResult } from "./billing";
-import { startSync, stopSync } from "./sync";
-import { send, goView } from "./actions";
+import { startSync, stopSync, flushSync } from "./sync";
+import { send, goView, clearLocalData } from "./actions";
+import { wasSignedIn, rememberSignedIn } from "./gate";
 import { ask, confirmAsk } from "./ask";
 
 interface Me { user: AccountUser | null; plan: ActivateResult | null }
 
 function signedIn(r: Me, fresh: boolean) {
   const was = ui.account.user?.id;
-  ui.account = { user: r.user, checked: true };
-  if (!r.user) { if (was) stopSync(); emit(); return; }
+  ui.account = { user: r.user, checked: true, confirmed: true };
+  if (!r.user) { // signed out (or the session ran out): the chat is for signed-in people only
+    if (was) stopSync();
+    if (was || wasSignedIn()) { rememberSignedIn(false); if (store.S.plan) { store.S.plan = null; store.S.apiKey = ""; ui.credits = null; } void clearLocalData(); }
+    emit(); return;
+  }
+  rememberSignedIn(true);
+  if (!fresh && ui.dlg.login && !ui.dlg.login.then && !ui.dlg.login.resume) ui.dlg.login = undefined; // already signed in: no need to ask
   if (r.plan) applyPlan(r.plan, fresh ? `Signed in — your ${r.plan.packageName} plan is ready on this device.` : undefined);
   if (was !== r.user.id) startSync(r.user.id);
   emit();
@@ -97,21 +104,24 @@ export async function renderGoogleButton(el: HTMLElement, clientId: string) {
 function forgetOnDevice() {
   stopSync();
   if (store.S.plan) { store.S.plan = null; store.S.apiKey = ""; ui.credits = null; } // the plan belongs to the account
-  ui.account = { user: null, checked: true }; ui.dlg.account = undefined;
+  ui.account = { user: null, checked: true, confirmed: true }; ui.dlg.account = undefined; ui.dlg.settings = undefined;
+  rememberSignedIn(false);
   (window as unknown as { google?: { accounts?: { id?: Gsi } } }).google?.accounts?.id?.disableAutoSelect();
   save(); emit();
 }
 export async function logoutAccount() {
-  if (!(await confirmAsk({ title: "Sign out?", message: "Your chats stay in this browser. They stop syncing until you sign in again.", ok: "Sign out" }))) return;
+  if (!(await confirmAsk({ title: "Sign out?", message: "Your chats are saved to your account and will be here when you sign in again.", ok: "Sign out" }))) return;
+  if (!(await flushSync()) && !(await confirmAsk({ title: "Some changes haven't synced", danger: true, ok: "Sign out anyway",
+    message: "Your latest changes couldn't be saved to your account (check your connection). Signing out now removes them from this browser." }))) return;
   try { await api("/api/auth/logout", {}); } catch { /* the session is forgotten here either way */ }
-  forgetOnDevice(); toast("Signed out");
+  forgetOnDevice(); await clearLocalData(); toast("Signed out");
 }
 export async function deleteAccount() {
   const email = ui.account.user?.email; if (!email) return;
   const typed = await ask({ title: "Delete your account?", danger: true, ok: "Delete account",
-    message: "This deletes your Perri sign-in and every chat and setting synced to it. It can't be undone. Chats in this browser stay.",
+    message: "This deletes your Perri sign-in and every chat and setting synced to it, and signs you out of this browser. It can't be undone.",
     input: { label: `Type your email (${email}) to confirm`, mustEqual: email } });
   if (typed == null) return;
-  try { await api("/api/account", {}, "DELETE"); forgetOnDevice(); toast("Your account and synced data were deleted"); }
+  try { await api("/api/account", {}, "DELETE"); forgetOnDevice(); await clearLocalData(); toast("Your account and synced data were deleted"); }
   catch (e) { toast((e as Error).message); }
 }

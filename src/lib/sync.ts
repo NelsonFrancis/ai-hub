@@ -142,3 +142,15 @@ export function stopSync() {
   kvSet("sync", null); ui.sync = { state: "off", at: 0 };
 }
 export const syncNowManual = () => syncNow(true);
+/** Before signing out: upload everything now. true when it all reached the server (false offline, on errors or after the timeout). */
+export async function flushSync(timeoutMs = 10_000) {
+  if (!meta) return true;
+  if (navigator.onLine === false || store.S.offline) return false;
+  const done = (async () => {
+    clearTimeout(debounce);
+    for (let t = 0; running && t < 100; t++) await new Promise(r => setTimeout(r, 100)); // a sync already under way
+    await syncNow(true);
+    return ui.sync.state === "ok";
+  })();
+  return Promise.race([done, new Promise<boolean>(r => setTimeout(() => r(false), timeoutMs))]);
+}
