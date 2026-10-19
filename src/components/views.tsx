@@ -105,7 +105,7 @@ function VideoCard({ m, i }: { m: Message; i: number }) {
         ? <div className="vc-missing"><span>This video was made {v.jobId ? "on another device or its file was cleared here" : "elsewhere"}.</span>
             <button type="button" className="btn" disabled={loading} onClick={async () => { setLoading(true); await A.fetchVideo(cid, i); setLoading(false); }}>{loading ? "Loading…" : "Load video"}</button></div>
         : <div className="vc-missing"><span>Loading video…</span></div>}
-      <div className="vc-foot"><span>{v.duration} s · {v.resolution} · {v.aspectRatio}{v.cost != null ? ` · ${v.cost.toFixed(2)}` : ""}</span>
+      <div className="vc-foot"><span>{v.duration} s · {v.resolution} · {v.aspectRatio}</span>
         {url && <a className="act" href={url} download={`perri-video-${(v.jobId || "clip").slice(0, 10)}.mp4`}><Icon n="down" />Download</a>}</div>
     </div>);
 }
@@ -121,7 +121,7 @@ const MessageView = memo(function MessageView({ m, i, last }: { m: Message; i: n
   if (m.role === "multi") return (
     <div className={`multi n${m.items?.length || 0}`}>{(m.items || []).map((it, j) => { const r = resolve(it.bot); return (
       <div key={j} className={`mcard ${m.chosen === j ? "chosen" : ""}`} style={{ ["--c" as string]: r.color }}>
-        <div className="h"><Avatar r={r} size="sm" /><b>{r.name}</b>{!it.streaming && !it.error && it.ms ? <span className="badge">{(it.ms / 1000).toFixed(1)}s</span> : null}<small>{it.cost ? "$" + it.cost.toFixed(4) : ""}</small></div>
+        <div className="h"><Avatar r={r} size="sm" /><b>{r.name}</b>{!it.streaming && !it.error && it.ms ? <span className="badge">{(it.ms / 1000).toFixed(1)}s</span> : null}</div>
         <Body m={it} id={`b${i}_${j}`} /><Made atts={it.atts} /><Sources s={it.sources} web={it.web} streaming={it.streaming} />
         {!it.streaming && <div className="row"><button className="pick" data-choose={`${i}_${j}`} onClick={() => A.chooseItem(i, j)}>{m.chosen === j ? "Continuing with this" : "Continue with this"}</button><button className="act" data-copy={`${i}_${j}`} aria-label="Copy" onClick={() => copy(it.content)}><Icon n="copy" /></button></div>}
       </div>); })}</div>);
@@ -130,7 +130,7 @@ const MessageView = memo(function MessageView({ m, i, last }: { m: Message; i: n
   return (
     <div className={`m-ai ${last ? "last" : ""}`} style={{ ["--c" as string]: r.color }}><Avatar r={r} />
       <div className="body-wrap" style={{ minWidth: 0 }}>
-        <div className="head"><b>{r.name}</b>{r.kind === "bot" && <small>{shortName(m.model)}</small>}{md && <span className="modetag">{md.icon} {md.name}</span>}{m.cost ? <small>${m.cost.toFixed(4)}</small> : null}</div>
+        <div className="head"><b>{r.name}</b>{r.kind === "bot" && <small>{shortName(m.model)}</small>}{md && <span className="modetag">{md.icon} {md.name}</span>}</div>
         <Body m={m} id={`b${i}`} /><Made atts={m.atts} /><Sources s={m.sources} web={m.web} streaming={m.streaming} />{m.video && <VideoCard m={m} i={i} />}
         {!m.streaming && <div className="acts">
           {m.versions && m.versions.length > 1 && <span className="vers"><button data-ver={`${i}_-1`} disabled={m.vi === 0} aria-label="Previous version" onClick={() => A.showVersion(i, -1)}>‹</button>{(m.vi || 0) + 1}/{m.versions.length}<button data-ver={`${i}_1`} disabled={m.vi === m.versions.length - 1} aria-label="Next version" onClick={() => A.showVersion(i, 1)}>›</button></span>}
