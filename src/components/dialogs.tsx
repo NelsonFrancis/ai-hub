@@ -4,7 +4,7 @@ import { useStore, ui, emit, chat, store } from "../lib/state";
 import { resolve, MODELS, MODEL_MAP, LOCAL, LABS, labOf, newestOf, modeOf, sectorOf } from "../lib/catalog";
 import * as A from "../lib/actions";
 import { VIDEO_WRITER } from "../lib/media";
-import { Avatar, Dialog } from "./ui";
+import { Avatar, Dialog, ModeIcon } from "./ui";
 import * as B from "../lib/billing";
 import { planLine } from "./billing";
 
@@ -71,7 +71,7 @@ export function ModeDialog() {
           {ms.map(m => { const best = m.best ? newestOf(m.best) : null; return (
             <div key={m.id} className="mrow-wrap" style={{ display: "flex", alignItems: "center" }}>
               <button className="mrow" data-mode={m.id} aria-current={m.id === cur} onClick={() => { ui.dlg.mode = undefined; A.setMode(m.id); }}>
-                <span className="modeic" style={{ ["--mc" as string]: m.color }}>{m.icon}</span>
+                <span className="modeic" style={{ ["--mc" as string]: m.color }}><ModeIcon m={m} /></span>
                 <span style={{ minWidth: 0 }}><span className="nm">{m.name}</span><span className="ds">{m.desc}</span>
                   {m.portable && <span className="portable">🧩 Portable · works on any model</span>}{best && <span className="best">Works especially well with {best.name}</span>}</span></button>
               {m.custom && <button className="act" data-editskill={m.id} aria-label={`Edit ${m.name}`} onClick={() => { ui.dlg.mode = undefined; ui.dlg.skill = { id: m.id }; emit(); }}>Edit</button>}

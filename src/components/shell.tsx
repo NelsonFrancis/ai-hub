@@ -3,7 +3,7 @@ import { PALETTES } from "../data";
 import { useStore, ui, emit, chat, isMac } from "../lib/state";
 import { resolve, MODEL_MAP, LOCAL, modeOf, sectorOf } from "../lib/catalog";
 import * as A from "../lib/actions";
-import { Avatar, Icon } from "./ui";
+import { Avatar, Icon, ModeIcon } from "./ui";
 import { planLine } from "./billing";
 import { Logo } from "./logo";
 import { AccountButton } from "./account";
@@ -59,7 +59,7 @@ function RouteCard() {
   const rec = u.route.rec!; const r = resolve(rec.model), md = modeOf(rec.mode), alt = rec.alt && MODEL_MAP.has(rec.alt) ? resolve(rec.alt) : null;
   return (
     <div className="route" id="routeCard"><div className="rt">✦ Best match for this task</div>
-      <div className="pick"><Avatar r={r} size="sm" />{r.name} <span className="plus">+</span> <span className="modeic" style={{ ["--mc" as string]: md.color, width: 22, height: 22, fontSize: 13 }}>{md.icon}</span>{md.name}</div>
+      <div className="pick"><Avatar r={r} size="sm" />{r.name} <span className="plus">+</span> <span className="modeic" style={{ ["--mc" as string]: md.color, width: 22, height: 22, fontSize: 13 }}><ModeIcon m={md} /></span>{md.name}</div>
       <div className="why">{rec.why}</div>
       <div className="row"><button type="button" className="btn primary" data-route="use" onClick={() => A.applyRoute("use")}>Use &amp; send</button>
         {alt && <button type="button" className="btn" data-route="alt" onClick={() => A.applyRoute("alt")}>Use {alt.name} instead</button>}
@@ -102,7 +102,7 @@ export function Composer() {
         </div>
         <div className="selrow">
           <button type="button" className="sel" id="modelSel" aria-label="Choose AI model" style={{ ["--c" as string]: r.color }} onClick={() => A.openPicker("switch")}><Avatar r={r} /><span className="txt"><span className="lab">AI model</span><span className="val">{r.name}</span></span><span className="chev">▼</span></button>
-          <button type="button" className="sel" id="modeSel" aria-label="Choose a skill" style={{ ["--c" as string]: md.color }} onClick={() => { if (!A.navigationReady()) return; ui.dlg.mode = { q: "", sector: "all" }; emit(); }}><span className="modeic" style={{ ["--mc" as string]: md.color }}>{md.icon}</span><span className="txt"><span className="lab">{md.sector === "mine" ? "Your skill" : sectorOf(md.sector)[1]}</span><span className="val">{md.name}</span></span><span className="chev">▼</span></button>
+          <button type="button" className="sel" id="modeSel" aria-label="Choose a skill" style={{ ["--c" as string]: md.color }} onClick={() => { if (!A.navigationReady()) return; ui.dlg.mode = { q: "", sector: "all" }; emit(); }}><span className="modeic" style={{ ["--mc" as string]: md.color }}><ModeIcon m={md} /></span><span className="txt"><span className="lab">{md.sector === "mine" ? "Your skill" : sectorOf(md.sector)[1]}</span><span className="val">{md.name}</span></span><span className="chev">▼</span></button>
         </div>
         <RouteCard />
         <Chips />

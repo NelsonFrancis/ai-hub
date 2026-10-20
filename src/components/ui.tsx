@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import type { Resolved } from "../types";
 import { labOf } from "../lib/catalog";
 
@@ -39,6 +39,19 @@ const PATHS = {
 } as const;
 export type IconName = keyof typeof PATHS;
 export const Icon = ({ n }: { n: IconName }) => <svg viewBox="0 0 24 24" aria-hidden="true">{PATHS[n]}</svg>;
+/** Colourful person (blue → violet gradient) for the plain "General assistant" skill. */
+function UserBadge() {
+  const g = useId().replace(/:/g, "");
+  return (
+    <svg className="user-badge" viewBox="0 0 24 24" aria-hidden="true">
+      <defs><linearGradient id={g} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#3B82F6" /><stop offset=".55" stopColor="#8B5CF6" /><stop offset="1" stopColor="#EC4899" /></linearGradient></defs>
+      <circle cx="12" cy="8" r="4.2" fill={`url(#${g})`} />
+      <path d="M3.8 21a8.2 8.2 0 0 1 16.4 0z" fill={`url(#${g})`} />
+    </svg>
+  );
+}
+/** A skill's icon: the plain "General assistant" gets a colourful person icon, every other skill keeps its emoji. */
+export const ModeIcon = ({ m }: { m: { id: string; icon: string } }) => (m.id === "general" ? <UserBadge /> : <>{m.icon}</>);
 
 /** Native <dialog> kept in sync with React state; Escape and backdrop clicks close it. */
 export function Dialog({ id, open, onClose, className, label, labelledBy, children }: { id: string; open: boolean; onClose: () => void; className?: string; label?: string; labelledBy?: string; children: ReactNode }) {
