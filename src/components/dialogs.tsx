@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PALETTES, SECTORS, MODES } from "../data";
 import { useStore, ui, emit, chat, store } from "../lib/state";
 import { resolve, MODELS, MODEL_MAP, LOCAL, LABS, labOf, newestOf, modeOf, sectorOf } from "../lib/catalog";
+import { pickPopular } from "../lib/popular";
 import * as A from "../lib/actions";
 import { VIDEO_WRITER } from "../lib/media";
 import { Avatar, Dialog, ModeIcon } from "./ui";
@@ -21,8 +22,7 @@ export function PickerDialog() {
     const out: [string, string[]][] = [];
     if (LOCAL.length) out.push(["🦙 On this device · free & offline", LOCAL.map(m => m.id)]);
     const rec = S.recent.filter(r => MODEL_MAP.has(r) && !r.startsWith("local/")).slice(0, 5); if (rec.length) out.push(["Recent", rec]);
-    const top: string[] = []; for (const lab of ["openai", "anthropic", "google", "x-ai", "deepseek", "perplexity"]) { const m = newestOf(lab); if (m) top.push(m.id); const m2 = MODELS.filter(x => labOf(x.id) === lab && !x.id.includes(":") && x.id !== m?.id).sort((a, b) => b.created - a.created)[0]; if (m2) top.push(m2.id); }
-    out.push(["Newest from each lab", top]); return out;
+    out.push(["Most popular", pickPopular(MODELS)]); return out;
   }, [p, S.offline, S.recent, MODELS.length]); // eslint-disable-line
   const search = useRef<HTMLInputElement>(null);
   useEffect(() => { if (p && matchMedia("(pointer:fine)").matches) setTimeout(() => search.current?.focus(), 0); }, [!!p]); // eslint-disable-line
