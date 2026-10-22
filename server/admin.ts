@@ -31,6 +31,24 @@ const weekStart = (ms: number) => { const d = new Date(ms); const day = (d.getUT
 const monthKey = (ms: number) => new Date(ms).toISOString().slice(0, 7);
 const renewing = (s: SubRow) => s.status === "active" && !s.cancelAtEnd;
 
+/* ---------- revenue per day for one month (UTC days, like every other figure here) ---------- */
+export function revenueDaily(snap: Snap, now: number, month?: string | null) {
+  const cur = monthKey(now), first = snap.payments.reduce((a, p) => Math.min(a, t(p.paidAt) || a), now);
+  const key = month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month) && month <= cur ? month : cur;
+  const [y, m] = key.split("-").map(Number), start = Date.UTC(y, m - 1, 1), daysIn = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const days = Array.from({ length: daysIn }, (_, k) => ({ day: new Date(start + k * DAY).toISOString().slice(0, 10), byCurrency: {} as Money }));
+  const total: Money = {};
+  for (const p of snap.payments) {
+    const at = t(p.paidAt); if (at < start || at >= start + daysIn * DAY) continue;
+    const net = p.amount - (p.refunded?.amount || 0), d = days[Math.floor((at - start) / DAY)];
+    add(d.byCurrency, p.currency, net); add(total, p.currency, net);
+  }
+  // months to choose from: the first month with a payment (or 12 months back, whichever is earlier) up to this month, newest first
+  const months: string[] = [];
+  for (let k = 0, from = Math.min(monthStart(first), monthStart(now, 11)); ; k++) { const ms = monthStart(now, k); if (ms < from || k > 120) break; months.push(monthKey(ms)); }
+  return { month: key, days, total, months };
+}
+
 /* ---------- overview ---------- */
 export function overview(snap: Snap, now: number) {
   const live = snap.users.filter(u => !u.deletedAt);
@@ -264,6 +282,7 @@ export async function adminRequest(d: AppDeps, token: string | undefined, path: 
   if (path === "users") return listUsers(snap, q);
   if (path === "costs") return { ...costs(snap, await usageRows(d, snap), now), openRouterBalanceUsd: await readBalance(d) };
   if (path === "growth") return growth(snap, now);
+  if (path === "revenue-daily") return revenueDaily(snap, now, q.get("month"));
   if (path.startsWith("users/")) return userDetail(d, snap, decodeURIComponent(path.slice(6)));
   if (path === "subscriptions") return listSubs(snap, q);
   if (path === "payments") return listPayments(snap, q);

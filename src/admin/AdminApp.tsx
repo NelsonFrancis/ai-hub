@@ -93,14 +93,44 @@ function ActionForm({ f, close }: { f: FormSpec; close: () => void }) {
 const Stat = ({ label, value, sub, warn }: { label: string; value: ReactNode; sub?: ReactNode; warn?: boolean }) =>
   <div className={`admin-stat ${warn ? "warn" : ""}`}><span>{label}</span><b>{value}</b>{sub && <small>{sub}</small>}</div>;
 const Loading = ({ err }: { err?: string }) => <p className="admin-muted">{err || "Loading…"}</p>;
-function Bars({ points, label }: { points: { x: string; y: number }[]; label: string }) {
-  const max = Math.max(1, ...points.map(p => p.y)), W = 560, H = 140, bw = W / points.length;
-  return <figure className="admin-chart"><figcaption>{label}</figcaption>
-    <svg viewBox={`0 0 ${W} ${H + 22}`} role="img" aria-label={label}>
-      {points.map((p, k) => { const h = Math.round((p.y / max) * H); return <g key={p.x}>
-        <rect x={k * bw + 4} y={H - h} width={bw - 8} height={Math.max(h, 1)} rx="3"><title>{`${p.x}: ${n(p.y)}`}</title></rect>
-        {(k % 2 === 0 || points.length <= 6) && <text x={k * bw + bw / 2} y={H + 16} textAnchor="middle">{p.x}</text>}</g>; })}
+/* Chart labels: the month in words on the first line, the dates (or year) on the second — under every bar. */
+const MON = (d: Date) => d.toLocaleString("en", { month: "short", timeZone: "UTC" });
+/** A week starting on an ISO date (yyyy-mm-dd): "Oct" / "12–18", or "Sep–Oct" / "28–4" when it spans two months. */
+function weekLabel(iso: string) {
+  const a = new Date(iso + "T00:00:00Z"), b = new Date(a.getTime() + 6 * 86_400_000), same = a.getUTCMonth() === b.getUTCMonth();
+  return { l1: same ? MON(a) : `${MON(a)}–${MON(b)}`, l2: `${a.getUTCDate()}–${b.getUTCDate()}`,
+    full: `${MON(a)} ${a.getUTCDate()} – ${same ? "" : MON(b) + " "}${b.getUTCDate()}, ${b.getUTCFullYear()}` };
+}
+/** A day (yyyy-mm-dd): "12" / "Mon". */
+function dayLabel(iso: string) {
+  const d = new Date(iso + "T00:00:00Z");
+  return { l1: String(d.getUTCDate()), l2: d.toLocaleString("en", { weekday: "short", timeZone: "UTC" }), full: d.toLocaleString("en", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) };
+}
+/** A month key (yyyy-mm): "Oct" / "2026". */
+function monthLabel(key: string) {
+  const d = new Date(key + "-01T00:00:00Z");
+  return { l1: MON(d), l2: String(d.getUTCFullYear()), full: `${MON(d)} ${d.getUTCFullYear()}` };
+}
+function Bars({ points, label, fmt = n, W = 560, extra, className = "" }: { points: { key: string; y: number; l1: string; l2: string; full: string }[]; label: string; fmt?: (y: number) => string; W?: number; extra?: ReactNode; className?: string }) {
+  const max = Math.max(1, ...points.map(p => p.y)), H = 140, bw = W / points.length;
+  return <figure className={`admin-card admin-chart ${className}`}><figcaption><span>{label}</span>{extra}</figcaption>
+    <svg viewBox={`0 0 ${W} ${H + 34}`} role="img" aria-label={label}>
+      {points.map((p, k) => { const h = Math.round((p.y / max) * H), cx = k * bw + bw / 2; return <g key={p.key}>
+        <rect x={k * bw + 4} y={H - h} width={bw - 8} height={Math.max(h, 1)} rx="3"><title>{`${p.full}: ${fmt(p.y)}`}</title></rect>
+        <text x={cx} y={H + 15} textAnchor="middle" className="l1">{p.l1}</text>
+        <text x={cx} y={H + 28} textAnchor="middle">{p.l2}</text></g>; })}
     </svg></figure>;
+}
+/* Revenue per day for the chosen month (INR bars; other currencies are listed in the total). */
+interface DailyData { month: string; days: { day: string; byCurrency: Money }[]; total: Money; months: string[] }
+function RevenueDaily() {
+  const [month, setMonth] = useState("");
+  const { data: d, err } = useData<DailyData>(`revenue-daily${month ? `?month=${month}` : ""}`);
+  if (!d) return <div className="admin-card admin-chart wide"><Loading err={err} /></div>;
+  const pick = <label className="admin-month">Month <select value={d.month} onChange={e => setMonth(e.target.value)}>
+    {d.months.map(m => <option key={m} value={m}>{monthLabel(m).full}</option>)}</select></label>;
+  return <Bars className="wide" W={1120} label={`Revenue per day (INR) · ${monthLabel(d.month).full} · total ${money(d.total)}`} fmt={y => "₹" + n(y)} extra={pick}
+    points={d.days.map(x => ({ key: x.day, y: x.byCurrency.INR || 0, ...dayLabel(x.day) }))} />;
 }
 function Pager({ page, pages, set }: { page: number; pages: number; set: (p: number) => void }) {
   return pages > 1 ? <div className="admin-pager"><button className="btn" disabled={page <= 1} onClick={() => set(page - 1)}>Previous</button><span>Page {page} of {pages}</span><button className="btn" disabled={page >= pages} onClick={() => set(page + 1)}>Next</button></div> : null;
@@ -131,9 +161,10 @@ function Overview() {
       <Stat label="Revenue this month (net)" value={money(d.revenue.thisMonth)} sub={`Last month ${money(d.revenue.lastMonth)}${Object.keys(d.revenue.refundsThisMonth).length ? ` · refunds ${money(d.revenue.refundsThisMonth)}` : ""}`} />
       <Stat label="OpenRouter balance" value={bal == null ? "—" : `$${bal.toFixed(2)}`} sub={bal != null && bal < 5 ? "Low — top up at openrouter.ai" : "Shared by every plan"} warn={bal != null && bal < 5} />
     </section>
-    <section className="admin-card admin-charts">
-      <Bars label="Sign-ups per week" points={d.signupsWeekly.map(w => ({ x: w.week.slice(5), y: w.count }))} />
-      <Bars label="Revenue per month (INR)" points={d.revenueMonthly.map(m => ({ x: m.month.slice(2), y: inr(m.byCurrency) }))} />
+    <section className="admin-charts">
+      <Bars label="Sign-ups per week" points={d.signupsWeekly.map(w => ({ key: w.week, y: w.count, ...weekLabel(w.week) }))} />
+      <Bars label="Revenue per month (INR)" fmt={y => "₹" + n(y)} points={d.revenueMonthly.map(m => ({ key: m.month, y: inr(m.byCurrency), ...monthLabel(m.month) }))} />
+      <RevenueDaily />
     </section>
     <section className="admin-grid">
       <div className="admin-card"><h3>Revenue by type (all time)</h3><dl>

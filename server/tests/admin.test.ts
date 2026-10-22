@@ -129,3 +129,22 @@ test("admin: user, subscription and payment lists filter, search and page; user 
     assert.match(await (await w.admin("export?type=payments", boss.cookie)).text(), /pay_P0000001/);
   } finally { w.close(); }
 });
+
+test("revenue per day: every day of the chosen month, net of refunds, with the months to pick from", async () => {
+  const { revenueDaily } = await import("../admin");
+  const pay = (id: string, at: string, amount: number, currency: "INR" | "USD" = "INR", refunded?: number) =>
+    ({ _id: id, subscriptionId: "s" + id, email: "a@b.c", packageId: "starter", amount, currency, kind: "first" as const, paidAt: new Date(at), ...(refunded ? { refunded: { amount: refunded, at: new Date(at), refundIds: ["r"] } } : {}) });
+  const snap = { users: [], subs: [], payments: [pay("1", "2026-10-03T10:00:00Z", 499), pay("2", "2026-10-03T23:59:00Z", 1499, "INR", 499), pay("3", "2026-10-31T05:00:00Z", 8, "USD"), pay("4", "2026-09-15T00:00:00Z", 499)] };
+  const now = Date.parse("2026-10-22T12:00:00Z");
+  const oct = revenueDaily(snap, now);
+  assert.equal(oct.month, "2026-10"); assert.equal(oct.days.length, 31);
+  assert.deepEqual(oct.days[2], { day: "2026-10-03", byCurrency: { INR: 1499 } }); // 499 + (1499 − 499 refunded)
+  assert.deepEqual(oct.days[30].byCurrency, { USD: 8 });
+  assert.deepEqual(oct.total, { INR: 1499, USD: 8 });
+  assert.equal(oct.months[0], "2026-10"); assert.ok(oct.months.includes("2025-11"));
+  const sep = revenueDaily(snap, now, "2026-09");
+  assert.equal(sep.days.length, 30); assert.deepEqual(sep.total, { INR: 499 });
+  assert.equal(revenueDaily(snap, now, "2027-01").month, "2026-10"); // future or junk → this month
+  assert.equal(revenueDaily(snap, now, "nope").month, "2026-10");
+  assert.equal(revenueDaily(snap, now, "2026-02").days.length, 28);
+});
