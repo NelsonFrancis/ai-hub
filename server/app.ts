@@ -18,6 +18,8 @@ export interface AppOptions {
   distDir: string;
   /** Mark cookies Secure (always true in production, where the site is HTTPS). */
   secureCookies: boolean;
+  /** Trust the hosting edge's visitor-IP headers (CF-Connecting-IP / True-Client-IP). On in production on Render. */
+  trustProxy?: boolean;
   /** Without an email service, log sign-in codes to the console instead (local development only). */
   devEmail?: boolean;
   health?: () => Promise<unknown>;
@@ -37,8 +39,30 @@ async function readBody(req: IncomingMessage, limit: number) {
 }
 const parseJson = (raw: string) => { try { return JSON.parse(raw || "{}"); } catch { throw new core.HttpError(400, "Invalid request."); } };
 const cookies = (req: IncomingMessage) => Object.fromEntries((req.headers.cookie || "").split(";").map(p => p.trim().split("=")).filter(p => p.length === 2).map(([k, v]) => [k, decodeURIComponent(v)]));
-/** Render (and most hosts) put the visitor's address first in X-Forwarded-For. */
-const clientIp = (req: IncomingMessage) => String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() || req.socket.remoteAddress || "";
+/** The visitor's address. On Render the edge (Cloudflare) sets CF-Connecting-IP / True-Client-IP itself, overwriting anything a
+    visitor sends, so those can be trusted; the FIRST X-Forwarded-For entry can be anything the visitor typed, so it is never used.
+    Without a trusted edge (local, tests) the last X-Forwarded-For hop — added by the nearest proxy — or the socket address is used. */
+export function clientIp(req: IncomingMessage, trustEdge: boolean) {
+  const h = (n: string) => String(req.headers[n] || "").trim();
+  if (trustEdge) { const edge = h("cf-connecting-ip") || h("true-client-ip"); if (edge) return edge; }
+  const hops = h("x-forwarded-for").split(",").map(s => s.trim()).filter(Boolean);
+  return hops[hops.length - 1] || req.socket?.remoteAddress || "";
+}
+
+/** In-memory fixed-window limiter for the per-request checks (cheap: no database round trip). Perri runs one server
+    instance, so memory is the right place; the counts simply restart if the server does. */
+export function memoryLimiter(now: () => number = Date.now) {
+  const hits = new Map<string, { slot: number; n: number }>();
+  let sweep = 0;
+  return (key: string, max: number, windowSec: number) => {
+    const t = now(), w = windowSec * 1000, slot = Math.floor(t / w), k = key + "|" + windowSec;
+    if (t - sweep > 60_000) { sweep = t; for (const [x, v] of hits) if (v.slot < Math.floor(t / (Number(x.split("|").pop()) * 1000))) hits.delete(x); }
+    const e = hits.get(k); const n = e && e.slot === slot ? e.n + 1 : 1; hits.set(k, { slot, n });
+    if (n > max) throw new core.HttpError(429, "Too many requests. Please slow down and try again in a moment.", Math.max(1, Math.ceil(((slot + 1) * w - t) / 1000)));
+  };
+}
+/** Requests per minute per IP across all of /api/ — a safety net against floods, far above what a person (or sync) uses. */
+export const API_PER_MINUTE = 600;
 
 async function send(res: ServerResponse, r: Response, extra: Record<string, string> = {}) {
   const headers: Record<string, string | string[]> = { ...SECURITY_HEADERS, ...extra };
@@ -59,6 +83,9 @@ export function createApp(d: AppDeps, o: AppOptions) {
   /** param: the id in /api/video/:id · stream: a route's binary answer (sent as is, not as JSON) */
   type Ctx = { req: IncomingMessage; url: URL; ip: string; body: () => Promise<unknown>; raw: () => Promise<string>; user: () => Promise<User | null>; setCookie: (c: string) => void; param: string; stream?: Response };
   const needUser = async (c: Ctx) => { const u = await c.user(); if (!u) throw new core.HttpError(401, "Please sign in first."); return u; };
+  const limit = memoryLimiter(d.now);
+  /** Signed-in user, at most `max` calls per window for this route. */
+  const userLimited = async (c: Ctx, route: string, max: number, windowSec: number) => { const u = await needUser(c); limit(`u:${route}:${u.id}`, max, windowSec); return u; };
   const login = async (c: Ctx, s: { token: string; user: unknown }) => { c.setCookie(sessionCookie(s.token, auth.SESSION_DAYS * 86400)); return auth.me(deps, await auth.userFromSession(deps, s.token)); };
 
   const routes: Record<string, (c: Ctx) => Promise<unknown>> = {
@@ -67,15 +94,15 @@ export function createApp(d: AppDeps, o: AppOptions) {
     // billing (Razorpay)
     // video (Claude Opus 5.5 writes the shot in chat, Wan 3.0 renders it)
     "POST /api/video": async c => handleCreateVideo(deps, (await needUser(c)).id, await c.body()),
-    "GET /api/video/:id": async c => handleVideoStatus(deps, (await needUser(c)).id, c.param),
+    "GET /api/video/:id": async c => handleVideoStatus(deps, (await userLimited(c, "video-status", 120, 60)).id, c.param),
     "GET /api/video/:id/content": async c => { c.stream = await videoContent(deps, (await needUser(c)).id, c.param); return null; },
     "POST /api/topup/order": async c => handleTopupOrder(deps, (await needUser(c)).id, await c.body(), c.ip),
     "POST /api/topup/verify": async c => handleTopupVerify(deps, (await needUser(c)).id, await c.body()),
-    "GET /api/referral": async c => handleReferralStatus(deps, (await needUser(c)).id),
-    "POST /api/plan/cancel": async c => core.handleCancel(deps, (await needUser(c)).id, await c.body()),
+    "GET /api/referral": async c => handleReferralStatus(deps, (await userLimited(c, "referral", 60, 3600)).id),
+    "POST /api/plan/cancel": async c => core.handleCancel(deps, (await userLimited(c, "cancel", 20, 3600)).id, await c.body()),
     "POST /api/subscribe": async c => { const u = await needUser(c); return core.handleSubscribe(deps, await c.body(), c.ip, u.id, u.email); },
     "POST /api/activate": async c => core.handleActivate(deps, await c.body(), c.ip),
-    "POST /api/restore": async c => core.handleRestore(deps, await c.body(), c.ip),
+    "POST /api/restore": async c => core.handleRestore(deps, await c.body(), c.ip, await c.user()),
     "POST /api/status": async c => core.handleStatus(deps, await c.body()),
     "POST /api/razorpay-webhook": async c => core.handleWebhook(deps, await c.raw(), String(c.req.headers["x-razorpay-signature"] || "")),
     // accounts
@@ -84,12 +111,12 @@ export function createApp(d: AppDeps, o: AppOptions) {
     "POST /api/auth/email/verify": async c => login(c, await auth.verifyEmailLogin(deps, await c.body(), c.ip)),
     "POST /api/auth/google": async c => login(c, await auth.googleLogin(deps, await c.body(), c.ip)),
     "POST /api/trial/start": async c => { const u = await c.user(); if (!u) throw new core.HttpError(401, "Please sign in first."); return startTrial(deps, u, await c.body(), c.ip); },
-    "POST /api/trial/use": async c => { const u = await c.user(); if (!u) throw new core.HttpError(401, "Please sign in first."); return useTrial(deps, u, await c.body()); },
+    "POST /api/trial/use": async c => useTrial(deps, await userLimited(c, "trial-use", 30, 60), await c.body()),
     "POST /api/auth/facebook": async c => login(c, await auth.facebookLogin(deps, await c.body(), c.ip)),
     "POST /api/auth/logout": async c => { signOutCookies(c); return auth.logout(deps, sessionToken(c.req)); },
-    "DELETE /api/account": async c => { const r = await auth.deleteAccount(deps, await needUser(c)); signOutCookies(c); return r; },
+    "DELETE /api/account": async c => { const r = await auth.deleteAccount(deps, await userLimited(c, "delete-account", 5, 3600)); signOutCookies(c); return r; },
     // sync
-    "POST /api/sync": async c => handleSync(deps, (await needUser(c)).id, await c.body()),
+    "POST /api/sync": async c => handleSync(deps, (await userLimited(c, "sync", 240, 60)).id, await c.body()),
   };
 
   async function serveStatic(res: ServerResponse, pathname: string) {
@@ -125,11 +152,21 @@ export function createApp(d: AppDeps, o: AppOptions) {
   }
 
   return async function handle(req: IncomingMessage, res: ServerResponse) {
+    if (o.secureCookies) res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains"); // HTTPS only from now on (production)
     const url = new URL(req.url || "/", "http://local");
     const method = req.method || "GET";
     if (!url.pathname.startsWith("/api/")) {
       if (method !== "GET" && method !== "HEAD") { res.writeHead(405, SECURITY_HEADERS); res.end(); return; }
       return serveStatic(res, url.pathname);
+    }
+    // safety net: every /api/ call counts against the visitor's IP (Razorpay's signed webhook and the health check don't)
+    const ip = clientIp(req, !!o.trustProxy);
+    if (url.pathname !== "/api/razorpay-webhook" && url.pathname !== "/api/health") {
+      try {
+        limit("ip:" + ip, API_PER_MINUTE, 60);
+        if (url.pathname === "/api/email/unsubscribe") limit("unsub:" + ip, 30, 3600);
+        if (url.pathname.startsWith("/api/admin/")) limit("admin:" + ip, 600, 3600);
+      } catch (e) { return send(res, await core.respond(async () => { throw e; })); }
     }
     if (url.pathname === "/api/email/unsubscribe") return unsubscribe(req, res, url); // signed link from an email (and Gmail's one-click POST)
     if (url.pathname.startsWith("/api/admin/")) { // admin panel: signed-in + ADMIN_EMAILS + recent sign-in (server/admin.ts)
@@ -156,7 +193,7 @@ export function createApp(d: AppDeps, o: AppOptions) {
     const setCookies: string[] = [];
     let raw: string | undefined;
     const c: Ctx = {
-      req, url, ip: clientIp(req), setCookie: x => setCookies.push(x), param: vm?.[1] || "",
+      req, url, ip, setCookie: x => setCookies.push(x), param: vm?.[1] || "",
       raw: async () => (raw ??= await readBody(req, url.pathname === "/api/sync" ? SYNC_LIMIT : BODY_LIMIT)),
       body: async () => parseJson(await c.raw()),
       user: async () => {

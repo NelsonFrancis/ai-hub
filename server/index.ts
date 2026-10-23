@@ -84,7 +84,7 @@ const deps: AppDeps = {
 };
 
 const distDir = process.env.DIST_DIR || "dist";
-const app = createApp(deps, { distDir, secureCookies: production, devEmail: !production, health: db.ping });
+const app = createApp(deps, { distDir, secureCookies: production, trustProxy: production, devEmail: !production, health: db.ping });
 const port = Number(env.PORT) || 8080;
 const server = createServer((req, res) => { app(req, res).catch(e => { console.error("[perri]", e); if (!res.headersSent) res.writeHead(500); res.end(); }); });
 server.on("error", (e: NodeJS.ErrnoException) => {

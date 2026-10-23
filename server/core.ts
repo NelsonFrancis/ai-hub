@@ -46,7 +46,7 @@ export interface SubRecord {
   /** The key's OpenRouter usage (USD) when this billing month started — this month's AI cost = usage − this. */
   periodStartUsage?: number;
 }
-export class HttpError extends Error { constructor(public status: number, msg: string) { super(msg); } }
+export class HttpError extends Error { constructor(public status: number, msg: string, public retryAfter?: number) { super(msg); } }
 const now = (d: Deps) => (d.now ? d.now() : Date.now());
 
 /* ---------- crypto helpers ---------- */
@@ -124,11 +124,12 @@ const paymentRow = (d: Deps, s: SubRecord, paymentId: string, kind: PaymentRow["
   _id: paymentId, subscriptionId: s.subscriptionId, ...(s.userId ? { userId: s.userId } : {}), email: s.email, packageId: s.packageId,
   amount: amount ?? subRow(s).price, currency: (isCurrency(currency) ? currency : subRow(s).currency), kind, paidAt: new Date(now(d)) });
 
-/** Simple per-IP rate limit (per hour) to slow down abuse of public endpoints. */
-export async function rateLimit(d: Deps, ip: string, bucket: string, max: number) {
-  const k = `rl:${bucket}:${createHash("sha256").update(ip || "unknown").digest("hex").slice(0, 16)}:${Math.floor(now(d) / 3_600_000)}`;
-  const n = ((await d.store.get<number>(k)) || 0) + 1; await d.store.set(k, n, { ttlSec: 7200 });
-  if (n > max) throw new HttpError(429, "Too many attempts. Please try again in a while.");
+/** Simple rate limit (per hour by default) per IP, user or email, kept in the store so it holds across restarts. */
+export async function rateLimit(d: Deps, ip: string, bucket: string, max: number, windowSec = 3600) {
+  const w = windowSec * 1000, slot = Math.floor(now(d) / w);
+  const k = `rl:${bucket}:${createHash("sha256").update(ip || "unknown").digest("hex").slice(0, 16)}:${windowSec === 3600 ? "" : windowSec + "s:"}${slot}`;
+  const n = ((await d.store.get<number>(k)) || 0) + 1; await d.store.set(k, n, { ttlSec: windowSec * 2 });
+  if (n > max) throw new HttpError(429, "Too many attempts. Please try again in a while.", Math.max(1, Math.ceil(((slot + 1) * w - now(d)) / 1000)));
 }
 
 /** Run `create` exactly once across concurrent requests: others wait for `existing` to appear.
@@ -274,8 +275,10 @@ export async function handleWebhook(d: Deps, rawBody: string, signature: string)
   return { ok: true, ignored: event };
 }
 
-/** Use the plan on another device: email + subscription id from the Razorpay receipt. */
-export async function handleRestore(d: Deps, body: unknown, ip = "") {
+/** Use a plan on this device: email + subscription id from the Razorpay receipt. The plan's key is only handed to its
+    owner — the signed-in account it was bought with (or, for plans bought before accounts, the account with the same email). */
+export async function handleRestore(d: Deps, body: unknown, ip = "", user?: { id: string; email: string } | null) {
+  if (!user) throw new HttpError(401, "Please sign in first.");
   await rateLimit(d, ip, "restore", 10);
   const b = (body || {}) as Record<string, unknown>;
   const email = clean(b.email, 254).toLowerCase(), subscriptionId = clean(b.subscriptionId, 40);
@@ -283,6 +286,7 @@ export async function handleRestore(d: Deps, body: unknown, ip = "") {
   if (!EMAIL.test(email) || !RZP_ID.test(subscriptionId)) throw generic;
   const s = await loadSub(d, subscriptionId);
   if (!s || s.email !== email || !s.keyHash || s.periodsPaid < 1) throw generic;
+  if (s.userId ? s.userId !== user.id : s.email !== user.email.trim().toLowerCase()) throw generic; // someone else's plan: same answer as "not found"
   return customerView(d, s);
 }
 
@@ -359,6 +363,6 @@ export async function respond(fn: () => Promise<unknown>) {
   catch (e) {
     const err = e as HttpError; const status = err instanceof HttpError ? err.status : 500;
     if (status >= 500) console.error("[perri]", err);
-    return Response.json({ error: status >= 500 && !(err instanceof HttpError) ? "Something went wrong. Please try again." : err.message }, { status, headers: { "Cache-Control": "no-store" } });
+    return Response.json({ error: status >= 500 && !(err instanceof HttpError) ? "Something went wrong. Please try again." : err.message }, { status, headers: { "Cache-Control": "no-store", ...(err instanceof HttpError && err.retryAfter ? { "Retry-After": String(err.retryAfter) } : {}) } });
   }
 }

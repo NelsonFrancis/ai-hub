@@ -43,6 +43,12 @@ export async function connectMongo(uri: string, dbName = "aihub") {
       .find({ userId, $or: [{ updated: { $gt: since } }, { updated: since, chatId: { $gt: after } }] }, { projection: { _id: 0, userId: 0 } })
       .sort({ updated: 1, chatId: 1 }).limit(limit).toArray()) as ChatDoc[],
     removeUser: async userId => { await chats.deleteMany({ userId }); },
+    usage: async (userId, ids) => {
+      const size = { $strLenCP: { $ifNull: ["$data", ""] } }, live = { userId, deleted: { $ne: true } };
+      const [tot] = await chats.aggregate<{ n: number; b: number }>([{ $match: live }, { $group: { _id: null, n: { $sum: 1 }, b: { $sum: size } } }]).toArray();
+      const rows = ids.length ? await chats.aggregate<{ chatId: string; s: number }>([{ $match: { ...live, chatId: { $in: ids } } }, { $project: { _id: 0, chatId: 1, s: size } }]).toArray() : [];
+      return { chats: tot?.n || 0, bytes: tot?.b || 0, sizes: Object.fromEntries(rows.map(r => [r.chatId, r.s])) };
+    },
   };
 
   const adminLog: Collection<AdminLogRow> = db.collection("admin_log");

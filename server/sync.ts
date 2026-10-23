@@ -9,10 +9,14 @@ export interface ChatStore {
   /** Docs changed after (since, after), oldest first. `after` breaks ties between docs with the same timestamp. */
   page(userId: string, since: number, after: string, limit: number): Promise<ChatDoc[]>;
   removeUser(userId: string): Promise<void>;
+  /** How much this user has synced (chats not deleted, total data size), plus the current size of the given chats. */
+  usage(userId: string, chatIds: string[]): Promise<{ chats: number; bytes: number; sizes: Record<string, number> }>;
 }
 export interface SyncDeps extends Deps { chats: ChatStore }
 
-export const LIMITS = { chatBytes: 2_000_000, profileBytes: 1_000_000, chatsPerRequest: 200, pageDocs: 100, pageBytes: 6_000_000 };
+export const LIMITS = { chatBytes: 2_000_000, profileBytes: 1_000_000, chatsPerRequest: 200, pageDocs: 100, pageBytes: 6_000_000,
+  /** Per account, so one (free) sign-up can't fill the database. */
+  chatsPerUser: 3000, bytesPerUser: 100_000_000 };
 const CHAT_ID = /^[a-zA-Z0-9_-]{1,64}$/;
 const profileKey = (userId: string) => "profile:" + userId;
 
@@ -44,6 +48,20 @@ export async function handleSync(d: SyncDeps, userId: string, body: unknown) {
     if (typeof b.profile !== "string" || !isJsonObject(b.profile)) throw new HttpError(400, "Invalid profile.");
     if (b.profile.length > LIMITS.profileBytes) throw new HttpError(413, "Your bots and settings are too large to sync.");
     profile = b.profile;
+  }
+
+  // 1b. stay inside the account's storage allowance (uploads that make it smaller — deleting, trimming — always go through)
+  if (writes.length) {
+    const u = await d.chats.usage(userId, writes.map(w => w.chatId));
+    let chatsAfter = u.chats, bytesAfter = u.bytes;
+    for (const w of writes) {
+      const had = u.sizes[w.chatId];
+      if (w.deleted) { if (had !== undefined) { chatsAfter--; bytesAfter -= had; } continue; }
+      if (had === undefined) chatsAfter++;
+      bytesAfter += (w.data?.length || 0) - (had || 0);
+    }
+    if ((chatsAfter > LIMITS.chatsPerUser && chatsAfter > u.chats) || (bytesAfter > LIMITS.bytesPerUser && bytesAfter > u.bytes))
+      throw new HttpError(413, "Your synced chats are full — delete some old chats (or download a backup and clear them) to keep syncing.");
   }
 
   // 2. save the uploads

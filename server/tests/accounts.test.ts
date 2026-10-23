@@ -132,6 +132,21 @@ test("sync: rejects bad uploads without saving any of them", async () => {
   assert.equal(w.d.chats.docs.size, 0);
 });
 
+test("sync: each account has a storage allowance; deleting and trimming always go through", async () => {
+  const w = world(); const keep = { ...LIMITS };
+  try {
+    LIMITS.chatsPerUser = 3; LIMITS.bytesPerUser = 60;
+    await handleSync(w.d, "u1", { chats: [{ id: "a", data: "{}" }, { id: "b", data: "{}" }, { id: "c", data: "{}" }] });
+    await rejects(handleSync(w.d, "u1", { chats: [{ id: "d", data: "{}" }] }), 413); // a 4th chat
+    await handleSync(w.d, "u1", { chats: [{ id: "a", data: JSON.stringify({ v: 2 }) }] }); // editing an existing chat is fine
+    await handleSync(w.d, "u1", { chats: [{ id: "c", deleted: true }, { id: "d", data: "{}" }] }); // swap one out
+    await rejects(handleSync(w.d, "u1", { chats: [{ id: "b", data: JSON.stringify({ x: "y".repeat(60) }) }] }), 413); // over the byte allowance
+    await handleSync(w.d, "u2", { chats: [{ id: "a", data: "{}" }] }); // another account has its own allowance
+    LIMITS.chatsPerUser = 1; // allowance lowered below what's stored: deleting still works
+    await handleSync(w.d, "u1", { chats: [{ id: "d", deleted: true }] });
+  } finally { Object.assign(LIMITS, keep); }
+});
+
 /* ---------- HTTP layer ---------- */
 test("http: login sets an httpOnly cookie, buying and sync need it, and cross-site posts are blocked", async () => {
   const w = world();
@@ -190,7 +205,10 @@ test("http: a signed-in purchase is always billed to the account's email, whatev
     const rec = await w.d.store.get<{ email: string; userId: string }>("sub:" + subscriptionId);
     assert.equal(rec?.email, "me@b.co", "billing email = the signed-in account's email");
     await handleActivate(w.d, { subscriptionId, paymentId: "pay_ACCT0001", signature: hmacHex("rzp_secret", "pay_ACCT0001|" + subscriptionId) });
-    assert.equal((await handleRestore(w.d, { email: "me@b.co", subscriptionId })).email, "me@b.co");
-    await rejects(handleRestore(w.d, { email: "someone.else@b.co", subscriptionId }), 404);
+    const me = { id: rec!.userId, email: "me@b.co" };
+    assert.equal((await handleRestore(w.d, { email: "me@b.co", subscriptionId }, "", me)).email, "me@b.co");
+    await rejects(handleRestore(w.d, { email: "someone.else@b.co", subscriptionId }, "", me), 404);
+    await rejects(handleRestore(w.d, { email: "me@b.co", subscriptionId }, "", { id: "other-user", email: "me@b.co" }), 404); // the plan belongs to an account, not to an email
+    assert.equal((await post("/api/restore", { email: "me@b.co", subscriptionId })).status, 401); // signed out
   } finally { server.close(); }
 });

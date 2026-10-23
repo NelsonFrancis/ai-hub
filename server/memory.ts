@@ -26,5 +26,10 @@ export function memoryChats(): ChatStore & { docs: Map<string, ChatDoc & { userI
       .sort((a, b) => a.updated - b.updated || (a.chatId < b.chatId ? -1 : 1)).slice(0, limit)
       .map(d => ({ chatId: d.chatId, updated: d.updated, ...(d.deleted ? { deleted: true } : { data: d.data }) })),
     removeUser: async userId => { for (const [k, d] of docs) if (d.userId === userId) docs.delete(k); },
+    usage: async (userId, ids) => {
+      let chats = 0, bytes = 0; const sizes: Record<string, number> = {};
+      for (const d of docs.values()) if (d.userId === userId && !d.deleted) { chats++; bytes += d.data?.length || 0; if (ids.includes(d.chatId)) sizes[d.chatId] = d.data?.length || 0; }
+      return { chats, bytes, sizes };
+    },
   };
 }

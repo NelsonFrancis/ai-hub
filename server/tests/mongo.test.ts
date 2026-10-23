@@ -52,6 +52,9 @@ test("mongo chats: sync pages through every chat and keeps users apart", { skip 
   const seen = new Map<string, boolean>(); let cur = { since: 0, after: "" };
   for (let p = 0; p < 20; p++) { const r = await handleSync(d, "u1", cur); r.chats.forEach(c => seen.set(c.chatId, !!c.deleted)); cur = r.next; if (!r.more) break; }
   assert.equal(seen.size, 240); assert.equal(seen.get("c0_0"), true); assert.ok(!seen.has("other"));
+  const u = await db!.chats.usage("u1", ["c0_0", "c0_1", "nope"]);
+  assert.equal(u.chats, 239); assert.ok(u.bytes > 0); assert.deepEqual(Object.keys(u.sizes), ["c0_1"]); // deleted and unknown chats don't count
+  assert.equal(u.sizes.c0_1, JSON.stringify({ n: 1 }).length);
   await db!.chats.removeUser("u1");
   assert.equal((await handleSync(d, "u1", { since: 0 })).chats.length, 0);
 });

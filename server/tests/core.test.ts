@@ -168,10 +168,14 @@ test("unknown subscriptions and other events are ignored safely", async () => {
 test("restore: works with the buyer's email + subscription id, reveals nothing otherwise", async () => {
   const w = fakeWorld(); const { subscriptionId } = await handleSubscribe(w.deps, buyer);
   const a = await handleActivate(w.deps, { subscriptionId, paymentId: "pay_FIRST01", signature: sign("rzp_secret", "pay_FIRST01", subscriptionId) });
-  const r = await handleRestore(w.deps, { email: "RAHUL@example.com ", subscriptionId });
+  const owner = { id: "u-rahul", email: "rahul@example.com" };
+  const r = await handleRestore(w.deps, { email: "RAHUL@example.com ", subscriptionId }, "", owner);
   assert.equal(r.key, a.key);
-  await rejects(handleRestore(w.deps, { email: "other@example.com", subscriptionId }), 404);
-  await rejects(handleRestore(w.deps, { email: "rahul@example.com", subscriptionId: "sub_NOPE1234" }), 404);
+  await rejects(handleRestore(w.deps, { email: "other@example.com", subscriptionId }, "", owner), 404);
+  await rejects(handleRestore(w.deps, { email: "rahul@example.com", subscriptionId: "sub_NOPE1234" }, "", owner), 404);
+  // a receipt alone isn't enough: signed out → 401; someone else's account → nothing
+  await rejects(handleRestore(w.deps, { email: "rahul@example.com", subscriptionId }, "", null), 401);
+  await rejects(handleRestore(w.deps, { email: "rahul@example.com", subscriptionId }, "", { id: "u-mallory", email: "mallory@example.com" }), 404);
 });
 
 test("status: needs the private token", async () => {
@@ -323,6 +327,7 @@ test("legacy: an existing Basic subscriber still gets a $2 key and renews correc
 
 test("rate limit: restore is limited to 10 tries per hour per IP", async () => {
   const w = fakeWorld();
-  for (let i = 0; i < 10; i++) await rejects(handleRestore(w.deps, { email: "a@b.co", subscriptionId: "sub_GUESS" + i + "00" }, "1.2.3.4"), 404);
-  await rejects(handleRestore(w.deps, { email: "a@b.co", subscriptionId: "sub_GUESS9999" }, "1.2.3.4"), 429);
+  const someone = { id: "u-a", email: "a@b.co" };
+  for (let i = 0; i < 10; i++) await rejects(handleRestore(w.deps, { email: "a@b.co", subscriptionId: "sub_GUESS" + i + "00" }, "1.2.3.4", someone), 404);
+  await rejects(handleRestore(w.deps, { email: "a@b.co", subscriptionId: "sub_GUESS9999" }, "1.2.3.4", someone), 429);
 });
