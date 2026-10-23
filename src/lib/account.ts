@@ -100,6 +100,30 @@ export async function renderGoogleButton(el: HTMLElement, clientId: string) {
   } catch (e) { el.textContent = (e as Error).message; }
 }
 
+/* ---------- Facebook Login (its SDK loads when the sign-in window shows the button) ---------- */
+interface FbLogin { authResponse?: { accessToken?: string } | null }
+interface FbSdk { init(o: Record<string, unknown>): void; login(cb: (r: FbLogin) => void, o: { scope: string }): void }
+let fb: FbSdk | null = null, fbLoading: Promise<FbSdk> | null = null;
+/** Load and set up the SDK ahead of the click, so FB.login can open its popup straight from the click (browsers block it otherwise). */
+export function preloadFacebook(appId: string) {
+  const w = window as unknown as { FB?: FbSdk; fbAsyncInit?: () => void };
+  fbLoading ||= new Promise<FbSdk>((res, rej) => {
+    w.fbAsyncInit = () => { w.FB!.init({ appId, version: "v21.0", cookie: false, xfbml: false }); fb = w.FB!; res(fb); };
+    const s = document.createElement("script"); s.src = "https://connect.facebook.net/en_US/sdk.js"; s.async = true; s.crossOrigin = "anonymous";
+    s.onerror = () => { fbLoading = null; rej(new Error("Couldn't load Facebook sign-in. Check your connection.")); };
+    document.head.appendChild(s);
+  });
+  fbLoading.catch(() => undefined);
+}
+export function facebookSignIn(appId: string) {
+  clearLoginError();
+  if (!fb) { preloadFacebook(appId); loginError(new Error("Facebook sign-in is still loading — please try again in a second.")); return; }
+  fb.login(r => {
+    const token = r.authResponse?.accessToken; if (!token) return; // closed the window or said no
+    api<Me>("/api/auth/facebook", { accessToken: token, ref: savedRef() }).then(m => { afterLogin(m); forgetRef(); }, loginError);
+  }, { scope: "public_profile,email" });
+}
+
 /* ---------- signing out & deleting ---------- */
 function forgetOnDevice() {
   stopSync();

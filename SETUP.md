@@ -39,6 +39,22 @@ The app creates its collections and indexes itself on first start:
    - No redirect URIs are needed.
 4. Copy the **Client ID** (ends in `.apps.googleusercontent.com`). This is `GOOGLE_CLIENT_ID`. No client secret is needed.
 
+### Facebook sign-in (optional, 15 min)
+The "Continue with Facebook" button appears once `FACEBOOK_APP_ID` and `FACEBOOK_APP_SECRET` are set.
+1. https://developers.facebook.com → **My Apps → Create app** → use case **Authenticate and request data from users with Facebook Login** → name it **Perri**.
+2. **Facebook Login → Settings:** turn on **Login with the JavaScript SDK**. Under **Allowed domains for the JavaScript SDK**, add `perri.in`, `www.perri.in` and `localhost`. Add `https://perri.in/` as a **Valid OAuth redirect URI**.
+3. **App settings → Basic:**
+   - **App domains:** `perri.in`.
+   - **Privacy policy:** `https://perri.in/privacy.html`.
+   - **Terms:** `https://perri.in/terms.html`.
+   - **User data deletion → Data deletion instructions URL:** `https://perri.in/privacy.html#delete-data`.
+   - **Icon and category:** the Perri logo, category Productivity.
+4. Copy the **App ID** (`FACEBOOK_APP_ID`) and the **App secret** (`FACEBOOK_APP_SECRET`; keep it secret, server only).
+5. Only `public_profile` and `email` are used. Neither needs app review.
+6. **Go live:** switch the app from **Development** to **Live**. Meta may ask for business verification first. While it's in Development, only you and the testers you add can sign in.
+
+Accounts are matched by email, so someone who signs in with Facebook and with Google (same email) gets the same Perri account. A Facebook account without an email address is told to use Google or an email code instead.
+
 ## 3. Email sign-in codes with Resend (10 min, needs a domain)
 1. Sign up at https://resend.com. The free tier covers 3,000 emails a month.
 2. **Domains → Add domain** → `perri.in`, then add the DNS records it shows at your domain registrar and wait for "Verified".

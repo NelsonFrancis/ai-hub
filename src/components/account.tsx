@@ -18,7 +18,8 @@ export function LoginDialog() {
   const verify = async () => { setBusy(true); await Acc.emailVerify(email.trim(), code.trim()); setBusy(false); };
   const down = !!u.billing?.unreachable; // the API server didn't answer — not the same as "sign-in not set up"
   useEffect(() => { if (d && ui.billing?.unreachable) B.loadBilling(); }, [!!d]); // eslint-disable-line react-hooks/exhaustive-deps -- opening the window retries straight away
-  const none = !down && !auth?.google && !auth?.email;
+  const none = !down && !auth?.google && !auth?.facebook && !auth?.email;
+  useEffect(() => { if (d && auth?.facebook) Acc.preloadFacebook(auth.facebook); }, [!!d, auth?.facebook]); // eslint-disable-line react-hooks/exhaustive-deps
   const landing = !appVisible(), invited = landing && !!Acc.savedRef(); // opened from the landing page
   return (
     <Dialog id="loginDlg" open={!!d} onClose={close} labelledBy="loginTitle">
@@ -35,7 +36,10 @@ export function LoginDialog() {
         {!down && !auth?.google && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && // developers only — real visitors never see this
           <p className="lead dev-hint" id="googleDevHint">Google sign-in is off — add <code>GOOGLE_CLIENT_ID</code> to <code>.env</code> and restart (see SETUP.md step 2).</p>}
         {auth?.google && <div className="google-btn" ref={gRef} aria-label="Continue with Google" />}
-        {auth?.google && auth.email && <div className="or-line"><span>or</span></div>}
+        {auth?.facebook && <button type="button" className="fb-btn" id="facebookBtn" onClick={() => Acc.facebookSignIn(auth.facebook!)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M24 12.07C24 5.4 18.63 0 12 0S0 5.4 0 12.07C0 18.1 4.39 23.1 10.13 24v-8.44H7.08v-3.49h3.05V9.41c0-3.02 1.79-4.69 4.53-4.69 1.31 0 2.68.24 2.68.24v2.97h-1.51c-1.49 0-1.96.93-1.96 1.89v2.25h3.33l-.53 3.49h-2.8V24C19.61 23.1 24 18.1 24 12.07z" /></svg>
+          Continue with Facebook</button>}
+        {(auth?.google || auth?.facebook) && auth.email && <div className="or-line"><span>or</span></div>}
         {auth?.email && (step === "email"
           ? <form onSubmit={e => { e.preventDefault(); if (!busy) send(); }}>
               <div className="f"><label htmlFor="loginEmail">Email</label><input id="loginEmail" type="email" autoComplete="email" required value={email} onChange={e => { setEmail(e.target.value); Acc.clearLoginError(); }} placeholder="you@example.com" /></div>

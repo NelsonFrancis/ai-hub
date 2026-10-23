@@ -91,7 +91,7 @@ test("growth: funnel, sign-in method, inviters and reminder results", async () =
     const snap = await w.records.adminSnapshot();
     const g = growth(snap, w.clock.now());
     assert.deepEqual(g.funnel, { signedUp: 3, bought: 1, renewed: 1, stillPaying: 1, boughtPct: 33.3, renewedPct: 100, stillPayingPct: 100 });
-    assert.deepEqual(g.signIn, { google: 3, email: 0 });
+    assert.deepEqual(g.signIn, { google: 3, facebook: 0, email: 0 });
     assert.equal(g.cohorts.length, 12); assert.equal(g.cohorts[11].signedUp, 3);
   } finally { w.close(); }
 });

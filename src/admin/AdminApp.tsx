@@ -312,7 +312,7 @@ function Costs() {
 /* ---------- Growth ---------- */
 interface GrowthData {
   funnel: { signedUp: number; bought: number; renewed: number; stillPaying: number; boughtPct: number; renewedPct: number; stillPayingPct: number };
-  signIn: { google: number; email: number };
+  signIn: { google: number; facebook?: number; email: number };
   referrals: { email: string; friends: number; friendsPaid: number; creditsEarned: number }[];
   reminders: { reminded: number; one: number; two: number; threePlus: number; boughtAfter: number; unsubscribed: number; unsubscribePct: number };
   cohorts: { week: string; signedUp: number; paidPct: number }[];
@@ -325,7 +325,7 @@ function Growth() {
   return <>
     <section className="admin-card"><h3>Funnel</h3>{steps.map(([label, v, note]) => <div className="admin-bar-row" key={label}><span>{label}</span><i style={{ width: `${Math.max(2, (v / top) * 100)}%` }} /><b>{n(v)}</b>{note && <small className="admin-muted" style={{ gridColumn: "2 / 4" }}>{note}</small>}</div>)}</section>
     <section className="admin-grid">
-      <div className="admin-card"><h3>Sign-in method</h3><dl><dt>Google</dt><dd>{n(d.signIn.google)}</dd><dt>Email code</dt><dd>{n(d.signIn.email)}</dd></dl></div>
+      <div className="admin-card"><h3>Sign-in method</h3><dl><dt>Google</dt><dd>{n(d.signIn.google)}</dd><dt>Facebook</dt><dd>{n(d.signIn.facebook || 0)}</dd><dt>Email code</dt><dd>{n(d.signIn.email)}</dd></dl></div>
       <div className="admin-card"><h3>Plan reminder emails</h3><dl>
         <dt>People reminded</dt><dd>{n(d.reminders.reminded)}</dd><dt>Got 1 / 2 / 3+</dt><dd>{n(d.reminders.one)} / {n(d.reminders.two)} / {n(d.reminders.threePlus)}</dd>
         <dt>Bought after a reminder</dt><dd>{n(d.reminders.boughtAfter)}</dd><dt>Unsubscribed</dt><dd>{n(d.reminders.unsubscribed)} ({d.reminders.unsubscribePct}%)</dd></dl></div>

@@ -603,6 +603,9 @@ dialog{max-height:100dvh}.sheet{padding:25px;max-width:630px;max-height:90dvh;bo
 .home-after .home h3:first-child{margin-top:8px}
 /* sidebar: keeps Appearance / Sign in / Settings at the bottom now that the chat list is gone */
 .side-spacer{flex:1 1 auto;min-height:12px}
+.fb-btn{display:flex;align-items:center;justify-content:center;gap:10px;width:min(100%,360px);min-height:42px;margin:10px auto 0;padding:0 18px;border:0;border-radius:999px;background:#1877F2;color:#fff;font:inherit;font-size:14px;font-weight:600;cursor:pointer;transition:filter .15s}
+.fb-btn:hover{filter:brightness(1.07)}.fb-btn:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.fb-btn svg{width:20px;height:20px;flex:none}
 /* sidebar chat history: fills the space between the menu and the footer, and scrolls inside it */
 .side-history{flex:1 1 auto;min-height:120px;display:flex;flex-direction:column;margin-top:14px;border-top:1px solid var(--side-border,var(--line));padding-top:10px}
 .sideh{display:flex;justify-content:space-between;align-items:center;padding:0 10px 6px;font-size:11px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:var(--side-muted)}
