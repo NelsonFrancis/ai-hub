@@ -95,8 +95,8 @@ export async function renderGoogleButton(el: HTMLElement, clientId: string) {
   try {
     const gsi = await loadGsi();
     gsi.initialize({ client_id: clientId, callback: (r: { credential?: string }) => { if (r.credential) googleCredential(r.credential); }, ux_mode: "popup", context: "signin" });
-    const dark = document.documentElement.dataset.theme === "dark";
-    gsi.renderButton(el, { type: "standard", theme: dark ? "filled_black" : "outline", size: "large", text: "continue_with", shape: "pill", width: Math.min(360, el.clientWidth || 320) });
+    // always Google's white button: the dark one blends into the dark sign-in window and doesn't read as a button
+    gsi.renderButton(el, { type: "standard", theme: "outline", size: "large", text: "continue_with", shape: "pill", width: Math.min(360, el.clientWidth || 320) });
   } catch (e) { el.textContent = (e as Error).message; }
 }
 
