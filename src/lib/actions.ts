@@ -42,9 +42,7 @@ export function newChat(ref?: string) {
   if (matchMedia("(pointer:fine)").matches) focusInput();
 }
 export function touchRecent(ref: string) { S().recent = [ref, ...S().recent.filter(x => x !== ref)].slice(0, 8); S().lastBot = ref; }
-/** 🌐 Web on/off for the open chat. */
 export const isLocalRef = (ref?: string) => !!ref && isLocal(resolve(ref).model);
-export function toggleWeb() { const c = chat(); if (!c) return; c.web = !c.web; save(); emit(); toast(c.web ? "Web search on — answers in this chat use live results" : "Web search off"); }
 export function setChatBot(ref: string) {
   if (!navigationReady()) return; const c = chat(); if (!c) return newChat(ref);
   const prev = c.bot; c.bot = ref; touchRecent(ref); save(); emit();
@@ -263,7 +261,7 @@ export async function send() {
 }
 async function runTargets(c: Chat, upto: number, targets: string[], videoTurn = false) {
   ui.busy = true; emit();
-  const web = !!c.web || wantsWeb(c.messages[upto - 1]?.content || ""); // 🌐 on for this chat, or the message clearly needs fresh information
+  const web = wantsWeb(c.messages[upto - 1]?.content || ""); // searches only when the message needs fresh information (each search costs credits)
   if (targets.length === 1) {
     const r = resolve(targets[0]);
     const m: Message = { role: "assistant", bot: r.ref, model: r.model, mode: c.mode, content: "", streaming: true, rev: 0 };
@@ -284,7 +282,7 @@ export async function retryWith(i: number, ref?: string) {
   const c = chat(); if (!c || ui.busy) return; const m = c.messages[i]; if (!m || m.role !== "assistant") return;
   const r = resolve(ref || m.bot);
   if (!m.versions) { m.versions = [snap(m)]; m.vi = 0; }
-  const web = !!c.web || !!m.web || wantsWeb(c.messages[i - 1]?.content || "");
+  const web = !!m.web || wantsWeb(c.messages[i - 1]?.content || "");
   Object.assign(m, { bot: r.ref, model: r.model, mode: c.mode, content: "", cost: 0, error: false, streaming: true, rev: (m.rev || 0) + 1, web: false, sources: undefined });
   ui.busy = true; emit();
   await stream(r.model, [{ role: "system", content: systemPrompt(r, c) }, ...apiMessages(c, i, r.model)], m, liveUpdater(), web);

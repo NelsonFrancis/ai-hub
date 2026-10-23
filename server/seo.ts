@@ -118,14 +118,14 @@ export function seoPages(): SeoPage[] {
       h1: "Answers from <em>the live web</em>", lead: "Any model in Perri — Claude, ChatGPT, Gemini and more — can search the internet first and answer with up-to-date information and sources.",
       body: list([
         ["Automatic when it matters", "Questions about news, prices, scores, weather or anything “latest” search the web on their own."],
-        ["Or switch it on", "Turn on the 🌐 Web button to make every message in a chat search first."],
+        ["Nothing to switch on", "There's no button to press — Perri decides for each message, so everyday questions stay fast."],
         ["Sources you can check", "Answers cite pages as [1], [2] and list them underneath, so you can open and verify."],
         ["Works with every model", "Compare how Claude, ChatGPT and Gemini answer the same live question side by side."],
       ]) + cta,
       faq: [
         { q: "Can Claude or ChatGPT search the internet in Perri?", a: "Yes. Any cloud model in Perri can search the web, and the answer lists the sources it used." },
         { q: "Does web search cost extra?", a: "A search adds a small amount to the credits a reply uses; it comes from your monthly allowance." },
-        { q: "How do I turn web search on?", a: "Clear questions about current events search automatically. To search for every message in a chat, turn on the 🌐 Web button in the chat box." },
+        { q: "How do I turn web search on?", a: "You don't need to. Questions about anything current — news, prices, scores, weather, releases, \"latest…\" or \"search the internet for…\" — search the web automatically." },
       ],
     },
   ];

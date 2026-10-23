@@ -47,7 +47,7 @@ export interface Message {
 export interface Chat {
   id: string; title: string; bot: string; mode: string; messages: Message[];
   updated: number; draft: string; draftAtts: Attachment[]; pinned?: boolean;
-  /** 🌐 Web on: every message in this chat searches the web first */
+  /** old per-chat "always search" switch — no longer used (search is decided per message, see lib/web.ts) */
   web?: boolean;
 }
 export interface MemoryItem { id: string; text: string; added: number }

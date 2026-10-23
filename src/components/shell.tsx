@@ -143,7 +143,6 @@ export function Composer() {
         <div className="crow">
           <button type="button" className="cbtn" id="attachBtn" aria-label="Attach files" title="Attach images, PDFs or text files" onClick={() => file.current?.click()}><Icon n="clip" /></button>
           <button type="button" className="cbtn" id="compareBtn" aria-pressed={u.compareSet.length > 1} title="Send to several models at once" onClick={() => u.compareSet.length > 1 ? (ui.compareSet = [], emit()) : A.openPicker("compare")}><Icon n="compare" /><span>Compare</span></button>
-          {(() => { const cloud = !A.isLocalRef(c?.bot) && !S.offline; return <button type="button" className={`cbtn ${c?.web && cloud ? "on" : ""}`} id="webBtn" aria-pressed={!!c?.web && cloud} disabled={!cloud} title={cloud ? (c?.web ? "Web search is on for this chat — click to turn off" : "Search the web for answers (also happens automatically for news, prices, ‘search the internet…’)") : "Web search needs a cloud model"} onClick={A.toggleWeb}><Icon n="globe" /><span>Web</span></button>; })()}
           <span className="spacer" />
           {A.canDictate && <button type="button" className={`cbtn ${u.rec ? "rec" : ""}`} id="micBtn" aria-label="Voice input" title="Dictate" onClick={A.toggleDictation}><Icon n="mic" /></button>}
           <button type="submit" className="send" id="sendBtn" aria-label={u.busy ? "Stop" : "Send"} disabled={disabled}><Icon n={u.busy ? "stop" : "up"} /></button>

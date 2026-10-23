@@ -23,3 +23,16 @@ test("web: cited pages are read from streamed and final answers, once each", () 
   assert.deepEqual(mergeSources(a, b).map(s => s.url), ["https://isro.gov.in/news", "https://www.thehindu.com/x"]);
   assert.deepEqual(sourcesIn({}), []); assert.deepEqual(sourcesIn(null), []);
 });
+
+test("web: wider time-sensitive questions search on their own (there's no Web button any more)", () => {
+  for (const t of ["best budget laptops 2026", "who is the current CEO of Twitter", "who won the IPL final", "when does GTA 6 release", "iPhone 18 release date",
+    "how much does a Tesla Model 3 cost in India", "is chatgpt down", "cafes near me open now", "sensex", "upcoming movies this month", "weather tomorrow for the match in Chennai",
+    "what's trending on youtube india"])
+    assert.equal(wantsWeb(t), true, t);
+});
+
+test("web: writing, code and editing don't search even when they mention dates or prices", () => {
+  for (const t of ["write a poem about 2026", "fix this code that prints the price of items", "summarise this article about the election", "translate: the release date is Monday",
+    "draft a caption for our IPL watch party", "explain how a stock market works", "what is a for loop", "give me 5 names for a bakery"])
+    assert.equal(wantsWeb(t), false, t);
+});
