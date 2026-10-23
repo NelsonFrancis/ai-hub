@@ -20,12 +20,41 @@ export function Sidebar() {
       <button className="navlink" id="goSearch" onClick={() => { A.closeSide(); ui.dlg.palette = { q: "", idx: 0 }; emit(); }}><Icon n="search" />Search<span className="count" id="kbdPal">{isMac ? "⌘K" : "Ctrl K"}</span></button>
       <button className="navlink" id="goExplore" aria-current={u.view === "explore" ? "page" : "false"} onClick={() => A.goView("explore")}><Icon n="compass" />Explore models</button>
       <button className="navlink" id="goPlans" aria-current={u.view === "plans" ? "page" : "false"} onClick={() => A.goView("plans")}><Icon n="card" />Plans &amp; credits</button>
-      <div className="side-spacer" aria-hidden="true" />
+      <ChatHistory />
       <div className="sidefoot"><button className="appearance-link" id="sideAppearance" onClick={() => { ui.dlg.appearance = true; A.closeSide(); }}><span className="colour-orbit" aria-hidden="true" /><span>Appearance<small id="currentPalette">{palette}</small></span><span aria-hidden="true">↗</span></button>
         <AccountButton />
         <button className="navlink" id="goSettings" onClick={() => A.openSettings()}><Icon n="gear" />Settings</button>
         <div className="spendline" id="spendLine">{S.plan ? planLine(S, u.credits) : ""}</div></div>
     </aside>);
+}
+
+/* Chat history: every chat with messages or a draft, newest first, grouped by day. The list scrolls on its own
+   between the menu above and the account links below. */
+function ChatHistory() {
+  const { S, ui: u } = useStore(); const [query, setQuery] = useState("");
+  const q = query.trim().toLowerCase();
+  const list = S.chats.filter(c => (c.messages.length || c.draft?.trim() || c.draftAtts?.length) &&
+    (!q || c.title.toLowerCase().includes(q) || c.messages.some(m => typeof m.content === "string" && m.content.toLowerCase().includes(q))))
+    .sort((a, b) => b.updated - a.updated);
+  const now = new Date(), day0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const groups: [string, (c: typeof list[number]) => boolean][] = [["Pinned", c => !!c.pinned], ["Today", c => c.updated >= day0], ["Yesterday", c => c.updated >= day0 - 864e5], ["Previous 7 days", c => c.updated >= day0 - 7 * 864e5], ["Older", () => true]];
+  const used = new Set<string>();
+  const sections = groups.map(([label, fn]) => { const items = list.filter(c => !used.has(c.id) && fn(c)); items.forEach(c => used.add(c.id)); return { label, items }; }).filter(g => g.items.length);
+  const hasAny = S.chats.some(c => c.messages.length || c.draft?.trim());
+  return (
+    <div className="side-history">
+      <div className="sideh"><span>Chats</span></div>
+      {hasAny && <input className="chatsearch" id="chatSearch" type="search" placeholder="Filter chats" aria-label="Filter chats" value={query} onChange={e => setQuery(e.target.value)} />}
+      <nav className="history" id="history" aria-label="Chat history">
+        {sections.length ? sections.map(g => <div key={g.label}><div className="hgroup">{g.label}</div>{g.items.map(c => { const r = resolve(c.bot), cur = c.id === S.current && u.view === "chat"; return (
+          <div className="hitem" key={c.id} aria-current={cur}>
+            <button className="history-open" data-open={c.id} aria-current={cur} title={c.title} onClick={() => A.openChat(c.id)}><Avatar r={r} size="sm" />
+              <span className="t">{c.title === "New chat" && c.draft ? c.draft.slice(0, 42) : c.title}{(c.draft?.trim() || c.draftAtts?.length) && c.id !== S.current ? <small className="draft-tag">Draft</small> : null}</span></button>
+            <button className="more" data-more={c.id} aria-label={`Options for ${c.title}`} onClick={e => { e.stopPropagation(); if (!A.navigationReady()) return; const rc = (e.currentTarget as HTMLElement).getBoundingClientRect(); ui.ctx = { chatId: c.id, x: rc.left, y: rc.bottom + 4 }; emit(); }}>⋯</button>
+          </div>); })}</div>)
+          : <p className="hempty">{q ? "No chats match." : "Your chats will appear here."}</p>}
+      </nav>
+    </div>);
 }
 
 /* ---------------- top bar & notices ---------------- */

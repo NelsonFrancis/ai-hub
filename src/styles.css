@@ -603,6 +603,25 @@ dialog{max-height:100dvh}.sheet{padding:25px;max-width:630px;max-height:90dvh;bo
 .home-after .home h3:first-child{margin-top:8px}
 /* sidebar: keeps Appearance / Sign in / Settings at the bottom now that the chat list is gone */
 .side-spacer{flex:1 1 auto;min-height:12px}
+/* sidebar chat history: fills the space between the menu and the footer, and scrolls inside it */
+.side-history{flex:1 1 auto;min-height:120px;display:flex;flex-direction:column;margin-top:14px;border-top:1px solid var(--side-border,var(--line));padding-top:10px}
+.sideh{display:flex;justify-content:space-between;align-items:center;padding:0 10px 6px;font-size:11px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:var(--side-muted)}
+.chatsearch{margin:0 2px 6px;padding:0 12px;min-height:34px;border-radius:10px;border:1px solid var(--side-border,var(--line));background:color-mix(in srgb,var(--panel) 30%,transparent);color:var(--side-ink);font:inherit;font-size:12px;width:calc(100% - 4px)}
+.chatsearch::placeholder{color:var(--side-muted)}
+.history{flex:1 1 auto;min-height:0;overflow-y:auto;margin:0 -4px;padding:0 4px 6px;scrollbar-width:thin;scrollbar-color:var(--side-hover) transparent}
+.history::-webkit-scrollbar{width:6px}.history::-webkit-scrollbar-thumb{background:var(--side-hover);border-radius:3px}
+.hgroup{font-size:11px;color:var(--side-muted);padding:10px 10px 4px;font-weight:500}
+.hitem{display:flex;align-items:center;gap:4px;padding:2px 4px 2px 8px;border-radius:10px;color:var(--side-ink);position:relative}
+.hitem:hover{background:var(--side-hover)}
+.hitem[aria-current="true"]{background:var(--side-active)}
+.history-open{display:flex;align-items:center;gap:10px;flex:1;min-width:0;min-height:38px;border:0;background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer;padding:0}
+.history-open .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.draft-tag{font-size:9px;margin-left:6px;color:var(--accent);font-weight:600}
+.hitem .more{flex:none;opacity:0;border:0;background:transparent;color:var(--side-muted);min-width:30px;min-height:30px;border-radius:7px;font-size:16px;line-height:1;cursor:pointer}
+.hitem:hover .more,.hitem[aria-current="true"] .more,.hitem:focus-within .more{opacity:1}
+.hitem .more:hover{background:var(--side-active);color:var(--side-ink)}
+@media (hover:none){.hitem .more{opacity:1}}
+.hempty{font-size:12px;color:var(--side-muted);padding:8px 10px;margin:0}
 
 /* ===== admin panel (/admin) ===== */
 .admin{height:100%;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;background:var(--bg);color:var(--ink)} /* the app locks body scrolling (chats scroll in their own panel), so the admin page scrolls itself */
