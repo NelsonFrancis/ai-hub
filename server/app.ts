@@ -11,6 +11,7 @@ import { handleReferralStatus } from "./referrals";
 import { handleTopupOrder, handleTopupVerify } from "./topups";
 import { handleCreateVideo, handleVideoStatus, videoContent } from "./videos";
 import { adminRequest, adminAction } from "./admin";
+import { startTrial, useTrial } from "./trial";
 import type { AppDeps, User } from "./auth";
 
 export interface AppOptions {
@@ -82,6 +83,8 @@ export function createApp(d: AppDeps, o: AppOptions) {
     "POST /api/auth/email/start": async c => { if (!emailReady) throw new core.HttpError(503, "Email sign-in isn't set up yet."); return auth.startEmailLogin(deps, await c.body(), c.ip); },
     "POST /api/auth/email/verify": async c => login(c, await auth.verifyEmailLogin(deps, await c.body(), c.ip)),
     "POST /api/auth/google": async c => login(c, await auth.googleLogin(deps, await c.body(), c.ip)),
+    "POST /api/trial/start": async c => { const u = await c.user(); if (!u) throw new core.HttpError(401, "Please sign in first."); return startTrial(deps, u, await c.body(), c.ip); },
+    "POST /api/trial/use": async c => { const u = await c.user(); if (!u) throw new core.HttpError(401, "Please sign in first."); return useTrial(deps, u, await c.body()); },
     "POST /api/auth/facebook": async c => login(c, await auth.facebookLogin(deps, await c.body(), c.ip)),
     "POST /api/auth/logout": async c => { signOutCookies(c); return auth.logout(deps, sessionToken(c.req)); },
     "DELETE /api/account": async c => { const r = await auth.deleteAccount(deps, await needUser(c)); signOutCookies(c); return r; },

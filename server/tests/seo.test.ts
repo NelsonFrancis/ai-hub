@@ -68,6 +68,7 @@ test("homepage block and JSON-LD carry the key facts; llms.txt summarises Perri"
   assert.ok(ldBlocks(homeLd())[0]["@graph"].find((g: { "@type": string }) => g["@type"] === "FAQPage").mainEntity.every((q: { acceptedAnswer: { text: string } }) => !q.acceptedAnswer.text.includes("<")), "FAQ structured data stays plain text");
   assert.match(t, /Pro — coming soon/); assert.doesNotMatch(t, /\$59|\$229/); // coming-soon plans show no price
   assert.match(LANDING_HEAD, /no-landing/);
+  assert.match(h, /<p class="l-trial">[\s\S]*?10 free messages to try · no card needed/); // the highlighted trial line, readable without JavaScript
   // pricing comparison: the default bill (ChatGPT + Claude + Gemini) and each plan's saving, readable without JavaScript
   const on = OTHER_SUBSCRIPTIONS.filter(o => o.on), total = on.reduce((a, o) => a + o.inr, 0);
   assert.equal(on.length, 3);

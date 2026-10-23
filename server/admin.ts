@@ -3,7 +3,7 @@
    Figures are computed here from the reporting collections (users / subscriptions / payments) — one place, unit-tested. */
 import { HttpError, loadSub, saveSub, orGetKey, orUpdateKey, addExtraCredits, cancelAtCycleEnd, activeSubOf, rzpCall, type SubRecord } from "./core";
 import { sessionInfo, type AppDeps } from "./auth";
-import { USD_PER_CREDIT } from "./pricing";
+import { USD_PER_CREDIT, TRIAL_MESSAGES } from "./pricing";
 import { readBalance } from "./balance";
 import type { UserRow, SubRow, PaymentRow } from "./records";
 
@@ -194,6 +194,7 @@ export function growth(snap: Snap, now: number) {
   return {
     funnel: { signedUp: all.length, bought: paid.length, renewed: renewed.length, stillPaying: still.length,
       boughtPct: pct(paid.length, all.length), renewedPct: pct(renewed.length, paid.length), stillPayingPct: pct(still.length, paid.length) },
+    trials: { started: all.filter(u => u.trialAt).length, usedUp: all.filter(u => (u.trialUsed || 0) >= TRIAL_MESSAGES).length, boughtAfter: all.filter(u => u.trialAt && u.plan).length },
     signIn: { google: all.filter(u => u.google).length, facebook: all.filter(u => !u.google && u.lastSignIn === "facebook").length, email: all.filter(u => !u.google && u.lastSignIn !== "facebook").length },
     referrals: [...sharers.values()].sort((a, b) => b.friendsPaid - a.friendsPaid || b.friends - a.friends || b.creditsEarned - a.creditsEarned).slice(0, 20),
     reminders: { reminded: reminded.length, one: reminded.filter(u => u.nudges === 1).length, two: reminded.filter(u => u.nudges === 2).length, threePlus: reminded.filter(u => (u.nudges || 0) >= 3).length,

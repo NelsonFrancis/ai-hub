@@ -603,6 +603,8 @@ dialog{max-height:100dvh}.sheet{padding:25px;max-width:630px;max-height:90dvh;bo
 .home-after .home h3:first-child{margin-top:8px}
 /* sidebar: keeps Appearance / Sign in / Settings at the bottom now that the chat list is gone */
 .side-spacer{flex:1 1 auto;min-height:12px}
+.trial-line b{color:var(--accent)}.trial-line .linkish{font-size:inherit}
+.plan-tag{color:var(--muted);font-weight:600}
 .fb-btn{display:flex;align-items:center;justify-content:center;gap:10px;width:min(100%,360px);min-height:42px;margin:10px auto 0;padding:0 18px;border:0;border-radius:999px;background:#1877F2;color:#fff;font:inherit;font-size:14px;font-weight:600;cursor:pointer;transition:filter .15s}
 .fb-btn:hover{filter:brightness(1.07)}.fb-btn:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .fb-btn svg{width:20px;height:20px;flex:none}

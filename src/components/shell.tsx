@@ -150,7 +150,7 @@ export function Composer() {
         <input type="file" id="fileIn" ref={file} multiple accept="image/*,.pdf,.txt,.md,.csv,.json,.srt,.vtt,.html,.js,.py,.css" hidden onChange={e => { A.addFiles([...(e.target.files || [])]); e.target.value = ""; }} />
         <div className="drop" id="drop" hidden={!u.drop}>Drop files to attach</div>
       </form>
-      <div className="hint"><span>{S.offline ? "Offline mode — nothing leaves this computer." : "AI can make mistakes. Check important details."}</span><span className="keyboard-hint"><kbd className="k">Enter</kbd> send <span aria-hidden="true">·</span> <kbd className="k" id="hintK">{isMac ? "⌘K" : "Ctrl K"}</kbd> search</span></div>
+      <div className="hint"><span>{S.offline ? "Offline mode — nothing leaves this computer." : u.trial && !S.apiKey ? <span className="trial-line">🎁 Free trial · <b>{u.trial.left}</b> of {u.trial.total} messages left · <button type="button" className="linkish" onClick={() => A.goView("plans")}>See plans</button></span> : "AI can make mistakes. Check important details."}</span><span className="keyboard-hint"><kbd className="k">Enter</kbd> send <span aria-hidden="true">·</span> <kbd className="k" id="hintK">{isMac ? "⌘K" : "Ctrl K"}</kbd> search</span></div>
     </div>);
 }
 

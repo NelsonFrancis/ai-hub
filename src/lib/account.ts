@@ -5,21 +5,23 @@ import { api, applyPlan, hosted, onServerBack, isComingSoon, type ActivateResult
 import { startSync, stopSync, flushSync } from "./sync";
 import { send, goView, clearLocalData } from "./actions";
 import { wasSignedIn, rememberSignedIn } from "./gate";
+import { applyTrial, clearTrial, type TrialInfo } from "./trial";
 import { ask, confirmAsk } from "./ask";
 
-interface Me { user: AccountUser | null; plan: ActivateResult | null }
+interface Me { user: AccountUser | null; plan: ActivateResult | null; trial?: TrialInfo }
 
 function signedIn(r: Me, fresh: boolean) {
   const was = ui.account.user?.id;
   ui.account = { user: r.user, checked: true, confirmed: true };
   if (!r.user) { // signed out (or the session ran out): the chat is for signed-in people only
     if (was) stopSync();
-    if (was || wasSignedIn()) { rememberSignedIn(false); if (store.S.plan) { store.S.plan = null; store.S.apiKey = ""; ui.credits = null; } void clearLocalData(); }
+    if (was || wasSignedIn()) { rememberSignedIn(false); if (store.S.plan) { store.S.plan = null; store.S.apiKey = ""; ui.credits = null; } clearTrial(); void clearLocalData(); }
     emit(); return;
   }
   rememberSignedIn(true);
   if (!fresh && ui.dlg.login && !ui.dlg.login.then && !ui.dlg.login.resume) ui.dlg.login = undefined; // already signed in: no need to ask
   if (r.plan) applyPlan(r.plan, fresh ? `Signed in — your ${r.plan.packageName} plan is ready on this device.` : undefined);
+  void applyTrial(r.plan ? null : r.trial, fresh);
   if (was !== r.user.id) startSync(r.user.id);
   emit();
 }
@@ -129,7 +131,7 @@ function forgetOnDevice() {
   stopSync();
   if (store.S.plan) { store.S.plan = null; store.S.apiKey = ""; ui.credits = null; } // the plan belongs to the account
   ui.account = { user: null, checked: true, confirmed: true }; ui.dlg.account = undefined; ui.dlg.settings = undefined;
-  rememberSignedIn(false);
+  rememberSignedIn(false); clearTrial();
   (window as unknown as { google?: { accounts?: { id?: Gsi } } }).google?.accounts?.id?.disableAutoSelect();
   save(); emit();
 }

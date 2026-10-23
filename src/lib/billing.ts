@@ -98,6 +98,7 @@ export function applyPlan(r: ActivateResult, message?: string) {
   const same = store.S.plan?.subscriptionId === r.subscriptionId && store.S.plan.status === r.status && store.S.apiKey === r.key;
   store.S.plan = { packageId: r.packageId, packageName: r.packageName, credits: r.credits, subscriptionId: r.subscriptionId, token: r.token, email: r.email, status: r.status as Plan["status"], monthsLeft: r.monthsLeft, cancelAtEnd: r.cancelAtEnd, endsAt: r.endsAt, bonusCredits: r.bonusCredits, topupCredits: r.topupCredits };
   store.S.apiKey = r.key; if (!same) store.S.offline = false;
+  store.S.trialKey = ""; ui.trial = null; // a plan replaces the free trial
   if (message) { ui.dlg.buy = undefined; ui.dlg.restore = undefined; ui.buying = false; }
   save(); emit(); if (message) toast(message); refreshCredits();
 }

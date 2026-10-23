@@ -9,6 +9,8 @@ import { USD_PER_CREDIT } from "../../server/pricing";
 import { affordableMaxTokens, classifyPaymentError, MIN_REPLY } from "./budget";
 import { imagesIn, mediaRequest, parseVideoPlan, VIDEO_BRIEF, VIDEO_WRITER } from "./media";
 import { putVideo, clearVideos } from "./videostore";
+import { spendTrial, trialMode } from "./trial";
+import { TRIAL_REPLY_TOKENS } from "../../server/pricing";
 import { appVisible } from "./gate";
 import { wantsWeb, sourcesIn, mergeSources, WEB_BRIEF } from "./web";
 import { loadAccount, rememberRef } from "./account";
@@ -102,14 +104,14 @@ async function stream(model: string, messages: ApiMsg[], target: Target, onUpdat
   if (web) { target.web = true; target.sources = []; if (messages[0]?.role === "system") messages = [{ ...messages[0], content: messages[0].content + "\n\n" + WEB_BRIEF }, ...messages.slice(1)]; }
   try {
     if (!local && S().offline) throw new Error("Offline mode is on. Pick a model under “On this device”, or turn offline mode off in Settings.");
-    const cloud = (maxTokens: number) => fetch(API + "/chat/completions", { method: "POST", signal: ac.signal, headers: { Authorization: "Bearer " + S().apiKey, "Content-Type": "application/json", "X-Title": "Perri" },
+    const cloud = (maxTokens: number) => fetch(API + "/chat/completions", { method: "POST", signal: ac.signal, headers: { Authorization: "Bearer " + (S().apiKey || S().trialKey || ""), "Content-Type": "application/json", "X-Title": "Perri" },
       body: JSON.stringify({ model, stream: true, usage: { include: true }, max_tokens: maxTokens, ...(MODEL_MAP.get(model)?.imgOut ? { modalities: ["image", "text"] } : {}), ...(web ? { plugins: [{ id: "web", max_results: 5 }] } : {}), messages }) });
     const errText = async (r: Response) => { try { const j = await r.json(); return j.error?.message || (typeof j.error === "string" ? j.error : "") || ""; } catch { return ""; } };
     const m = MODEL_MAP.get(model);
     const leftUsd = S().plan && ui.credits ? Math.max(0, ui.credits.left * USD_PER_CREDIT - (web ? 0.03 : 0)) : null; // only for plan keys (keeping room for the search fee)
     let res = local
       ? await fetch(localBase() + "/v1/chat/completions", { method: "POST", signal: ac.signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model: model.slice(6), stream: true, messages }) })
-      : await cloud(Math.max(MIN_REPLY, affordableMaxTokens({ pin: m?.pin || 0, pout: m?.pout || 0, maxOut: m?.maxOut, promptChars: JSON.stringify(messages).length, leftUsd })));
+      : await cloud(S().apiKey ? Math.max(MIN_REPLY, affordableMaxTokens({ pin: m?.pin || 0, pout: m?.pout || 0, maxOut: m?.maxOut, promptChars: JSON.stringify(messages).length, leftUsd })) : TRIAL_REPLY_TOKENS);
     let t = "";
     if (!res.ok && !local && (res.status === 402 || res.status === 403)) {
       t = await errText(res); const p = classifyPaymentError(t);
@@ -235,7 +237,7 @@ export async function send() {
   // signed out: sign in first — an existing plan then comes back with the account (and the message is sent)
   const canSignIn = !!(ui.billing?.auth?.google || ui.billing?.auth?.email);
   if (cloud.length && !S().apiKey && !ui.account.user && canSignIn) { ui.dlg.login = { resume: "send" }; emit(); return; }
-  if (cloud.length && !S().apiKey) { goView("plans"); toast(LOCAL.length ? "Choose a plan to use cloud models — or pick a free local model." : "Choose a plan to use cloud models — or set up free local AI in Settings."); return; }
+  if (cloud.length && !S().apiKey && !trialMode()) { goView("plans"); toast(LOCAL.length ? "Choose a plan to use cloud models — or pick a free local model." : "Choose a plan to use cloud models — or set up free local AI in Settings."); return; }
   if (ui.pendingAtts.some(a => a.kind === "image") && targets.some(t => MODEL_MAP.get(resolve(t).model)?.img === false)) { toast("Choose a model with image support for this attachment."); return; }
   // asking a text-only model to create a picture: offer an image model first (pressing Send again sends anyway)
   const wants = mediaRequest(text);
@@ -249,6 +251,7 @@ export async function send() {
     mediaHintFor = text;
     if (MODEL_MAP.has(VIDEO_WRITER) && targets.length === 1) { toast(`Video creation works with Claude Opus 5.5 — switch?`, { label: "Switch", fn: () => { setChatBot(VIDEO_WRITER); void send(); } }); return; }
   }
+  if (cloud.length && !S().apiKey && !(await spendTrial(cloud.map(t => resolve(t).model)))) return; // free trial: trial models only, counted on the server
   if (ui.editingMessage?.chatId === c.id) { c.messages = c.messages.slice(0, ui.editingMessage.index); ui.editingMessage = null; }
   const userMsg: Message = { role: "user", content: text, atts: ui.pendingAtts.slice() };
   if (ui.compareSet.length > 1 || (ui.mentionTarget && ui.mentionTarget !== c.bot)) userMsg.to = targets;
@@ -261,7 +264,7 @@ export async function send() {
 }
 async function runTargets(c: Chat, upto: number, targets: string[], videoTurn = false) {
   ui.busy = true; emit();
-  const web = wantsWeb(c.messages[upto - 1]?.content || ""); // searches only when the message needs fresh information (each search costs credits)
+  const web = !!S().apiKey && wantsWeb(c.messages[upto - 1]?.content || ""); // searches only when the message needs fresh information (each search costs credits; not on the free trial)
   if (targets.length === 1) {
     const r = resolve(targets[0]);
     const m: Message = { role: "assistant", bot: r.ref, model: r.model, mode: c.mode, content: "", streaming: true, rev: 0 };
@@ -281,8 +284,9 @@ const snap = (m: Message): Version => ({ bot: m.bot || "", model: m.model || "",
 export async function retryWith(i: number, ref?: string) {
   const c = chat(); if (!c || ui.busy) return; const m = c.messages[i]; if (!m || m.role !== "assistant") return;
   const r = resolve(ref || m.bot);
+  if (!isLocal(r.model) && !S().apiKey && !(await spendTrial([r.model]))) return;
   if (!m.versions) { m.versions = [snap(m)]; m.vi = 0; }
-  const web = !!m.web || wantsWeb(c.messages[i - 1]?.content || "");
+  const web = !!S().apiKey && (!!m.web || wantsWeb(c.messages[i - 1]?.content || ""));
   Object.assign(m, { bot: r.ref, model: r.model, mode: c.mode, content: "", cost: 0, error: false, streaming: true, rev: (m.rev || 0) + 1, web: false, sources: undefined });
   ui.busy = true; emit();
   await stream(r.model, [{ role: "system", content: systemPrompt(r, c) }, ...apiMessages(c, i, r.model)], m, liveUpdater(), web);

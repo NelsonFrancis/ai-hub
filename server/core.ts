@@ -5,6 +5,7 @@ import { createHmac, timingSafeEqual, randomBytes, createCipheriv, createDeciphe
 import { TIERS, TOPUPS, USD_PER_CREDIT, isTier, tierUsd, isCurrency, visibleTiers, type TierId, type Currency, type Tier } from "./pricing";
 import { subRow, type Records, type PaymentRow } from "./records";
 import { referralRewards } from "./referrals";
+import { endTrial } from "./trial";
 import { creditTopup } from "./topups";
 
 /* ---------- packages: prices and credits live in pricing.ts ---------- */
@@ -222,7 +223,7 @@ export async function handleActivate(d: Deps, body: unknown, ip = "") {
   }
   s = await ensureKey(d, s);
   await finishSwitch(d, s);
-  await referralRewards(d, s);
+  await referralRewards(d, s); await endTrial(d, s);
   s = (await loadSub(d, s.subscriptionId)) || s; // may now carry referral bonus credits
   return customerView(d, s);
 }
@@ -248,7 +249,7 @@ export async function handleWebhook(d: Deps, rawBody: string, signature: string)
     if (paymentId && s.payments.includes(paymentId)) { // already counted (e.g. the first payment, handled at activation)
       if (!s.keyHash) s = await ensureKey(d, s);
       await finishSwitch(d, s); // a second chance if it didn't complete at activation
-      await referralRewards(d, s);
+      await referralRewards(d, s); await endTrial(d, s);
       return { ok: true, duplicate: true };
     }
     const renewal = s.periodsPaid >= 1;
@@ -261,7 +262,7 @@ export async function handleWebhook(d: Deps, rawBody: string, signature: string)
       const k = await orGetKey(d, s.keyHash!);
       await orUpdateKey(d, s.keyHash!, { limit: Math.round((k.usage + tierUsd(s.packageId)) * 1e6) / 1e6, disabled: false });
       s = { ...s, periodStartUsage: k.usage }; await saveSub(d, s); // this month's AI cost is counted from here (admin panel)
-    } else { await orUpdateKey(d, s.keyHash!, { disabled: false }); await finishSwitch(d, s); await referralRewards(d, s); }
+    } else { await orUpdateKey(d, s.keyHash!, { disabled: false }); await finishSwitch(d, s); await referralRewards(d, s); await endTrial(d, s); }
     return { ok: true, renewal };
   }
   const disable: Record<string, SubStatus> = { "subscription.halted": "halted", "subscription.cancelled": "cancelled", "subscription.completed": "completed", "subscription.paused": "paused" };

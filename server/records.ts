@@ -21,6 +21,8 @@ export interface UserRow {
   referredBy?: string; referralEarned?: number;
   /** Videos made (Wan 3.0): how many, total seconds, total cost in USD. */
   videos?: { count: number; seconds: number; costUsd: number };
+  /** Free trial: when it started and how many of its messages are used. */
+  trialAt?: Date; trialUsed?: number;
 }
 export interface SubRow {
   _id: string; userId?: string; email: string; name: string; phone: string;
@@ -61,6 +63,8 @@ export interface Records {
   referral(userId: string, patch: { referredBy?: string; earned?: number }): Promise<void>;
   /** A video finished: add it to the user's video usage. */
   videoMade(userId: string, v: { seconds: number; costUsd: number }): Promise<void>;
+  /** Free trial started (startedAt) and/or messages used so far. */
+  trial(email: string, t: { startedAt?: number; used?: number }): Promise<void>;
   /** Admin panel: every reporting row (no secrets live in these collections). Fine up to tens of thousands of rows. */
   adminSnapshot(): Promise<{ users: UserRow[]; subs: SubRow[]; payments: PaymentRow[] }>;
   /** Admin panel audit trail: who looked at what, and when. */
@@ -114,6 +118,7 @@ export function memoryRecords(): Records & { users: Map<string, UserRow>; subs: 
       return due.map(u => { const n = (u.nudges || 0) + 1; users.set(u._id, { ...u, lastNudgeAt: new Date(now), nudges: n }); return { userId: u.userId, email: u.email, name: u.name, nudges: n }; });
     },
     unsubscribe: async email => { const u = users.get(email); if (!u) return false; users.set(email, { ...u, unsubscribed: true }); return true; },
+    trial: async (email, t) => { const u = users.get(email); if (!u) return; users.set(email, { ...u, ...(t.startedAt ? { trialAt: new Date(t.startedAt) } : {}), ...(t.used != null ? { trialUsed: t.used } : {}) }); },
     videoMade: async (id, v) => {
       for (const [k, u] of users) if (u.userId === id) { const o = u.videos || { count: 0, seconds: 0, costUsd: 0 }; users.set(k, { ...u, videos: { count: o.count + 1, seconds: o.seconds + v.seconds, costUsd: Math.round((o.costUsd + v.costUsd) * 1e4) / 1e4 } }); }
     },

@@ -38,6 +38,8 @@ export interface UiState {
   drop: boolean; rec: boolean; speaking: number | null;
   billing: import("./billing").BillingConfig | null;
   credits: { left: number; total: number } | null; buying: boolean;
+  /** free trial: messages left of the total (null = no trial / has a plan) */
+  trial: { left: number; total: number } | null;
   /** the top-up pack whose payment window is opening */
   topupBusy?: string;
   account: { user: AccountUser | null; checked: boolean; confirmed?: boolean }; // confirmed: the server answered (not just unreachable)
@@ -53,7 +55,7 @@ export const ui: UiState = {
   toast: { text: "", on: false, seq: 0 }, ctx: null,
   mention: { open: false, opts: [], idx: 0 }, route: { state: "hide", rec: null },
   local: { state: "off", msg: "" }, dlg: {}, drop: false, rec: false, speaking: null,
-  billing: null, credits: null, buying: false,
+  billing: null, credits: null, buying: false, trial: null,
   account: { user: null, checked: false }, sync: { state: "off", at: 0 },
 };
 

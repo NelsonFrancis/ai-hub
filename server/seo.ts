@@ -2,7 +2,7 @@
    sitemap.xml, llms.txt, the crawlable homepage block + JSON-LD, and IndexNow (Bing / Copilot / ChatGPT search).
    Facts come from the code (prices, credits, video pricing), so the pages can't drift from the product.
    dev/build-seo.ts writes the files into public/ and the homepage block into index.html on every build. */
-import { TIERS, TOPUPS, USD_PER_CREDIT, visibleTiers, type Tier, type Currency } from "./pricing";
+import { TIERS, TOPUPS, USD_PER_CREDIT, TRIAL_MESSAGES, visibleTiers, type Tier, type Currency } from "./pricing";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -75,7 +75,7 @@ export function seoPages(): SeoPage[] {
       faq: [
         { q: "Can I cancel any time?", a: "Yes. Cancel from Settings in a couple of clicks. Your plan keeps working until the end of the month you've paid for." },
         { q: "Do unused credits roll over?", a: "No. Your allowance refreshes at each monthly renewal and unused credits expire." },
-        { q: "Is there a free option?", a: "Perri's free offline mode runs open models on your own computer with Ollama — just sign in, no plan needed. Cloud models like ChatGPT, Claude and Gemini need a plan." },
+        { q: "Is there a free option?", a: `Yes — every new account gets ${TRIAL_MESSAGES} free messages on fast models like Claude Haiku, GPT-6 Luna, Gemini Flash-Lite and DeepSeek, no card needed. You can also run open models on your own computer with Ollama for free. Premium models, images, video and web search come with a plan.` },
         { q: "Can I switch plans?", a: "Yes. Switch on the Plans page; the new plan starts when you pay and your old one stops renewing." },
         { q: "Which payment methods are accepted?", a: "Cards worldwide, and UPI in India, processed securely by Razorpay." },
       ],
@@ -196,7 +196,7 @@ export const HOME_FAQ: Faq[] = [
     html: `Plans start at ${esc(fromPrice())}, with a monthly credit allowance usable across every model. Cancel any time. <a href="/pricing">See full pricing</a>.` },
   { q: "Do I need API keys?", a: "No. Everything is included in your plan." },
   { q: "Can I cancel any time?", a: "Yes. Cancel from Settings in a couple of clicks; your plan keeps working until the end of the month you've paid for." },
-  { q: "Is there a free option?", a: "Perri's offline mode runs open models like Llama on your own computer with Ollama, free — just sign in, no plan needed. Cloud models like ChatGPT, Claude and Gemini need a plan." },
+  { q: "Is there a free option?", a: `Yes — sign in and you get ${TRIAL_MESSAGES} free messages on fast models like Claude Haiku, GPT-6 Luna, Gemini and DeepSeek, no card needed. Premium models, images, video and web search come with a plan.` },
 ];
 
 /* The landing page sits outside the app (#landing, before #root): new visitors see it, returning users skip it
@@ -268,6 +268,12 @@ const LANDING_CSS = `
 #landing .l-lead{position:relative;color:var(--muted);font-size:clamp(16px,2vw,19px);max-width:620px;margin:0 auto}
 #landing .l-ctas{position:relative;display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin:32px 0 18px}
 #landing .l-small{color:var(--muted);font-size:13px;margin:0}
+#landing .l-trial{position:relative;display:inline-flex;margin:0 auto 12px;padding:2px;border-radius:999px;background:linear-gradient(100deg,var(--accent),#8B5CF6,#EC4899,#8B5CF6,var(--accent));background-size:300% 100%;box-shadow:0 8px 26px var(--glow);max-width:100%}
+#landing .l-type{box-sizing:border-box;display:inline-block;padding:9px 20px;border-radius:999px;background:color-mix(in srgb,var(--accent-soft) 80%,var(--panel));color:var(--accent);font-weight:700;font-size:15px;line-height:1.35;white-space:nowrap;text-align:left}
+#landing .l-type.pre{color:transparent}
+#landing .l-type.typing::after{content:"";display:inline-block;width:2px;height:1.05em;margin-left:3px;vertical-align:-3px;border-radius:1px;background:currentColor;animation:l-caret .8s steps(1) infinite}
+#landing .l-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media (max-width:420px){#landing .l-type{white-space:normal;font-size:14px;text-align:center;padding:8px 16px}}
 #landing .l-chips{position:relative;isolation:isolate;display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:34px auto 0;max-width:760px;padding:0;list-style:none}
 #landing .l-chips li{position:relative;display:inline-flex;align-items:center;gap:8px;padding:7px 14px;border:1px solid var(--line);border-radius:999px;background:var(--panel);font-size:14px;font-weight:500}
 #landing .l-chips i{width:8px;height:8px;border-radius:50%}
@@ -377,7 +383,8 @@ const LANDING_CSS = `
   #landing .l-hero .l-rot-track{animation:l-rot 5s cubic-bezier(.7,0,.3,1) 1.4s infinite}
   #landing .l-hero .l-lead{animation:l-up .7s cubic-bezier(.2,.7,.2,1) .27s backwards}
   #landing .l-hero .l-ctas{animation:l-up .7s cubic-bezier(.2,.7,.2,1) .35s backwards}
-  #landing .l-hero .l-small{animation:l-up .7s cubic-bezier(.2,.7,.2,1) .43s backwards}
+  #landing .l-hero .l-trial{animation:l-up .7s cubic-bezier(.2,.7,.2,1) .4s backwards,l-border 6s linear 1.6s infinite,l-trialglow 3.6s ease-in-out 1.6s infinite}
+  #landing .l-hero .l-small{animation:l-up .7s cubic-bezier(.2,.7,.2,1) .48s backwards}
   #landing .l-hero .l-chips{animation:l-up .7s cubic-bezier(.2,.7,.2,1) .51s backwards}
   #landing .l-hero .l-chips li:not(.more){animation:l-chip 8s ease-in-out calc(1.6s + var(--i) * 1s) infinite}
   #landing .l-hero .l-chips li:not(.more)::after{animation:l-ring 8s ease-in-out calc(1.6s + var(--i) * 1s) infinite}
@@ -393,6 +400,9 @@ const LANDING_CSS = `
 }
 @media (hover:hover) and (prefers-reduced-motion:no-preference){#landing .l-shot:hover{box-shadow:0 4px 8px #30251910,0 30px 70px #30251929}}
 @keyframes l-rot{0%,40%{transform:translateY(0)}50%,90%{transform:translateY(-1.5em)}100%{transform:translateY(-3em)}}
+@keyframes l-caret{50%{opacity:0}}
+@keyframes l-border{to{background-position:300% 0}}
+@keyframes l-trialglow{0%,100%{box-shadow:0 8px 26px var(--glow)}50%{box-shadow:0 8px 34px var(--glow),0 0 0 5px color-mix(in srgb,var(--accent) 10%,transparent)}}
 @keyframes l-up{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
 @keyframes l-sheen{0%,15%{background-position:100% 0}55%,100%{background-position:0 0}}
 @keyframes l-breathe{0%,100%{opacity:.85;transform:translateX(-50%) scale(1)}50%{opacity:1;transform:translateX(-50%) scale(1.08)}}
@@ -427,11 +437,12 @@ ${saveLine(p.prices.USD, p.prices.INR)}
 <p class="l-rotline">Create <span class="l-rot" aria-hidden="true"><span class="l-rot-track">${ROT_WORDS.map(([k, w]) => `<span class="l-rot-item">${icon(k)}${w}</span>`).join("")}</span></span><span class="l-rot-static">images and videos</span> <span class="l-rot-tail">right inside Perri</span></p>
 <p class="l-lead">Chat with the world's best AI models in one place. Compare their answers, create images and videos, and search the web — with one plan and one home for all your chats.</p>
 <div class="l-ctas">${start("Start chatting", "pri big")}</div>
+<p class="l-trial"><span class="l-sr">${TRIAL_MESSAGES} free messages to try · no card needed</span><span class="l-type" aria-hidden="true">🎁 ${TRIAL_MESSAGES} free messages to try · no card needed</span></p>
 <p class="l-small">Plans from ${esc(fromPrice())} · cancel any time</p>
 <ul class="l-chips" aria-label="Models in Perri">${MODEL_CHIPS.map(([n, c], i) => `<li style="--i:${i}"><i style="background:${c}"></i>${n}</li>`).join("")}<li class="more">+ hundreds more</li></ul>
 </div></section>
 <section class="l-sec" id="pricing"><div class="l-wrap"><p class="l-kicker">Pricing</p><h2>One plan <em>instead of five</em></h2>
-<p class="l-sub">Why pay for every AI separately? Perri gives you all of them for less than one.</p>
+<p class="l-sub">Why pay for every AI separately? Perri gives you all of them for less than one. Try it first: ${TRIAL_MESSAGES} free messages on fast models, no card needed.</p>
 <div class="l-cur" role="group" aria-label="Currency"><button type="button" data-cur="INR" aria-pressed="true">₹ INR</button><button type="button" data-cur="USD" aria-pressed="false">$ USD</button></div>
 <div class="l-vs-wrap">
 <div class="l-today">

@@ -40,3 +40,20 @@ export function initPricingCalc() {
   root.querySelectorAll<HTMLButtonElement>(".l-cur button").forEach(b => b.addEventListener("click", () => { cur = b.dataset.cur === "INR" ? "INR" : "USD"; render(); }));
   render();
 }
+
+/** Hero: the free-trial pill types itself out once the hero has faded in. The full text is in the HTML (crawlers,
+    no JavaScript, reduced motion); the pill keeps its final size while typing, so nothing on the page moves. */
+export function initHeroTyping() {
+  const el = document.querySelector<HTMLElement>("#landing .l-type"); if (!el || still()) return;
+  const chars = Array.from(el.textContent || ""); if (!chars.length) return; // Array.from keeps the emoji whole
+  el.classList.add("pre"); // invisible but still taking its space until typing starts
+  const fonts = (document as Document & { fonts?: { ready: Promise<unknown> } }).fonts?.ready || Promise.resolve();
+  const t0 = performance.now();
+  void Promise.race([fonts, new Promise(r => setTimeout(r, 1500))]).then(() => setTimeout(() => {
+    const box = el.getBoundingClientRect(); el.style.width = box.width + 8 + "px"; el.style.height = box.height + "px"; // + room for the caret
+    el.textContent = ""; el.classList.remove("pre"); el.classList.add("typing");
+    let i = 0;
+    const tick = () => { el.textContent = chars.slice(0, ++i).join(""); if (i < chars.length) setTimeout(tick, chars[i - 1] === " " ? 25 : 42); else setTimeout(() => el.classList.remove("typing"), 2400); };
+    tick();
+  }, Math.max(0, 1100 - (performance.now() - t0))));
+}

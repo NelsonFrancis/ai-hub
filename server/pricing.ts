@@ -52,3 +52,13 @@ export const TOPUPS = {
 } satisfies Record<string, { credits: number; prices: Record<Currency, number> }>;
 export type TopupId = keyof typeof TOPUPS;
 export const isTopup = (x: unknown): x is TopupId => typeof x === "string" && Object.prototype.hasOwnProperty.call(TOPUPS, x);
+
+/** Free trial for accounts that never bought a plan: this many replies, on these fast models, from a key capped at TRIAL_USD. */
+export const TRIAL_MESSAGES = 10;
+export const TRIAL_USD = 0.1;
+export const TRIAL_MODELS = [
+  "anthropic/claude-haiku-4.5", "openai/gpt-6-luna", "google/gemini-3.5-flash-lite", "deepseek/deepseek-v4-flash", "deepseek/deepseek-v4-pro",
+  "mistralai/mistral-large-2512", "meta-llama/llama-3.3-70b-instruct", "google/gemma-4-31b-it",
+];
+/** Longest trial reply, so ten messages always fit inside TRIAL_USD. */
+export const TRIAL_REPLY_TOKENS = 1500;

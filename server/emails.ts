@@ -1,6 +1,6 @@
 /* Perri's emails: one branded layout (logo, theme, footer) and every template, each with a plain-text version.
    Email apps ignore stylesheets and web fonts, so this is table layout with inline styles only. */
-import { TIERS } from "./pricing";
+import { TIERS, TRIAL_MESSAGES } from "./pricing";
 
 /** Base address for links and the logo in emails (APP_URL, default https://perri.in). */
 export const siteUrl = (env: { APP_URL?: string }) => (env.APP_URL || "https://perri.in").replace(/\/+$/, "");
@@ -110,16 +110,17 @@ export function referralEmail(site: string, name: string, role: "friend" | "shar
 export function reminderEmail(site: string, name: string, first: boolean, unsubscribe: string): Email {
   const who = firstName(name), plans = `${site}/?plans`;
   const offer = `Plans start at ${starterFrom()} (Starter), with a monthly credit allowance you can use across every model. Cancel any time.`;
+  const trial = `Not sure yet? Every account gets ${TRIAL_MESSAGES} free messages on fast models like Claude Haiku and GPT-6 Luna — just open Perri and start chatting.`;
   const intro = first
     ? "Thanks for signing up to Perri. To start chatting with ChatGPT, Claude, Gemini and more, pick a plan — no API keys or setup needed."
     : "Just a reminder: with a Perri plan you can use ChatGPT, Claude, Gemini and more in one place, compare their answers side by side, and keep your chats in sync across your devices.";
   return {
     subject: first ? "Your Perri account is ready — pick a plan to start" : "Still thinking it over? Your Perri plan is one click away",
-    text: `Hi ${who},\n\n${intro}\n\n${offer}\n\nSee plans: ${plans}\n\n— The Perri team\n${site}\n\nDon't want these emails? Unsubscribe: ${unsubscribe}`,
+    text: `Hi ${who},\n\n${intro}\n\n${trial}\n\n${offer}\n\nSee plans: ${plans}\n\n— The Perri team\n${site}\n\nDon't want these emails? Unsubscribe: ${unsubscribe}`,
     html: layout(site, {
       preview: first ? `Pick a plan and start chatting — from ${starterFrom()}.` : `Your plan is one click away — from ${starterFrom()}.`,
       unsubscribe,
-      body: h1(first ? "Your account is ready" : "Still thinking it over?") + p(`Hi ${esc(who)},`) + p(esc(intro)) + p(esc(offer)) + button(plans, "See plans", true),
+      body: h1(first ? "Your account is ready" : "Still thinking it over?") + p(`Hi ${esc(who)},`) + p(esc(intro)) + p(esc(trial)) + p(esc(offer)) + button(plans, "See plans", true),
     }),
     // lets Gmail / Yahoo show their own one-click "Unsubscribe" button
     headers: { "List-Unsubscribe": `<${unsubscribe}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },

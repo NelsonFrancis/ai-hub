@@ -2,6 +2,7 @@
    Sessions are random tokens kept in an httpOnly cookie; only their SHA-256 hash is stored. */
 import { createHash, randomBytes, randomInt, createHmac } from "node:crypto";
 import { HttpError, hmacHex, safeEqualHex, rateLimit, planForUser, record, type Env } from "./core";
+import { trialView } from "./trial";
 import type { SignIn } from "./records";
 import { signInCodeEmail, welcomeEmail, siteUrl } from "./emails";
 import { attachReferral } from "./referrals";
@@ -156,8 +157,9 @@ export async function facebookLogin(d: AppDeps, body: unknown, ip = "") {
 export async function logout(d: AppDeps, token: string | undefined) { if (token && /^[0-9a-f]{64}$/.test(token)) await d.store.del(K.session(sha(token))); return { ok: true }; }
 
 export async function me(d: AppDeps, user: User | null) {
-  if (!user) return { user: null, plan: null };
-  return { user: publicUser(user), plan: await planForUser(d, user.id) };
+  if (!user) return { user: null, plan: null, trial: null };
+  const plan = await planForUser(d, user.id);
+  return { user: publicUser(user), plan, trial: plan ? null : await trialView(d, user.id) };
 }
 
 /** Removes the sign-in, synced chats and profile. The user's record is kept, marked deleted, along with billing records (tax and refunds). */

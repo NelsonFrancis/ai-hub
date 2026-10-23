@@ -60,7 +60,7 @@ export interface Plan { packageId: string; packageName: string; credits: number;
   /** Credits bought as top-ups this month. */
   topupCredits?: number }
 export interface AppState {
-  lastMode: string; voiceLang: string; apiKey: string; theme: "system" | "light" | "dark"; palette: string;
+  lastMode: string; voiceLang: string; apiKey: string; /** free-trial key (server/trial.ts) — used only without a plan key */ trialKey?: string; theme: "system" | "light" | "dark"; palette: string;
   sysExtra: string; lastBot: string; favorites: string[]; recent: string[]; bots: Bot[]; skills: Skill[];
   chats: Chat[]; current: string | null; memory: MemoryItem[]; useMem: boolean; autoMem: boolean;
   spend: Record<string, number>;
