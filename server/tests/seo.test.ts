@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { seoPages, renderPage, notFoundPage, robotsTxt, sitemapXml, llmsTxt, homeLanding, homeLd, pingIndexNow, sitemapPaths, AI_BOTS, HOME_TITLE, HOME_DESCRIPTION, INDEXNOW_KEY, LANDING_HEAD } from "../seo";
+import { seoPages, renderPage, notFoundPage, robotsTxt, sitemapXml, llmsTxt, homeLanding, homeLd, pingIndexNow, sitemapPaths, AI_BOTS, HOME_TITLE, HOME_DESCRIPTION, INDEXNOW_KEY, LANDING_HEAD, OTHER_SUBSCRIPTIONS } from "../seo";
 import { TIERS } from "../pricing";
 import { memoryStore } from "../memory";
 import { createApp } from "../app";
@@ -68,6 +68,14 @@ test("homepage block and JSON-LD carry the key facts; llms.txt summarises Perri"
   assert.ok(ldBlocks(homeLd())[0]["@graph"].find((g: { "@type": string }) => g["@type"] === "FAQPage").mainEntity.every((q: { acceptedAnswer: { text: string } }) => !q.acceptedAnswer.text.includes("<")), "FAQ structured data stays plain text");
   assert.match(t, /Pro — coming soon/); assert.doesNotMatch(t, /\$59|\$229/); // coming-soon plans show no price
   assert.match(LANDING_HEAD, /no-landing/);
+  // pricing comparison: the default bill (ChatGPT + Claude + Gemini) and each plan's saving, readable without JavaScript
+  const on = OTHER_SUBSCRIPTIONS.filter(o => o.on), total = on.reduce((a, o) => a + o.inr, 0);
+  assert.equal(on.length, 3);
+  assert.ok(h.includes(`<span data-total>₹${total.toLocaleString("en-IN")}</span>`), "default total");
+  for (const id of ["starter", "creator"] as const) assert.ok(h.includes(`Save <b>₹${(total - TIERS[id].prices.INR).toLocaleString("en-IN")}</b> a month`), `${id} saving`);
+  for (const o of OTHER_SUBSCRIPTIONS) assert.ok(h.includes(`data-usd="${o.usd}" data-inr="${o.inr}"`), o.id);
+  assert.match(t, /Other services' standard monthly prices as listed on their websites/);
+  assert.doesNotMatch(h, /<img[^>]+(openai|anthropic|claude|gemini|grok|perplexity)/i); // no third-party logos
   for (const w of ["ChatGPT", "Claude", "Gemini", "Starter", "$8", "₹499"]) assert.ok(t.includes(w), w);
   assert.equal(h.match(/<h1>/g)?.length, 1);
   assert.ok(HOME_TITLE.length <= 60 && HOME_DESCRIPTION.length <= 160);

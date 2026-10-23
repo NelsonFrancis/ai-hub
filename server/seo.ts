@@ -213,6 +213,17 @@ const ICON: Record<string, string> = {
 const icon = (k: string) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>`;
 /** The hero's flipping word ("Create ___ right inside Perri"); the first comes back at the end so the loop is seamless. */
 const ROT_WORDS: [string, string][] = [["image", "stunning images"], ["video", "short videos"], ["image", "stunning images"]];
+/** Other AI subscriptions for the "what you pay today" comparison: each one's standard monthly plan as listed on its website.
+    Prices change — check them now and then and update PRICES_CHECKED. */
+export const PRICES_CHECKED = "Oct 2026";
+export const OTHER_SUBSCRIPTIONS = [
+  { id: "chatgpt", name: "ChatGPT", plan: "Plus", usd: 20, inr: 1999, color: "#10A37F", on: true },
+  { id: "claude", name: "Claude", plan: "Pro", usd: 20, inr: 1999, color: "#D97757", on: true },
+  { id: "gemini", name: "Gemini", plan: "Google AI Pro", usd: 19.99, inr: 1950, color: "#3B7BF0", on: true },
+  { id: "perplexity", name: "Perplexity", plan: "Pro", usd: 20, inr: 1999, color: "#1BA1B5", on: false },
+  { id: "grok", name: "Grok", plan: "SuperGrok", usd: 30, inr: 2500, color: "#6B7280", on: false },
+];
+const money2 = (cur: "INR" | "USD", v: number) => cur === "INR" ? "₹" + Math.round(v).toLocaleString("en-IN") : "$" + (Math.round(v * 100) / 100).toLocaleString("en-US", { maximumFractionDigits: 2 });
 const LANDING_FEATURES: [string, string, string][] = [
   ["compare", "Compare answers side by side", "Ask once and see up to three models answer together. Keep the best reply."],
   ["image", "Create images", "Nano Banana, GPT Image and more draw right in the chat, ready to download."],
@@ -282,7 +293,38 @@ const LANDING_CSS = `
 #landing .l-steps li::before{counter-increment:s;content:counter(s);display:inline-grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--accent);color:var(--accent-ink);font-weight:700;font-size:15px;margin-bottom:14px}
 #landing .l-steps b{display:block;font-size:17px;margin-bottom:4px}
 #landing .l-steps span{color:var(--muted);font-size:14.5px}
-#landing .l-plans{display:grid;grid-template-columns:repeat(2,minmax(0,360px));gap:18px;justify-content:center}
+#landing .l-cur{display:flex;width:max-content;margin:-18px auto 30px;padding:4px;border:1px solid var(--line);border-radius:999px;background:var(--panel)}
+#landing .l-cur button{border:0;background:transparent;color:var(--muted);font-family:inherit;font-weight:600;font-size:13px;line-height:1;padding:9px 16px;border-radius:999px;cursor:pointer}
+#landing .l-cur button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+#landing .l-vs-wrap{display:grid;grid-template-columns:minmax(0,380px) 56px minmax(0,1fr);align-items:center;max-width:1100px;margin:0 auto}
+#landing .l-today{padding:22px;border:1px solid color-mix(in srgb,#E5484D 28%,var(--line));border-radius:22px;background:var(--panel);box-shadow:var(--shadow)}
+#landing .l-today-top{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px}
+#landing .l-warn{padding:6px 12px;border-radius:999px;border:1px solid color-mix(in srgb,#E5484D 40%,transparent);background:color-mix(in srgb,#E5484D 9%,transparent);color:#D93A3F;font-size:12px;font-weight:700;letter-spacing:.3px;text-transform:uppercase}
+#landing .l-count{color:var(--muted);font-size:12px;font-weight:600;letter-spacing:.6px;text-transform:uppercase}
+#landing .l-q{font-weight:600;margin:0 0 12px}
+#landing .l-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:16px}
+#landing .l-tile{position:relative;display:flex;align-items:center;gap:10px;padding:10px 12px;border:1.5px solid var(--line);border-radius:14px;background:var(--bg);color:var(--ink);font:inherit;text-align:left;cursor:pointer;transition:border-color .15s,background .15s,transform .15s}
+#landing .l-tile:hover{transform:translateY(-1px);border-color:color-mix(in srgb,var(--accent) 50%,var(--line))}
+#landing .l-tile i{flex:none;display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:var(--c);color:#fff;font-style:normal;font-weight:700;font-size:14px}
+#landing .l-tile span{display:flex;flex-direction:column;font-size:14px;font-weight:600;line-height:1.25;min-width:0}
+#landing .l-tile small{color:var(--muted);font-weight:500;font-size:12px}
+#landing .l-tile[aria-pressed="true"]{border-color:#2FA36B;background:color-mix(in srgb,#2FA36B 8%,var(--bg))}
+#landing .l-tile[aria-pressed="true"]::after{content:"✓";position:absolute;top:-7px;right:-7px;width:20px;height:20px;border-radius:50%;background:var(--ink);color:var(--bg);display:grid;place-items:center;font-size:11px;font-weight:700}
+#landing .l-bill{list-style:none;margin:0 0 14px;padding:0}
+#landing .l-bill li{display:flex;justify-content:space-between;gap:10px;padding:9px 2px;border-bottom:1px solid var(--line);font-size:14px}
+#landing .l-bill li:last-child{border-bottom:0}
+#landing .l-bill b{font-variant-numeric:tabular-nums}
+#landing .l-total{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px 18px;border-radius:16px;border:1px solid color-mix(in srgb,#E5484D 30%,transparent);background:color-mix(in srgb,#E5484D 6%,var(--panel))}
+#landing .l-total b{display:block;font-size:15px}
+#landing .l-total small{color:var(--muted);font-size:12px}
+#landing .l-total strong{font:400 34px/1 var(--serif);color:#D93A3F;letter-spacing:-1px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#landing .l-total strong small{font-family:"Geist","Inter",system-ui,sans-serif;font-size:13px;color:#D93A3F;letter-spacing:0;margin-left:2px}
+#landing .l-vs{justify-self:center;display:grid;place-items:center;width:46px;height:46px;border-radius:50%;background:linear-gradient(135deg,var(--accent),#8B5CF6);color:#fff;font-weight:800;font-size:14px;box-shadow:0 8px 22px var(--glow);z-index:1}
+#landing .l-save{margin:2px 0 14px;padding:7px 12px;border-radius:10px;background:color-mix(in srgb,#2FA36B 12%,transparent);color:#1F8A57;font-size:14px;font-weight:600}
+#landing .l-save[hidden]{display:none}
+#landing .l-fine{max-width:760px;margin:22px auto 0;color:var(--muted);font-size:12.5px;text-align:center;line-height:1.6}
+@media (prefers-color-scheme:dark){#landing .l-warn,#landing .l-total strong,#landing .l-total strong small{color:#FF7B7F}#landing .l-save{color:#5BD49A}}
+#landing .l-plans{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;justify-content:center}
 #landing .l-plan{position:relative;display:flex;flex-direction:column;padding:28px;border:1px solid var(--line);border-radius:20px;background:var(--panel)}
 #landing .l-plan.feat{border:2px solid var(--accent);box-shadow:var(--shadow)}
 #landing .l-badge{position:absolute;top:-12px;left:28px;padding:4px 12px;border-radius:999px;background:var(--accent);color:var(--accent-ink);font-size:12px;font-weight:700}
@@ -313,6 +355,7 @@ const LANDING_CSS = `
 #landing footer.l-wrap{display:flex;flex-wrap:wrap;gap:8px 18px;justify-content:center;padding-top:48px;padding-bottom:56px;color:var(--muted);font-size:13px}
 #landing footer a:hover{color:var(--ink)}
 @media (max-width:900px){#landing .l-grid,#landing .l-steps{grid-template-columns:1fr 1fr}}
+@media (max-width:980px){#landing .l-vs-wrap{grid-template-columns:1fr;max-width:640px;gap:14px}#landing .l-vs{margin:-4px 0}}
 @media (max-width:640px){
   #landing .l-wrap{padding:0 16px}
   #landing .l-top .l-wrap{height:60px;gap:12px}#landing .l-nav{display:none}#landing .l-top .l-btn{margin-left:auto;min-height:40px;padding:0 14px}
@@ -365,9 +408,12 @@ export function homeLanding() {
   const ps = plans(), soon = visibleTiers().filter(id => (TIERS[id] as Tier).comingSoon).map(id => TIERS[id].name);
   const best = ps.reduce((a, b) => (b.credits / b.prices.USD > a.credits / a.prices.USD ? b : a));
   const start = (label: string, cls = "pri") => `<a class="l-btn ${cls}" href="${START_URL}" data-start>${label}</a>`;
+  const others = OTHER_SUBSCRIPTIONS, on = others.filter(o => o.on), totalInr = on.reduce((a, o) => a + o.inr, 0);
+  const saveLine = (usd: number, inr: number) => `<p class="l-save" data-usd="${usd}" data-inr="${inr}"${totalInr > inr ? "" : " hidden"}>Save <b>${money2("INR", totalInr - inr)}</b> a month</p>`;
   const plan = (p: ReturnType<typeof plans>[number]) => `<div class="l-plan${p.id === best.id ? " feat" : ""}">${p.id === best.id ? `<span class="l-badge">Best value</span>` : ""}
 <h3>${esc(p.name)}</h3><p class="desc">${esc(p.description)}</p>
-<div class="l-price">${price("USD", p.prices.USD)}<small>/ month</small></div><p class="l-inr">${price("INR", p.prices.INR)} a month in India · taxes included</p>
+<div class="l-price"><span data-usd="${p.prices.USD}" data-inr="${p.prices.INR}">${money2("INR", p.prices.INR)}</span><small>/ month</small></div><p class="l-inr" data-inr-text="Taxes included · ${price("USD", p.prices.USD)} outside India" data-usd-text="Taxes included · ${price("INR", p.prices.INR)} in India">Taxes included · ${price("USD", p.prices.USD)} outside India</p>
+${saveLine(p.prices.USD, p.prices.INR)}
 <ul><li>${fmt(p.credits)} credits every month</li><li>Every cloud model — ChatGPT, Claude, Gemini…</li><li>Images, video and web search</li><li>Cancel any time</li></ul>${start("Start chatting", p.id === best.id ? "pri" : "")}</div>`;
   return `<div id="landing"><style>${LANDING_CSS}</style>
 <header class="l-top"><div class="l-wrap"><a class="l-brand" href="/"><img src="/logo.png" alt="" width="36" height="36">Perri</a>
@@ -388,10 +434,22 @@ export function homeLanding() {
 <div class="l-grid">${LANDING_FEATURES.map(([k, h, p]) => `<div class="l-card"><span class="l-ico">${icon(k)}</span><h3>${esc(h)}</h3><p>${esc(p)}</p></div>`).join("")}</div></div></section>
 <section class="l-sec"><div class="l-wrap"><p class="l-kicker">How it works</p><h2>Start in <em>a minute</em></h2><p class="l-sub">No API keys, no setup.</p>
 <ol class="l-steps"><li><b>Sign in</b><span>With Google or a code sent to your email.</span></li><li><b>Pick a plan</b><span>Monthly credits that work across every model. Pay by card or UPI.</span></li><li><b>Ask anything</b><span>Choose a model — or compare three — and start chatting.</span></li></ol></div></section>
-<section class="l-sec" id="pricing"><div class="l-wrap"><p class="l-kicker">Pricing</p><h2>Simple, <em>honest</em> pricing</h2>
-<p class="l-sub">One credit is roughly one token — about ¾ of a word. Need more in a month? Top up from ${price("USD", TOPUPS.small.prices.USD)}.</p>
+<section class="l-sec" id="pricing"><div class="l-wrap"><p class="l-kicker">Pricing</p><h2>One plan <em>instead of five</em></h2>
+<p class="l-sub">Why pay for every AI separately? Perri gives you all of them for less than one.</p>
+<div class="l-cur" role="group" aria-label="Currency"><button type="button" data-cur="INR" aria-pressed="true">₹ INR</button><button type="button" data-cur="USD" aria-pressed="false">$ USD</button></div>
+<div class="l-vs-wrap">
+<div class="l-today">
+<div class="l-today-top"><span class="l-warn">⚠ What you pay today</span><span class="l-count"><b data-count>${on.length}</b> tools</span></div>
+<p class="l-q">Which AI apps do you pay for?</p>
+<div class="l-tiles">${others.map(o => `<button type="button" class="l-tile" data-name="${esc(o.name)} ${esc(o.plan)}" data-usd="${o.usd}" data-inr="${o.inr}" aria-pressed="${o.on}"><i style="--c:${o.color}">${o.name[0]}</i><span>${esc(o.name)}<small>${esc(o.plan)}</small></span></button>`).join("")}</div>
+<ul class="l-bill">${on.map(o => `<li><span>${esc(o.name)} ${esc(o.plan)}</span><b>${money2("INR", o.inr)}</b></li>`).join("")}</ul>
+<div class="l-total"><div><b>Total</b><small><span data-count>${on.length}</span> separate logins · <span data-count>${on.length}</span> bills</small></div><strong><span data-total>${money2("INR", totalInr)}</span><small>/month</small></strong></div>
+</div>
+<div class="l-vs" aria-hidden="true">VS</div>
 <div class="l-plans">${ps.map(plan).join("")}</div>
-${soon.length ? `<p class="l-soon">${soon.map(n => `<span>${esc(n)} — coming soon</span>`).join("")}</p>` : ""}</div></section>
+</div>
+${soon.length ? `<p class="l-soon">${soon.map(n => `<span>${esc(n)} — coming soon</span>`).join("")}</p>` : ""}
+<p class="l-fine">Other services' standard monthly prices as listed on their websites (${PRICES_CHECKED}); they can change. Each service has its own usage limits; Perri plans include a monthly credit allowance shared across every model (one credit ≈ one token). Need more in a month? Top-ups from ${price("USD", TOPUPS.small.prices.USD)} / ${price("INR", TOPUPS.small.prices.INR)}.</p></div></section>
 <section class="l-sec"><div class="l-wrap"><p class="l-kicker">Questions</p><h2>Good to <em>know</em></h2>
 <div class="l-faq">${HOME_FAQ.map(f => `<details><summary>${esc(f.q)}</summary><p>${f.html || esc(f.a)}</p></details>`).join("")}</div>
 <div class="l-band"><h2>Try every AI <em>in one place</em></h2><p>ChatGPT, Claude, Gemini and hundreds more — one plan, one app.</p>${start("Start chatting", "big")}</div></div></section>
