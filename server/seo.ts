@@ -244,6 +244,7 @@ const LANDING_CSS = `
 #landing .l-btn:hover{border-color:var(--accent);transform:translateY(-1px)}
 #landing .l-btn.pri{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);box-shadow:0 6px 18px var(--glow)}
 #landing .l-btn.pri:hover{filter:brightness(1.08)}
+#landing .l-arr{display:inline-block;font-size:1.1em;line-height:1;transition:transform .2s ease}#landing .l-btn:hover .l-arr{transform:translateX(4px)}
 #landing .l-btn.big{min-height:52px;padding:0 26px;font-size:15px;border-radius:14px}
 #landing .l-top{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 94%,transparent);border-bottom:1px solid color-mix(in srgb,var(--line) 55%,transparent)}
 #landing .l-top .l-wrap{display:flex;align-items:center;gap:22px;height:68px}
@@ -255,7 +256,7 @@ const LANDING_CSS = `
 #landing .l-hero{position:relative;padding:72px 0 0;text-align:center;overflow-x:clip}
 #landing .l-hero::before{content:"";position:absolute;left:50%;top:-120px;width:900px;height:620px;transform:translateX(-50%);background:radial-gradient(closest-side,var(--glow),transparent);pointer-events:none}
 #landing .l-pill{position:relative;display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-size:13px;font-weight:600}
-#landing h1{position:relative;font:400 clamp(42px,7.4vw,84px)/1.02 var(--serif);letter-spacing:-2.4px;margin:22px auto 20px;max-width:14ch}
+#landing h1{position:relative;font:400 clamp(26px,6.2vw,64px)/1.1 var(--serif);letter-spacing:-.03em;margin:22px auto 20px;white-space:nowrap}
 #landing h1 em{color:var(--accent);font-style:italic}
 #landing .l-rotline{position:relative;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;column-gap:.3em;row-gap:4px;margin:0 auto 18px;font-size:clamp(18px,2.6vw,24px);font-weight:600;letter-spacing:-.3px;line-height:1.5}
 #landing .l-rot-tail{white-space:nowrap}
@@ -265,12 +266,17 @@ const LANDING_CSS = `
 #landing .l-rot-item svg{width:.95em;height:.95em;flex:none}
 #landing .l-rot-static{display:none}
 @media (prefers-reduced-motion:reduce){#landing .l-rot{display:none}#landing .l-rot-static{display:inline;color:var(--accent)}}
-#landing .l-lead{position:relative;color:var(--muted);font-size:clamp(16px,2vw,19px);max-width:620px;margin:0 auto}
+#landing .l-lead{position:relative;color:var(--muted);font-size:14px;line-height:1.6;max-width:620px;margin:0 auto}
 #landing .l-ctas{position:relative;display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin:32px 0 18px}
 #landing .l-small{color:var(--muted);font-size:13px;margin:0}
+#landing .l-perks span{white-space:nowrap}#landing .l-perks i{font-style:normal;color:var(--accent);margin:0 6px}
 #landing .l-trial{position:relative;display:inline-flex;margin:0 auto 12px;padding:2px;border-radius:999px;background:linear-gradient(100deg,var(--accent),#8B5CF6,#EC4899,#8B5CF6,var(--accent));background-size:300% 100%;box-shadow:0 8px 26px var(--glow);max-width:100%}
 #landing .l-type{box-sizing:border-box;display:inline-block;padding:9px 20px;border-radius:999px;background:color-mix(in srgb,var(--accent-soft) 80%,var(--panel));color:var(--accent);font-weight:700;font-size:15px;line-height:1.35;white-space:nowrap;text-align:left}
-#landing .l-type.pre{color:transparent}
+#landing .l-deal .l-was{color:var(--muted);font-weight:600}
+#landing .l-deal .l-old{position:relative;color:var(--muted);font-weight:600;text-decoration:none;white-space:nowrap}
+#landing .l-deal .l-old::after{content:"";position:absolute;left:-2px;right:-2px;top:52%;height:2px;border-radius:2px;background:#E5484D;transform-origin:left center}
+#landing .l-deal .l-arrow{display:inline-block;color:var(--muted);margin:0 2px}
+#landing .l-deal .l-new{display:inline-block;color:var(--accent);font-weight:800;white-space:nowrap}
 #landing .l-type.typing::after{content:"";display:inline-block;width:2px;height:1.05em;margin-left:3px;vertical-align:-3px;border-radius:1px;background:currentColor;animation:l-caret .8s steps(1) infinite}
 #landing .l-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @media (max-width:420px){#landing .l-type{white-space:normal;font-size:14px;text-align:center;padding:8px 16px}}
@@ -360,6 +366,37 @@ const LANDING_CSS = `
 #landing .l-band h2{color:#fff;margin-top:0}#landing .l-band h2 em{color:#ffffffc2}
 #landing .l-band p{color:#ffffffd9;margin:0 auto 28px;max-width:520px}
 #landing .l-band .l-btn{background:#fff;border-color:#fff;color:#0B1B3A}
+#landing .l-cta2{position:relative;display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:36px;align-items:center;margin:96px 0 0;padding:48px 0 48px 48px;border-radius:24px;overflow:hidden;color:#fff;background:radial-gradient(600px 400px at 85% 30%,#3B7BF055,transparent 70%),linear-gradient(135deg,#0B1530 0%,#0F2A5C 55%,#2A1B5E 100%);box-shadow:0 30px 80px #0B153040}
+#landing .l-cta2-brand{display:flex;align-items:center;gap:8px;margin:0 0 14px;color:#C9D6FF;font-size:14px}#landing .l-cta2-brand b{color:#fff}
+#landing .l-cta2 h2{color:#fff;text-align:left;margin:0 0 18px;max-width:14ch;font-size:clamp(30px,3.6vw,44px)}#landing .l-cta2 h2 em{color:#9CC0FF}
+#landing .l-cta2-ticks{list-style:none;display:flex;flex-wrap:wrap;gap:8px 22px;padding:0;margin:0 0 26px;color:#DCE5FF;font-size:14px}
+#landing .l-cta2-ticks li::before{content:"✓";color:#4ADE80;font-weight:700;margin-right:8px}
+#landing .l-cta2-btn{min-width:min(100%,340px);background:linear-gradient(90deg,#2F7BFF,#8B5CF6);border:0;color:#fff}
+#landing .l-cta2-small{margin:12px 0 0;color:#AFC0E8;font-size:12.5px}
+#landing .l-mock{display:grid;grid-template-columns:200px 1fr 1fr;grid-template-rows:auto auto;gap:12px;padding:16px;border-radius:20px 0 0 20px;background:#0A1226cc;border:1px solid #ffffff1a;border-right:0;margin-right:-1px}
+#landing .l-mk{border-radius:16px;background:#121C36;border:1px solid #ffffff14;padding:14px;color:#E8EEFF;min-width:0}
+#landing .l-mk-side{grid-row:1/3;padding:12px 10px}
+#landing .l-mk-top{display:flex;justify-content:space-between;align-items:center;margin:0 4px 12px;color:#8FA2CF}
+#landing .l-mk-nav{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:9px;font-size:12.5px;color:#C9D4F2;white-space:nowrap}
+#landing .l-mk-nav.on{background:#22305A;color:#fff}
+#landing .l-mk-h{margin:12px 8px 4px;font-size:10px;letter-spacing:.8px;text-transform:uppercase;color:#7F90BC}
+#landing .l-mk-chat{padding:6px 8px;font-size:12px;color:#AEBBDD;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#landing .l-mk-t{margin:0 0 8px;font-size:12.5px;font-weight:600;color:#C9D4F2}
+#landing .l-mk-stat b{display:block;font-size:30px;line-height:1.1;letter-spacing:-.5px}
+#landing .l-mk-stat small{display:block;color:#8FA2CF;font-size:11.5px;margin-top:4px}
+#landing .l-mk-stat .l-mk-ok,#landing .l-mk-ok{color:#4ADE80;margin-top:8px}
+#landing .l-mk-bar{height:6px;border-radius:3px;background:#ffffff14;overflow:hidden;margin-top:10px}
+#landing .l-mk-bar i{display:block;height:100%;width:var(--w);border-radius:3px;background:var(--c,linear-gradient(90deg,#2F7BFF,#4ADE80))}
+#landing .l-mk-wide{grid-column:2/4}
+#landing .l-mk-row{display:grid;grid-template-columns:120px 1fr 34px;align-items:center;gap:10px;font-size:12px;color:#C9D4F2;margin-top:8px}
+#landing .l-mk-row .l-mk-bar{margin:0}#landing .l-mk-row em{font-style:normal;color:#8FA2CF;text-align:right}
+#landing .l-mk-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}#landing .l-mk-chips span{padding:4px 9px;border-radius:999px;background:#ffffff10;font-size:11.5px;color:#DCE5FF}
+#landing .l-cta2.pre .l-mk{opacity:0;transform:translateY(16px)}
+#landing .l-cta2.pre .l-mk-bar i{width:0}
+#landing .l-cta2.pre.in .l-mk{opacity:1;transform:none;transition:opacity .6s ease var(--d),transform .6s cubic-bezier(.2,.7,.2,1) var(--d)}
+#landing .l-cta2.pre.in .l-mk-bar i{width:var(--w);transition:width 1s cubic-bezier(.2,.7,.2,1) calc(var(--d,0s) + .5s)}
+@media (max-width:900px){#landing .l-cta2{grid-template-columns:1fr;padding:36px 0 0 28px;gap:26px}#landing .l-cta2-text{padding-right:28px}#landing .l-mock{grid-template-columns:170px 1fr;border-radius:18px 0 0 0;border-bottom:0}#landing .l-mk-wide{grid-column:2/3}#landing .l-mk-side{grid-row:1/4}}
+@media (max-width:560px){#landing .l-cta2{margin-top:72px;padding:30px 0 0 18px;border-radius:20px}#landing .l-cta2-text{padding-right:18px}#landing .l-mock{grid-template-columns:1fr 1fr;padding:12px}#landing .l-mk-side{display:none}#landing .l-mk-wide{grid-column:1/3}#landing .l-mk-row{grid-template-columns:96px 1fr 30px}#landing .l-cta2-btn{width:100%}}
 #landing footer.l-wrap{display:flex;flex-wrap:wrap;gap:8px 18px;justify-content:center;padding-top:48px;padding-bottom:56px;color:var(--muted);font-size:13px}
 #landing footer a:hover{color:var(--ink)}
 @media (max-width:900px){#landing .l-grid,#landing .l-steps{grid-template-columns:1fr 1fr}}
@@ -367,7 +404,7 @@ const LANDING_CSS = `
 @media (max-width:640px){
   #landing .l-wrap{padding:0 16px}
   #landing .l-top .l-wrap{height:60px;gap:12px}#landing .l-nav{display:none}#landing .l-top .l-btn{margin-left:auto;min-height:40px;padding:0 14px}
-  #landing .l-hero{padding-top:44px}#landing h1{letter-spacing:-1.6px}
+  #landing .l-hero{padding-top:44px}
   #landing .l-ctas .l-btn{flex:1 1 100%}
   #landing .l-shot{margin-top:36px;border-radius:12px}#landing .l-shot .bar{padding:8px 10px}
   #landing section.l-sec{padding-top:72px}
@@ -383,6 +420,9 @@ const LANDING_CSS = `
   #landing .l-hero .l-rot-track{animation:l-rot 5s cubic-bezier(.7,0,.3,1) 1.4s infinite}
   #landing .l-hero .l-lead{animation:l-up .7s cubic-bezier(.2,.7,.2,1) .27s backwards}
   #landing .l-hero .l-ctas{animation:l-up .7s cubic-bezier(.2,.7,.2,1) .35s backwards}
+  #landing .l-hero .l-deal .l-old::after{animation:l-strike .5s cubic-bezier(.2,.7,.2,1) 1.25s backwards}
+  #landing .l-hero .l-deal .l-arrow{animation:l-slide .4s ease-out 1.7s backwards}
+  #landing .l-hero .l-deal .l-new{animation:l-pop .5s cubic-bezier(.2,.9,.3,1.4) 1.85s backwards}
   #landing .l-hero .l-trial{animation:l-up .7s cubic-bezier(.2,.7,.2,1) .4s backwards,l-border 6s linear 1.6s infinite,l-trialglow 3.6s ease-in-out 1.6s infinite}
   #landing .l-hero .l-small{animation:l-up .7s cubic-bezier(.2,.7,.2,1) .48s backwards}
   #landing .l-hero .l-chips{animation:l-up .7s cubic-bezier(.2,.7,.2,1) .51s backwards}
@@ -401,6 +441,9 @@ const LANDING_CSS = `
 @media (hover:hover) and (prefers-reduced-motion:no-preference){#landing .l-shot:hover{box-shadow:0 4px 8px #30251910,0 30px 70px #30251929}}
 @keyframes l-rot{0%,40%{transform:translateY(0)}50%,90%{transform:translateY(-1.5em)}100%{transform:translateY(-3em)}}
 @keyframes l-caret{50%{opacity:0}}
+@keyframes l-strike{from{transform:scaleX(0)}}
+@keyframes l-slide{from{opacity:0;transform:translateX(-6px)}}
+@keyframes l-pop{from{opacity:0;transform:scale(.85)}}
 @keyframes l-border{to{background-position:300% 0}}
 @keyframes l-trialglow{0%,100%{box-shadow:0 8px 26px var(--glow)}50%{box-shadow:0 8px 34px var(--glow),0 0 0 5px color-mix(in srgb,var(--accent) 10%,transparent)}}
 @keyframes l-up{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
@@ -419,26 +462,27 @@ const LEGAL = `<a href="/privacy.html">Privacy</a><a href="/terms.html">Terms</a
 export function homeLanding() {
   const ps = plans(), soon = visibleTiers().filter(id => (TIERS[id] as Tier).comingSoon).map(id => TIERS[id].name);
   const best = ps.reduce((a, b) => (b.credits / b.prices.USD > a.credits / a.prices.USD ? b : a));
-  const start = (label: string, cls = "pri") => `<a class="l-btn ${cls}" href="${START_URL}" data-start>${label}</a>`;
+  const start = (label: string, cls = "pri", plan = "") => `<a class="l-btn ${cls}" href="${START_URL}" data-start${plan ? ` data-plan="${plan}"` : ""}>${label}</a>`;
   const others = OTHER_SUBSCRIPTIONS, on = others.filter(o => o.on), totalInr = on.reduce((a, o) => a + o.inr, 0);
+  const low = cheapest().prices, sepInr = Math.round(totalInr / 500) * 500, sepUsd = Math.round(on.reduce((a, o) => a + o.usd, 0));
   const saveLine = (usd: number, inr: number) => `<p class="l-save" data-usd="${usd}" data-inr="${inr}"${totalInr > inr ? "" : " hidden"}>Save <b>${money2("INR", totalInr - inr)}</b> a month</p>`;
   const plan = (p: ReturnType<typeof plans>[number]) => `<div class="l-plan${p.id === best.id ? " feat" : ""}">${p.id === best.id ? `<span class="l-badge">Best value</span>` : ""}
 <h3>${esc(p.name)}</h3><p class="desc">${esc(p.description)}</p>
 <div class="l-price"><span data-usd="${p.prices.USD}" data-inr="${p.prices.INR}">${money2("INR", p.prices.INR)}</span><small>/ month</small></div><p class="l-inr" data-inr-text="Taxes included · ${price("USD", p.prices.USD)} outside India" data-usd-text="Taxes included · ${price("INR", p.prices.INR)} in India">Taxes included · ${price("USD", p.prices.USD)} outside India</p>
 ${saveLine(p.prices.USD, p.prices.INR)}
-<ul><li>${fmt(p.credits)} credits every month</li><li>Every cloud model — ChatGPT, Claude, Gemini…</li><li>Images, video and web search</li><li>Cancel any time</li></ul>${start("Start chatting", p.id === best.id ? "pri" : "")}</div>`;
+<ul><li>${fmt(p.credits)} credits every month</li><li>Every cloud model — ChatGPT, Claude, Gemini…</li><li>Images, video and web search</li><li>Cancel any time</li></ul>${start(`Get ${esc(p.name)} plan`, p.id === best.id ? "pri" : "", p.id)}</div>`;
   return `<div id="landing"><style>${LANDING_CSS}</style>
 <header class="l-top"><div class="l-wrap"><a class="l-brand" href="/"><img src="/logo.png" alt="" width="36" height="36">Perri</a>
-<nav class="l-nav" aria-label="Legal">${LEGAL}</nav>${start("Start chatting")}</div></header>
+<nav class="l-nav" aria-label="Legal">${LEGAL}</nav>${start("Login")}</div></header>
 <main>
 <section class="l-hero"><div class="l-wrap">
 <span class="l-pill">✦ ChatGPT, Claude &amp; Gemini — one subscription</span>
 <h1>Every AI model <em class="l-sheen">in one app</em></h1>
 <p class="l-rotline">Create <span class="l-rot" aria-hidden="true"><span class="l-rot-track">${ROT_WORDS.map(([k, w]) => `<span class="l-rot-item">${icon(k)}${w}</span>`).join("")}</span></span><span class="l-rot-static">images and videos</span> <span class="l-rot-tail">right inside Perri</span></p>
 <p class="l-lead">Chat with the world's best AI models in one place. Compare their answers, create images and videos, and search the web — with one plan and one home for all your chats.</p>
-<div class="l-ctas">${start("Start chatting", "pri big")}</div>
-<p class="l-trial"><span class="l-sr">${TRIAL_MESSAGES} free messages to try · no card needed</span><span class="l-type" aria-hidden="true">🎁 ${TRIAL_MESSAGES} free messages to try · no card needed</span></p>
-<p class="l-small">Plans from ${esc(fromPrice())} · cancel any time</p>
+<div class="l-ctas">${start(`Start free · ${TRIAL_MESSAGES} chats on us <span class="l-arr" aria-hidden="true">→</span>`, "pri big")}</div>
+<p class="l-trial"><span class="l-sr">ChatGPT, Claude and Gemini separately cost about ${money2("INR", sepInr)} a month; Perri is ${money2("INR", low.INR)} a month.</span><span class="l-type l-deal" aria-hidden="true"><span class="l-was">ChatGPT + Claude + Gemini separately</span> <s class="l-old" data-usd="${sepUsd}" data-inr="${sepInr}" data-suffix="/mo">${money2("INR", sepInr)}/mo</s> <span class="l-arrow">→</span> <b class="l-new" data-usd="${low.USD}" data-inr="${low.INR}" data-suffix="/mo on Perri">${money2("INR", low.INR)}/mo on Perri</b></span></p>
+<p class="l-small l-perks"><span>Pay with UPI</span> <i>•</i> <span>Cancel anytime</span> <i>•</i> <span>No card needed</span> <i>•</i> <span>Your chats stay private</span></p>
 <ul class="l-chips" aria-label="Models in Perri">${MODEL_CHIPS.map(([n, c], i) => `<li style="--i:${i}"><i style="background:${c}"></i>${n}</li>`).join("")}<li class="more">+ hundreds more</li></ul>
 </div></section>
 <section class="l-sec" id="pricing"><div class="l-wrap"><p class="l-kicker">Pricing</p><h2>One plan <em>instead of five</em></h2>
@@ -466,7 +510,24 @@ ${soon.length ? `<p class="l-soon">${soon.map(n => `<span>${esc(n)} — coming s
 <ol class="l-steps"><li><b>Sign in</b><span>With Google or a code sent to your email.</span></li><li><b>Pick a plan</b><span>Monthly credits that work across every model. Pay by card or UPI.</span></li><li><b>Ask anything</b><span>Choose a model — or compare three — and start chatting.</span></li></ol></div></section>
 <section class="l-sec"><div class="l-wrap"><p class="l-kicker">Questions</p><h2>Good to <em>know</em></h2>
 <div class="l-faq">${HOME_FAQ.map(f => `<details><summary>${esc(f.q)}</summary><p>${f.html || esc(f.a)}</p></details>`).join("")}</div>
-<div class="l-band"><h2>Try every AI <em>in one place</em></h2><p>ChatGPT, Claude, Gemini and hundreds more — one plan, one app.</p>${start("Start chatting", "big")}</div></div></section>
+<div class="l-cta2"><div class="l-cta2-text">
+<p class="l-cta2-brand"><img src="/logo.png" alt="" width="26" height="26"><b>Perri</b> for everyone</p>
+<h2>Bring every AI model <em>into one chat</em></h2>
+<ul class="l-cta2-ticks"><li>Pay with UPI or card</li><li>Chats synced on every device</li></ul>
+${start(`Start free · ${TRIAL_MESSAGES} chats on us <span class="l-arr" aria-hidden="true">→</span>`, "pri big l-cta2-btn")}
+<p class="l-cta2-small">Plans from ${esc(fromPrice())}</p></div>
+<div class="l-mock" aria-hidden="true">
+<div class="l-mk l-mk-side" style="--d:0s"><div class="l-mk-top"><img src="/logo.png" alt="" width="22" height="22"><span><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span></div>
+<div class="l-mk-nav on"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New chat</div><div class="l-mk-nav"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Search</div><div class="l-mk-nav"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg>Explore models</div><div class="l-mk-nav"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg>Plans &amp; credits</div>
+<p class="l-mk-h">Chats</p><div class="l-mk-chat">YouTube script for a cooking channel</div><div class="l-mk-chat">Logo ideas for a bakery</div><div class="l-mk-chat">GST on freelance invoices</div></div>
+<div class="l-mk l-mk-stat" style="--d:.12s"><p class="l-mk-t">Credits left</p><b>2,45,000</b><small>of 3,00,000 this month</small><div class="l-mk-bar"><i style="--w:82%"></i></div><small class="l-mk-ok">Starter plan</small></div>
+<div class="l-mk l-mk-stat" style="--d:.24s"><p class="l-mk-t">Models available</p><b>300+</b><small>ChatGPT, Claude, Gemini &amp; more</small><small class="l-mk-ok">from 60+ AI companies</small></div>
+<div class="l-mk l-mk-wide" style="--d:.36s"><p class="l-mk-t">Compare side by side</p>
+<div class="l-mk-row"><span>Claude Sonnet 5.5</span><div class="l-mk-bar"><i style="--w:88%;--c:#8B5CF6"></i></div><em>1.2s</em></div>
+<div class="l-mk-row"><span>GPT-6.1 Sol</span><div class="l-mk-bar"><i style="--w:74%;--c:#10A37F"></i></div><em>0.9s</em></div>
+<div class="l-mk-row"><span>Gemini 4 Argon</span><div class="l-mk-bar"><i style="--w:80%;--c:#3B7BF0"></i></div><em>1.4s</em></div>
+<div class="l-mk-chips"><span>🖼 Images</span><span>🎬 Video</span></div></div>
+</div></div></div></section>
 </main>
 <footer class="l-wrap"><span>© ${new Date().getFullYear()} Perri</span>${LEGAL}</footer>
 </div>`;

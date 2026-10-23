@@ -24,7 +24,7 @@ export function LoginDialog() {
   return (
     <Dialog id="loginDlg" open={!!d} onClose={close} labelledBy="loginTitle">
       {d && <div className="sheet login-sheet">
-        <h2 id="loginTitle">{d.resume || landing ? "Sign in to start chatting" : d.then ? "Sign in to buy a plan" : "Sign in to Perri"}</h2>
+        <h2 id="loginTitle">{d.then ? "Sign in to buy a plan" : d.resume || landing ? "Sign in to start chatting" : "Sign in to Perri"}</h2>
         {landing && !d.then && !d.resume && <p className="lead">It's free to sign in. If you already have a plan, it's ready instantly — otherwise you can pick one next.</p>}
         {landing && invited && <p className="lead invite-note">🎁 You were invited — you'll get 10,000 bonus credits with your first plan.</p>}
         {!(landing && !d.then && !d.resume) && <p className="lead">{d.resume ? "It's free. If you already have a plan, it's ready instantly — otherwise you can pick one next. Your message is saved." : d.then ? "Your plan is linked to your account, so it works on your phone and computer without any keys or receipts." : "Keep your chats in sync on all your devices. Your chats stay private."}</p>}

@@ -42,7 +42,8 @@ function afterLogin(r: Me) {
     goView("plans"); toast("Signed in. Pick a plan to start chatting — your message is saved."); return;
   }
   if (!r.plan) toast(`Signed in as ${r.user?.email}. Your chats will sync across devices.`);
-  if (then && !isComingSoon(then)) { if (active && !store.S.plan?.cancelAtEnd) goView("plans"); else ui.dlg.buy = { packageId: then }; } // continue the purchase they started — unless the account already has a plan
+  // they came to buy a plan: show Plans & credits, with that plan's checkout on top (unless the account already has a plan)
+  if (then) { goView("plans"); if (!isComingSoon(then) && !(active && !store.S.plan?.cancelAtEnd)) ui.dlg.buy = { packageId: then }; }
   emit();
 }
 

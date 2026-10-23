@@ -16,16 +16,17 @@ export function appVisible() {
   return wasSignedIn() && !ui.account.confirmed; // optimistic until the server says otherwise
 }
 
-/** "Start chatting" on the landing page: signed in → the chat; otherwise the sign-in window. */
-export function startChatting() {
-  if (appVisible()) return;
-  ui.dlg.login = {}; emit();
+/** "Start chatting" (and "Get <plan> plan") on the landing page: signed in → the chat (with that plan's checkout);
+    otherwise the sign-in window, which carries on to the checkout afterwards. */
+export function startChatting(plan?: string) {
+  if (appVisible()) { if (plan) { ui.view = "plans"; ui.dlg.buy = { packageId: plan }; emit(); } return; }
+  ui.dlg.login = plan ? { then: plan } : {}; emit();
 }
 
 export function initLanding() {
   document.addEventListener("click", e => {
     const a = (e.target as Element | null)?.closest?.("a[data-start]");
     if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
-    e.preventDefault(); startChatting();
+    e.preventDefault(); startChatting((a as HTMLElement).dataset.plan || undefined);
   });
 }

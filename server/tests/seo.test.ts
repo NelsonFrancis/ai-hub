@@ -68,7 +68,14 @@ test("homepage block and JSON-LD carry the key facts; llms.txt summarises Perri"
   assert.ok(ldBlocks(homeLd())[0]["@graph"].find((g: { "@type": string }) => g["@type"] === "FAQPage").mainEntity.every((q: { acceptedAnswer: { text: string } }) => !q.acceptedAnswer.text.includes("<")), "FAQ structured data stays plain text");
   assert.match(t, /Pro — coming soon/); assert.doesNotMatch(t, /\$59|\$229/); // coming-soon plans show no price
   assert.match(LANDING_HEAD, /no-landing/);
-  assert.match(h, /<p class="l-trial">[\s\S]*?10 free messages to try · no card needed/); // the highlighted trial line, readable without JavaScript
+  const band = h.slice(h.indexOf('<div class="l-cta2">'), h.indexOf("</footer>"));
+  assert.match(band, /Bring every AI model <em>into one chat<\/em>/); assert.match(band, /Pay with UPI or card/); assert.match(band, /Start free · 10 chats on us/);
+  assert.doesNotMatch(band, /SSO|Slides|Website Builder|24\/7/); // only what Perri really has
+  for (const [id, name] of [["starter", "Starter"], ["creator", "Creator"]]) assert.ok(h.includes(`data-start data-plan="${id}">Get ${name} plan</a>`), `${name} card button`);
+  assert.match(h, /<header class="l-top">[\s\S]*?data-start>Login<\/a><\/div><\/header>/); // top bar: Login
+  assert.match(h, /data-start>Start free · 10 chats on us <span class="l-arr"/); // hero call to action
+  assert.match(h, /<p class="l-trial">[\s\S]*?ChatGPT \+ Claude \+ Gemini separately<\/span> <s class="l-old"[^>]*>₹6,000\/mo<\/s> <span class="l-arrow">→<\/span> <b class="l-new"[^>]*>₹499\/mo on Perri<\/b>/); // hero deal, readable without JavaScript
+  assert.match(t, /Pay with UPI\s*•\s*Cancel anytime\s*•\s*No card needed\s*•\s*Your chats stay private/);
   // pricing comparison: the default bill (ChatGPT + Claude + Gemini) and each plan's saving, readable without JavaScript
   const on = OTHER_SUBSCRIPTIONS.filter(o => o.on), total = on.reduce((a, o) => a + o.inr, 0);
   assert.equal(on.length, 3);

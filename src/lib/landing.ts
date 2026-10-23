@@ -30,6 +30,7 @@ export function initPricingCalc() {
       n.textContent = t.dataset.name || ""; p.textContent = fmt(cur, val(t, cur)); li.append(n, p); return li; }));
     const tot = root.querySelector<HTMLElement>("[data-total]"); if (tot) tween(tot, cur, total);
     root.querySelectorAll<HTMLElement>(".l-price span[data-usd]").forEach(e => { e.textContent = fmt(cur, val(e, cur)); });
+    document.querySelectorAll<HTMLElement>("#landing .l-deal [data-usd]").forEach(e => { e.textContent = fmt(cur, val(e, cur)) + (e.dataset.suffix || ""); }); // hero: separately → on Perri
     root.querySelectorAll<HTMLElement>(".l-inr").forEach(e => { const t = cur === "INR" ? e.dataset.inrText : e.dataset.usdText; if (t) e.textContent = t; });
     root.querySelectorAll<HTMLElement>(".l-save").forEach(e => {
       const save = total - val(e, cur); e.hidden = save <= 0;
@@ -41,19 +42,12 @@ export function initPricingCalc() {
   render();
 }
 
-/** Hero: the free-trial pill types itself out once the hero has faded in. The full text is in the HTML (crawlers,
-    no JavaScript, reduced motion); the pill keeps its final size while typing, so nothing on the page moves. */
-export function initHeroTyping() {
-  const el = document.querySelector<HTMLElement>("#landing .l-type"); if (!el || still()) return;
-  const chars = Array.from(el.textContent || ""); if (!chars.length) return; // Array.from keeps the emoji whole
-  el.classList.add("pre"); // invisible but still taking its space until typing starts
-  const fonts = (document as Document & { fonts?: { ready: Promise<unknown> } }).fonts?.ready || Promise.resolve();
-  const t0 = performance.now();
-  void Promise.race([fonts, new Promise(r => setTimeout(r, 1500))]).then(() => setTimeout(() => {
-    const box = el.getBoundingClientRect(); el.style.width = box.width + 8 + "px"; el.style.height = box.height + "px"; // + room for the caret
-    el.textContent = ""; el.classList.remove("pre"); el.classList.add("typing");
-    let i = 0;
-    const tick = () => { el.textContent = chars.slice(0, ++i).join(""); if (i < chars.length) setTimeout(tick, chars[i - 1] === " " ? 25 : 42); else setTimeout(() => el.classList.remove("typing"), 2400); };
-    tick();
-  }, Math.max(0, 1100 - (performance.now() - t0))));
+
+/** Bottom panel: the mock Perri screen's cards rise in (and its bars fill) once it scrolls into view.
+    Without JavaScript, or with reduced motion, everything is simply shown. */
+export function initBandReveal() {
+  const el = document.querySelector<HTMLElement>("#landing .l-cta2"); if (!el || still() || !("IntersectionObserver" in window)) return;
+  el.classList.add("pre");
+  const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { el.classList.add("in"); io.disconnect(); } }, { root: document.getElementById("landing"), threshold: 0.25 });
+  io.observe(el);
 }
