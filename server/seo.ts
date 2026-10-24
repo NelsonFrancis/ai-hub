@@ -285,8 +285,9 @@ const LANDING_CSS = `
 #landing .l-chips i{width:8px;height:8px;border-radius:50%}
 #landing .l-chips li.more{color:var(--muted);background:transparent}
 #landing .l-chips li:not(.more)::after{content:"";position:absolute;inset:-1px;border-radius:inherit;border:1px solid var(--accent);box-shadow:0 6px 16px var(--glow);opacity:0;pointer-events:none}
-#landing .l-hero + #pricing{padding-top:76px}
+#landing .l-hero + .l-shot-sec{padding-top:52px}
 #landing .l-shot-sec .l-shot{margin-top:0}
+#landing .l-cta2-sec .l-cta2{margin-top:0}
 #landing .l-shot{position:relative;margin:52px auto 0;max-width:1040px;border-radius:18px;border:1px solid var(--line);background:var(--panel);box-shadow:var(--shadow);overflow:hidden}
 #landing .l-shot .bar{display:flex;gap:6px;padding:12px 14px;border-bottom:1px solid var(--line)}
 #landing .l-shot .bar i{width:11px;height:11px;border-radius:50%;background:#FF5F57;box-shadow:inset 0 0 0 .5px #0000001f}#landing .l-shot .bar i:nth-child(2){background:#FEBC2E}#landing .l-shot .bar i:nth-child(3){background:#28C840}
@@ -485,31 +486,12 @@ ${saveLine(p.prices.USD, p.prices.INR)}
 <p class="l-small l-perks"><span>Pay with UPI</span> <i>•</i> <span>Cancel anytime</span> <i>•</i> <span>No card needed</span> <i>•</i> <span>Your chats stay private</span></p>
 <ul class="l-chips" aria-label="Models in Perri">${MODEL_CHIPS.map(([n, c], i) => `<li style="--i:${i}"><i style="background:${c}"></i>${n}</li>`).join("")}<li class="more">+ hundreds more</li></ul>
 </div></section>
-<section class="l-sec" id="pricing"><div class="l-wrap"><p class="l-kicker">Pricing</p><h2>One plan <em>instead of five</em></h2>
-<p class="l-sub">Why pay for every AI separately? Perri gives you all of them for less than one. Try it first: ${TRIAL_MESSAGES} free messages on fast models, no card needed.</p>
-<div class="l-cur" role="group" aria-label="Currency"><button type="button" data-cur="INR" aria-pressed="true">₹ INR</button><button type="button" data-cur="USD" aria-pressed="false">$ USD</button></div>
-<div class="l-vs-wrap">
-<div class="l-today">
-<div class="l-today-top"><span class="l-warn">⚠ What you pay today</span><span class="l-count"><b data-count>${on.length}</b> tools</span></div>
-<p class="l-q">Which AI apps do you pay for?</p>
-<div class="l-tiles">${others.map(o => `<button type="button" class="l-tile" data-name="${esc(o.name)} ${esc(o.plan)}" data-usd="${o.usd}" data-inr="${o.inr}" aria-pressed="${o.on}"><i style="--c:${o.color}">${o.name[0]}</i><span>${esc(o.name)}<small>${esc(o.plan)}</small></span></button>`).join("")}</div>
-<ul class="l-bill">${on.map(o => `<li><span>${esc(o.name)} ${esc(o.plan)}</span><b>${money2("INR", o.inr)}</b></li>`).join("")}</ul>
-<div class="l-total"><div><b>Total</b><small><span data-count>${on.length}</span> separate logins · <span data-count>${on.length}</span> bills</small></div><strong><span data-total>${money2("INR", totalInr)}</span><small>/month</small></strong></div>
-</div>
-<div class="l-vs" aria-hidden="true">VS</div>
-<div class="l-plans">${ps.map(plan).join("")}</div>
-</div>
-${soon.length ? `<p class="l-soon">${soon.map(n => `<span>${esc(n)} — coming soon</span>`).join("")}</p>` : ""}
-<p class="l-fine">Other services' standard monthly prices as listed on their websites (${PRICES_CHECKED}); they can change. Each service has its own usage limits; Perri plans include a monthly credit allowance shared across every model (one credit ≈ one token). Need more in a month? Top-ups from ${price("USD", TOPUPS.small.prices.USD)} / ${price("INR", TOPUPS.small.prices.INR)}.</p></div></section>
 <section class="l-sec l-shot-sec"><div class="l-wrap"><div class="l-shot"><div class="bar" aria-hidden="true"><i></i><i></i><i></i></div><picture><source srcset="/landing-app-dark.webp" media="(prefers-color-scheme: dark)"><img src="/landing-app.webp" width="1366" height="854" alt="The Perri chat app with the model picker and message box"></picture></div>
 </div></section>
 <section class="l-sec" id="features"><div class="l-wrap"><p class="l-kicker">Features</p><h2>One app, <em>every</em> kind of help</h2>
 <p class="l-sub">Switch models in a click, mid-conversation. Use the best AI for each job without juggling subscriptions.</p>
 <div class="l-grid">${LANDING_FEATURES.map(([k, h, p]) => `<div class="l-card"><span class="l-ico">${icon(k)}</span><h3>${esc(h)}</h3><p>${esc(p)}</p></div>`).join("")}</div></div></section>
-<section class="l-sec"><div class="l-wrap"><p class="l-kicker">How it works</p><h2>Start in <em>a minute</em></h2><p class="l-sub">No API keys, no setup.</p>
-<ol class="l-steps"><li><b>Sign in</b><span>With Google or a code sent to your email.</span></li><li><b>Pick a plan</b><span>Monthly credits that work across every model. Pay by card or UPI.</span></li><li><b>Ask anything</b><span>Choose a model — or compare three — and start chatting.</span></li></ol></div></section>
-<section class="l-sec"><div class="l-wrap"><p class="l-kicker">Questions</p><h2>Good to <em>know</em></h2>
-<div class="l-faq">${HOME_FAQ.map(f => `<details><summary>${esc(f.q)}</summary><p>${f.html || esc(f.a)}</p></details>`).join("")}</div>
+<section class="l-sec l-cta2-sec"><div class="l-wrap">
 <div class="l-cta2"><div class="l-cta2-text">
 <p class="l-cta2-brand"><img src="/logo.png" alt="" width="26" height="26"><b>Perri</b> for everyone</p>
 <h2>Bring every AI model <em>into one chat</em></h2>
@@ -526,8 +508,29 @@ ${start(`Start free · ${TRIAL_MESSAGES} chats on us <span class="l-arr" aria-hi
 <div class="l-mk-row"><span>Claude Sonnet 5.5</span><div class="l-mk-bar"><i style="--w:88%;--c:#8B5CF6"></i></div><em>1.2s</em></div>
 <div class="l-mk-row"><span>GPT-6.1 Sol</span><div class="l-mk-bar"><i style="--w:74%;--c:#10A37F"></i></div><em>0.9s</em></div>
 <div class="l-mk-row"><span>Gemini 4 Argon</span><div class="l-mk-bar"><i style="--w:80%;--c:#3B7BF0"></i></div><em>1.4s</em></div>
-<div class="l-mk-chips"><span>🖼 Images</span><span>🎬 Video</span></div></div>
-</div></div></div></section>
+<div class="l-mk-chips"><span>🖼 Images</span><span>🎬 Video</span></div></div></div></div>
+</div></section>
+<section class="l-sec"><div class="l-wrap"><p class="l-kicker">How it works</p><h2>Start in <em>a minute</em></h2><p class="l-sub">No API keys, no setup.</p>
+<ol class="l-steps"><li><b>Sign in</b><span>With Google or a code sent to your email.</span></li><li><b>Pick a plan</b><span>Monthly credits that work across every model. Pay by card or UPI.</span></li><li><b>Ask anything</b><span>Choose a model — or compare three — and start chatting.</span></li></ol></div></section>
+<section class="l-sec" id="pricing"><div class="l-wrap"><p class="l-kicker">Pricing</p><h2>One plan <em>instead of five</em></h2>
+<p class="l-sub">Why pay for every AI separately? Perri gives you all of them for less than one. Try it first: ${TRIAL_MESSAGES} free messages on fast models, no card needed.</p>
+<div class="l-cur" role="group" aria-label="Currency"><button type="button" data-cur="INR" aria-pressed="true">₹ INR</button><button type="button" data-cur="USD" aria-pressed="false">$ USD</button></div>
+<div class="l-vs-wrap">
+<div class="l-today">
+<div class="l-today-top"><span class="l-warn">⚠ What you pay today</span><span class="l-count"><b data-count>${on.length}</b> tools</span></div>
+<p class="l-q">Which AI apps do you pay for?</p>
+<div class="l-tiles">${others.map(o => `<button type="button" class="l-tile" data-name="${esc(o.name)} ${esc(o.plan)}" data-usd="${o.usd}" data-inr="${o.inr}" aria-pressed="${o.on}"><i style="--c:${o.color}">${o.name[0]}</i><span>${esc(o.name)}<small>${esc(o.plan)}</small></span></button>`).join("")}</div>
+<ul class="l-bill">${on.map(o => `<li><span>${esc(o.name)} ${esc(o.plan)}</span><b>${money2("INR", o.inr)}</b></li>`).join("")}</ul>
+<div class="l-total"><div><b>Total</b><small><span data-count>${on.length}</span> separate logins · <span data-count>${on.length}</span> bills</small></div><strong><span data-total>${money2("INR", totalInr)}</span><small>/month</small></strong></div>
+</div>
+<div class="l-vs" aria-hidden="true">VS</div>
+<div class="l-plans">${ps.map(plan).join("")}</div>
+</div>
+${soon.length ? `<p class="l-soon">${soon.map(n => `<span>${esc(n)} — coming soon</span>`).join("")}</p>` : ""}
+<p class="l-fine">Other services' standard monthly prices as listed on their websites (${PRICES_CHECKED}); they can change. Each service has its own usage limits; Perri plans include a monthly credit allowance shared across every model (one credit ≈ one token). Need more in a month? Top-ups from ${price("USD", TOPUPS.small.prices.USD)} / ${price("INR", TOPUPS.small.prices.INR)}.</p></div></section>
+<section class="l-sec"><div class="l-wrap"><p class="l-kicker">Questions</p><h2>Good to <em>know</em></h2>
+<div class="l-faq">${HOME_FAQ.map(f => `<details><summary>${esc(f.q)}</summary><p>${f.html || esc(f.a)}</p></details>`).join("")}</div>
+</div></section>
 </main>
 <footer class="l-wrap"><span>© ${new Date().getFullYear()} Perri</span>${LEGAL}</footer>
 </div>`;

@@ -71,6 +71,8 @@ test("homepage block and JSON-LD carry the key facts; llms.txt summarises Perri"
   const band = h.slice(h.indexOf('<div class="l-cta2">'), h.indexOf("</footer>"));
   assert.match(band, /Bring every AI model <em>into one chat<\/em>/); assert.match(band, /Pay with UPI or card/); assert.match(band, /Start free · 10 chats on us/);
   assert.doesNotMatch(band, /SSO|Slides|Website Builder|24\/7/); // only what Perri really has
+  const at = (s: string) => h.indexOf(s);
+  assert.ok(at("l-shot-sec") < at('id="features"') && at('id="features"') < at('<div class="l-cta2">') && at('<div class="l-cta2">') < at('l-kicker">How it works') && at('id="pricing"') < at('l-kicker">Questions'), "order: screenshot → features → panel → how it works → pricing → questions");
   for (const [id, name] of [["starter", "Starter"], ["creator", "Creator"]]) assert.ok(h.includes(`data-start data-plan="${id}">Get ${name} plan</a>`), `${name} card button`);
   assert.match(h, /<header class="l-top">[\s\S]*?data-start>Login<\/a><\/div><\/header>/); // top bar: Login
   assert.match(h, /data-start>Start free · 10 chats on us <span class="l-arr"/); // hero call to action
