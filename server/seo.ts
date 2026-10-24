@@ -53,7 +53,7 @@ export function seoPages(): SeoPage[] {
       path: "/features", file: "features.html", kicker: "Features",
       title: "Perri features: ChatGPT, Claude, Gemini in one app",
       description: "One app for ChatGPT, Claude, Gemini and hundreds of AI models: compare answers, create images and videos, and search the web with sources.",
-      h1: "Every AI model <em>in one app</em>", lead: "Perri puts the world's best AI models side by side in one simple chat, with one subscription and one place for all your conversations.",
+      h1: "ChatGPT, Claude and Gemini <em>in one app</em>", lead: "Perri puts the world's best AI models side by side in one simple chat, with one subscription and one place for all your conversations.",
       body: list(FEATURE_LIST) + `<h2>How it works</h2><ol class="steps"><li>Open <a href="${START_URL}">Perri</a> and sign in with Google or an email code.</li><li>Pick a plan — from ${esc(fromPrice())} — and start chatting.</li><li>Choose any model from the picker, or compare several at once.</li></ol>` + cta,
       faq: [
         { q: "Which AI models can I use in Perri?", a: "ChatGPT models from OpenAI, Claude from Anthropic, Gemini from Google, Grok, DeepSeek, Perplexity, Llama, Mistral and hundreds more. New models appear automatically as they are released." },
@@ -66,7 +66,7 @@ export function seoPages(): SeoPage[] {
       path: "/pricing", file: "pricing.html", kicker: "Pricing",
       title: "Perri pricing: plans for ChatGPT, Claude & Gemini",
       description: `One monthly plan for ChatGPT, Claude, Gemini and more, from ${fromPrice()}. Credits refresh every month, top up any time, cancel any time.`,
-      h1: "Simple plans for <em>every AI</em>", lead: "One monthly allowance of credits, usable across every cloud model in Perri. Prices include taxes; pay in your own currency.",
+      h1: `ChatGPT, Claude and Gemini <em>for ${price("INR", cheapest().prices.INR)}/month</em>`, lead: "One monthly allowance of credits, usable across every cloud model in Perri. Prices include taxes; pay in your own currency.",
       body: `<div class="table-wrap"><table><thead><tr><th>Plan</th><th>Allowance</th><th>USD</th><th>INR</th><th>EUR</th><th>GBP</th></tr></thead><tbody>${planRows}</tbody></table></div>
         <p class="note">Also priced in AED, SGD, AUD and CAD. Paying outside India works with international cards; in India you can pay by UPI or card.</p>
         <h2>What is a credit?</h2><p>One credit is roughly one token (about ¾ of a word) on typical models. Fast models use fewer credits per token and premium models use more. A short question on a fast model uses a few hundred credits; a long, detailed reply on a premium model uses a few thousand.</p>
@@ -86,15 +86,15 @@ export function seoPages(): SeoPage[] {
       description: "Create images from text with Google's Nano Banana, OpenAI's GPT Image and more, right inside Perri's chat. Download in one click.",
       h1: "Create images <em>from a sentence</em>", lead: "Describe what you want and an image model draws it in the chat — ready to download, edit or ask for another version.",
       body: list([
-        ["Top image models", "Google's Nano Banana family (Gemini image models) and OpenAI's GPT Image models, marked “Makes images” in the model picker."],
-        ["Just ask", "Type “create an image of …”. If the model you're using can't draw, Perri offers to switch to an image model."],
+        ["Top image models", "Google's Nano Banana (Gemini image) models and OpenAI's GPT Image models. Nano Banana is in the model picker's Most popular list."],
+        ["Just ask", "Type “create an image of …” in any chat. If your current model can't draw, Perri offers to switch to Nano Banana in one tap."],
         ["Download and reuse", "Every picture has a Download button and opens full size with one click."],
-        ["Part of your plan", "Images use credits from your monthly allowance — no separate subscription."],
+        ["Part of your plan", "Images come with any paid plan and use credits from your monthly allowance, with no separate subscription. The free trial covers text chats only."],
       ]) + `<h2>Prompt ideas</h2><ul class="plain"><li>“A cosy reading corner by a rainy window, warm lamp light, watercolour style”</li><li>“A minimal logo for a bakery called Crumb, flat vector, two colours”</li><li>“A YouTube thumbnail: surprised chef holding a giant pizza, bold text space on the left”</li></ul>` + cta,
       faq: [
-        { q: "Which models create images in Perri?", a: "Image-capable models such as Google's Nano Banana (Gemini image) models and OpenAI's GPT Image models. They are labelled “Makes images” in the model picker." },
+        { q: "Which models create images in Perri?", a: "Google's Nano Banana (Gemini image) models and OpenAI's GPT Image models. You don't need to find them: ask for an image in any chat and Perri offers to switch to Nano Banana." },
         { q: "Can I download the images?", a: "Yes. Each image has a Download button, and clicking it opens the full-size picture." },
-        { q: "How much does an image cost?", a: "Images use credits from your monthly allowance; the exact amount depends on the model. The cost of each reply is shown under it." },
+        { q: "How much does an image cost?", a: "Images use credits from your plan's monthly allowance; the amount depends on the model. There's no extra charge per image beyond your plan." },
       ],
     },
     {
@@ -115,7 +115,7 @@ export function seoPages(): SeoPage[] {
       path: "/ai-web-search", file: "ai-web-search.html", kicker: "AI web search",
       title: "AI that searches the web with sources | Perri",
       description: "Ask any AI model in Perri to search the internet. Get current answers for news, prices and facts, with numbered sources you can open.",
-      h1: "Answers from <em>the live web</em>", lead: "Any model in Perri — Claude, ChatGPT, Gemini and more — can search the internet first and answer with up-to-date information and sources.",
+      h1: "AI web search with sources: <em>Claude, ChatGPT and Gemini</em>", lead: "Any model in Perri — Claude, ChatGPT, Gemini and more — can search the internet first and answer with up-to-date information and sources.",
       body: list([
         ["Automatic when it matters", "Questions about news, prices, scores, weather or anything “latest” search the web on their own."],
         ["Nothing to switch on", "There's no button to press — Perri decides for each message, so everyday questions stay fast."],
