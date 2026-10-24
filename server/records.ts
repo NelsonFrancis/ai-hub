@@ -7,7 +7,7 @@ import { TIERS, type Currency, type Tier } from "./pricing";
 
 const tier = (id: SubRecord["packageId"]) => TIERS[id] as Tier;
 
-export type SignIn = "google" | "email" | "facebook";
+export type SignIn = "google" | "email";
 export interface PlanSummary { subscriptionId: string; packageId: string; packageName: string; status: SubStatus; currency: Currency; price: number; monthsPaid: number; updatedAt: Date; cancelAtEnd?: boolean; endsAt?: Date }
 /** One row per email address (the email is the key), so signing in again never adds a second row. */
 export interface UserRow {

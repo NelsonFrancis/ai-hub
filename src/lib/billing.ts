@@ -6,7 +6,7 @@ import { TIERS, CURRENCIES, USD_PER_CREDIT, isCurrency, visibleTiers, type Curre
 
 export interface PackageInfo { id: string; name: string; credits: number; description: string; featured: boolean; comingSoon?: boolean; prices: Record<Currency, number> }
 export interface TopupInfo { id: string; credits: number; prices: Record<Currency, number> }
-export interface BillingConfig { enabled: boolean; keyId?: string; packages: PackageInfo[]; topups?: TopupInfo[]; auth?: { google: string | null; facebook?: string | null; email: boolean }; unreachable?: boolean; attempts?: number }
+export interface BillingConfig { enabled: boolean; keyId?: string; packages: PackageInfo[]; topups?: TopupInfo[]; auth?: { google: string | null; email: boolean }; unreachable?: boolean; attempts?: number }
 
 /* ---------- packages & currency ---------- */
 /** The server's list when it has one, otherwise the built-in price list (so the Plans page works offline too). */

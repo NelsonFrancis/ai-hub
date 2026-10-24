@@ -1,6 +1,6 @@
 /* Accounts: sign in with Google or a one-time email code. Platform-independent so it can be unit-tested.
    Sessions are random tokens kept in an httpOnly cookie; only their SHA-256 hash is stored. */
-import { createHash, randomBytes, randomInt, createHmac } from "node:crypto";
+import { createHash, randomBytes, randomInt } from "node:crypto";
 import { HttpError, hmacHex, safeEqualHex, rateLimit, planForUser, record, type Env } from "./core";
 import { trialView } from "./trial";
 import type { SignIn } from "./records";
@@ -8,14 +8,11 @@ import { signInCodeEmail, welcomeEmail, siteUrl } from "./emails";
 import { attachReferral } from "./referrals";
 import { removeSyncedData, type SyncDeps } from "./sync";
 
-export interface AppEnv extends Env { SESSION_SECRET: string; GOOGLE_CLIENT_ID?: string; FACEBOOK_APP_ID?: string; FACEBOOK_APP_SECRET?: string; RESEND_API_KEY?: string; EMAIL_FROM?: string; /** links in emails; default https://perri.in */ APP_URL?: string }
+export interface AppEnv extends Env { SESSION_SECRET: string; GOOGLE_CLIENT_ID?: string; RESEND_API_KEY?: string; EMAIL_FROM?: string; /** links in emails; default https://perri.in */ APP_URL?: string }
 export interface GoogleProfile { sub: string; email: string; emailVerified: boolean; name: string }
-export interface FacebookProfile { id: string; email: string; name: string }
 export interface AppDeps extends SyncDeps {
   env: AppEnv;
   verifyGoogle(idToken: string): Promise<GoogleProfile>;
-  /** Optional override (the mock server); by default the token is checked with Facebook's Graph API — see verifyFacebookToken. */
-  verifyFacebook?(accessToken: string): Promise<FacebookProfile>;
   sendEmail(to: string, subject: string, text: string, opts?: { html?: string; headers?: Record<string, string> }): Promise<void>;
 }
 export interface User { id: string; email: string; name: string; googleSub?: string; createdAt: number }
@@ -124,33 +121,6 @@ export async function googleLogin(d: AppDeps, body: unknown, ip = "") {
   const email = cleanEmail(g.email);
   if (!g.emailVerified || !EMAIL.test(email)) throw new HttpError(401, "Your Google account's email isn't verified.");
   return createSession(d, await findOrCreateUser(d, email, g.name || "", g.sub), "google", (body as Record<string, unknown> | null)?.ref);
-}
-
-/* ---------- Facebook ---------- */
-const GRAPH = "https://graph.facebook.com/v21.0";
-/** A Facebook Login access token → the person's id, name and email. The token must be valid and issued for OUR app
-    (debug_token with the app token), so a token from some other app can't be replayed here. */
-export async function verifyFacebookToken(d: AppDeps, token: string): Promise<FacebookProfile> {
-  const appId = d.env.FACEBOOK_APP_ID || "", secret = d.env.FACEBOOK_APP_SECRET || "";
-  const dbg = await d.fetch(`${GRAPH}/debug_token?input_token=${encodeURIComponent(token)}&access_token=${encodeURIComponent(appId + "|" + secret)}`);
-  const info = ((await dbg.json().catch(() => ({}))) as { data?: { is_valid?: boolean; app_id?: string; user_id?: string } }).data;
-  if (!dbg.ok || !info?.is_valid || String(info.app_id) !== appId || !info.user_id) throw new Error("invalid token");
-  const proof = createHmac("sha256", secret).update(token).digest("hex"); // appsecret_proof: the call only works with our secret
-  const me = await d.fetch(`${GRAPH}/me?fields=id,name,email&access_token=${encodeURIComponent(token)}&appsecret_proof=${proof}`);
-  const p = (await me.json().catch(() => ({}))) as { id?: string; name?: string; email?: string };
-  if (!me.ok || !p.id || p.id !== String(info.user_id)) throw new Error("profile");
-  return { id: p.id, name: p.name || "", email: p.email || "" };
-}
-export async function facebookLogin(d: AppDeps, body: unknown, ip = "") {
-  await rateLimit(d, ip, "facebook", 60);
-  if (!d.env.FACEBOOK_APP_ID || (!d.env.FACEBOOK_APP_SECRET && !d.verifyFacebook)) throw new HttpError(503, "Facebook sign-in isn't set up yet.");
-  const token = (body as Record<string, unknown> | null)?.accessToken;
-  if (typeof token !== "string" || !token || token.length > 4096) throw new HttpError(400, "Facebook sign-in failed. Please try again.");
-  let f: FacebookProfile;
-  try { f = d.verifyFacebook ? await d.verifyFacebook(token) : await verifyFacebookToken(d, token); } catch { throw new HttpError(401, "Facebook sign-in failed. Please try again."); }
-  const email = cleanEmail(f.email);
-  if (!EMAIL.test(email)) throw new HttpError(400, "Your Facebook account didn't share an email address. Please continue with Google or an email code.");
-  return createSession(d, await findOrCreateUser(d, email, f.name || ""), "facebook", (body as Record<string, unknown> | null)?.ref);
 }
 
 /* ---------- session & account ---------- */

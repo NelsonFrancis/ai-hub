@@ -90,7 +90,7 @@ export function createApp(d: AppDeps, o: AppOptions) {
 
   const routes: Record<string, (c: Ctx) => Promise<unknown>> = {
     "GET /api/health": async () => { await o.health?.(); return { ok: true }; },
-    "GET /api/config": async () => ({ ...core.handleConfig(d.env), auth: { google: d.env.GOOGLE_CLIENT_ID || null, facebook: d.env.FACEBOOK_APP_ID && (d.env.FACEBOOK_APP_SECRET || d.verifyFacebook) ? d.env.FACEBOOK_APP_ID : null, email: emailReady } }),
+    "GET /api/config": async () => ({ ...core.handleConfig(d.env), auth: { google: d.env.GOOGLE_CLIENT_ID || null, email: emailReady } }),
     // billing (Razorpay)
     // video (Claude Opus 5.5 writes the shot in chat, Wan 3.0 renders it)
     "POST /api/video": async c => handleCreateVideo(deps, (await needUser(c)).id, await c.body()),
@@ -112,7 +112,6 @@ export function createApp(d: AppDeps, o: AppOptions) {
     "POST /api/auth/google": async c => login(c, await auth.googleLogin(deps, await c.body(), c.ip)),
     "POST /api/trial/start": async c => { const u = await c.user(); if (!u) throw new core.HttpError(401, "Please sign in first."); return startTrial(deps, u, await c.body(), c.ip); },
     "POST /api/trial/use": async c => useTrial(deps, await userLimited(c, "trial-use", 30, 60), await c.body()),
-    "POST /api/auth/facebook": async c => login(c, await auth.facebookLogin(deps, await c.body(), c.ip)),
     "POST /api/auth/logout": async c => { signOutCookies(c); return auth.logout(deps, sessionToken(c.req)); },
     "DELETE /api/account": async c => { const r = await auth.deleteAccount(deps, await userLimited(c, "delete-account", 5, 3600)); signOutCookies(c); return r; },
     // sync
