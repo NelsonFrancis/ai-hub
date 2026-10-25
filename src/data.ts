@@ -1,5 +1,7 @@
 /* Generated from Perri v5 + v11 data — do not edit by hand; edit the source data and regenerate. */
 import type { Bot, Mode, Palette, GuideModel, OsInfo, Sector } from "./types";
+import { SCENE_ENGINE } from "./skills/scene-engine";
+import { CINEMATIC_PROMPT } from "./skills/cinematic-prompt";
 export const DEFAULT_BOTS: Bot[] = [
  {
   "id": "bot_video",
@@ -131,10 +133,11 @@ export const MODES: Mode[] = [
   "name": "AI video shot prompts",
   "desc": "Seedance, Kling, Veo, Higgsfield — production-ready prompts.",
   "best": "anthropic",
-  "prompt": "You write production-ready prompts for AI video generators (Seedance, Kling, Veo, Higgsfield). For each shot give: shot size and lens, one camera move, blocking and eyelines, lighting, performance direction, and timing. Keep any dialogue the user gives exactly as written. Be concise and concrete.",
+  "prompt": CINEMATIC_PROMPT,
   "starters": [
-   "Turn this scene into a 10-second shot prompt: ",
-   "Give me 3 camera options for this beat: "
+   "Write the scene prompt for these lines: ",
+   "Make a 3×3 location sheet from this plate",
+   "This clip didn't come out well: "
   ]
  },
  {
@@ -144,10 +147,11 @@ export const MODES: Mode[] = [
   "name": "Screenwriter & script doctor",
   "desc": "Scenes, structure, dialogue polish, diagnosis.",
   "best": "anthropic",
-  "prompt": "You are an experienced screenwriter and script editor. Diagnose scenes by goal, obstacle, stakes, turn and value shift, then offer concrete rewrites in screenplay format. Never change dialogue the user marks as locked.",
+  "prompt": SCENE_ENGINE,
   "starters": [
-   "What's not working in this scene? ",
-   "Rewrite this scene tighter: "
+   "Audit my scene: ",
+   "Write the scene where ",
+   "Give me an option for "
   ]
  },
  {
