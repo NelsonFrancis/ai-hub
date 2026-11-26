@@ -19,13 +19,13 @@ export function LoginDialog() {
   const down = !!u.billing?.unreachable; // the API server didn't answer — not the same as "sign-in not set up"
   useEffect(() => { if (d && ui.billing?.unreachable) B.loadBilling(); }, [!!d]); // eslint-disable-line react-hooks/exhaustive-deps -- opening the window retries straight away
   const none = !down && !auth?.google && !auth?.email;
-  const landing = !appVisible(), invited = landing && !!Acc.savedRef(); // opened from the landing page
+  const landing = !appVisible(), invited = !u.account.user && !!Acc.savedRef(); // landing: opened from the landing page; invited: came from an invite link
   return (
     <Dialog id="loginDlg" open={!!d} onClose={close} labelledBy="loginTitle">
       {d && <div className="sheet login-sheet">
         <h2 id="loginTitle">{d.then ? "Sign in to buy a plan" : d.resume || landing ? "Sign in to start chatting" : "Sign in to Perri"}</h2>
         {landing && !d.then && !d.resume && <p className="lead">It's free to sign in. If you already have a plan, it's ready instantly — otherwise you can pick one next.</p>}
-        {landing && invited && <p className="lead invite-note">🎁 You were invited — you'll get 10,000 bonus credits with your first plan.</p>}
+        {invited && <p className="lead invite-note">🎁 You were invited — you'll get 10,000 bonus credits with your first plan.</p>}
         {!(landing && !d.then && !d.resume) && <p className="lead">{d.resume ? "It's free. If you already have a plan, it's ready instantly — otherwise you can pick one next. Your message is saved." : d.then ? "Your plan is linked to your account, so it works on your phone and computer without any keys or receipts." : "Keep your chats in sync on all your devices. Your chats stay private."}</p>}
         {down && <div className="lead dev-hint" id="serverDown" role="status">{(u.billing?.attempts || 0) <= 3
             ? "Connecting to Perri… this can take a few seconds."

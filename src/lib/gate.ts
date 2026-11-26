@@ -3,6 +3,7 @@
    makes the first guess before paint (signed in last time → app); App.tsx keeps the class in step with appVisible(). */
 import { ui, emit } from "./state";
 import { hosted } from "./billing";
+import { LANDING_PAGE } from "../flags";
 
 const FLAG = "perri-app"; // "signed in on this browser" — lets the app open at once (cold server, offline) until the server answers
 
@@ -11,6 +12,7 @@ export function rememberSignedIn(on: boolean) { try { if (on) localStorage.setIt
 
 /** true: show the chat. false: show the landing page (signed out on the hosted site). */
 export function appVisible() {
+  if (!LANDING_PAGE) return true; // landing page switched off: everyone gets the chat and signs in when they send
   if (!hosted() || !document.getElementById("landing")) return true; // the file build has no server and no sign-in
   if (ui.account.user) return true;
   return wasSignedIn() && !ui.account.confirmed; // optimistic until the server says otherwise

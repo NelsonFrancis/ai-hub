@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import type { Store } from "./core";
 import { VIDEO_USD_PER_SECOND, VIDEO_MODEL, VIDEO_MAX_S } from "./videos";
+import { LANDING_PAGE } from "../src/flags";
 
 export const SITE = "https://perri.in";
 /** Opens the app directly (the bare homepage shows the landing page to new visitors). */
@@ -535,9 +536,10 @@ ${soon.length ? `<p class="l-soon">${soon.map(n => `<span>${esc(n)} — coming s
 <footer class="l-wrap"><span>© ${new Date().getFullYear()} Perri</span>${LEGAL}</footer>
 </div>`;
 }
-/** Runs in <head> before the first paint: people signed in on this browser and /admin skip the landing page (src/lib/gate.ts decides for good). */
+/** Runs in <head> before the first paint: people signed in on this browser and /admin skip the landing page (src/lib/gate.ts decides for good).
+    With the landing page switched off (src/flags.ts) it's always hidden. */
 export const LANDING_HEAD = `<style>html.no-landing #landing{display:none}</style>
-<script>try{if(!/^\\/(index\\.html)?$/.test(location.pathname)||localStorage.getItem("perri-app"))document.documentElement.classList.add("no-landing")}catch(e){document.documentElement.classList.add("no-landing")}</script>`;
+<script>${LANDING_PAGE ? "" : 'document.documentElement.classList.add("no-landing");'}try{if(!/^\\/(index\\.html)?$/.test(location.pathname)||localStorage.getItem("perri-app"))document.documentElement.classList.add("no-landing")}catch(e){document.documentElement.classList.add("no-landing")}</script>`;
 export function homeLd() {
   return jsonLd({ "@context": "https://schema.org", "@graph": [ORG, { "@type": "WebSite", "@id": `${SITE}/#site`, name: "Perri", url: `${SITE}/`, publisher: { "@id": `${SITE}/#org` } }, appLd(), faqLd(HOME_FAQ)] });
 }
