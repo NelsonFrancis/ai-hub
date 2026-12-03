@@ -87,8 +87,21 @@ export interface EpisodeClip {
   stale?: boolean;
   /** the seam out of this clip into the next */
   seam: SeamReview;
+  /** Blocking: where the clip happens, and the state card — where each character is at the END of the clip */
+  locationId?: string;
+  state?: Record<string, CastState>;
 }
-export interface Episode { id: string; title: string; script: string; model: string; resolution: string; aspect: string; seconds: number; clips: EpisodeClip[]; createdAt: number }
+/** A character on the top-down map: position 0–1, facing in degrees (0 = up/north, clockwise). */
+export interface CastState { x: number; y: number; facing: number; present: boolean; note: string }
+export interface CastMember { id: string; name: string; look: string; prop: string; propHand: "left" | "right" | ""; color: string }
+export interface MapProp { id: string; label: string; x: number; y: number; w: number; h: number }
+/** cameraSide: which side of the action line the camera stays on (1 or -1, by the line's direction). */
+export interface EpisodeLocation { id: string; name: string; desc: string; props: MapProp[]; line?: { x1: number; y1: number; x2: number; y2: number }; cameraSide: 1 | -1 }
+export interface ContinuityRule { id: string; text: string; scope: "show" | "scene" | "clip"; locationId?: string; clipId?: string; locked: boolean }
+export interface Episode {
+  id: string; title: string; script: string; model: string; resolution: string; aspect: string; seconds: number; clips: EpisodeClip[]; createdAt: number;
+  cast?: CastMember[]; locations?: EpisodeLocation[]; rules?: ContinuityRule[];
+}
 /** Something made on the Create page: a video job, or a set of pictures. */
 export interface Creation {
   id: string; kind: "video" | "image"; prompt: string; model: string; createdAt: number;

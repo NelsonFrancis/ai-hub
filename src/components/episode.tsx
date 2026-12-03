@@ -8,6 +8,8 @@ import * as E from "../lib/episode";
 import { videoModels } from "../lib/create";
 import { getVideo } from "../lib/videostore";
 import { seamState, SEAM_CHECKS, clock, type SeamState } from "../lib/media";
+import { rulesFor } from "../lib/blocking";
+import { BlockingPanel } from "./blocking";
 
 const SEAM_COLOR: Record<SeamState, string> = { pass: "#3DD68C", flag: "#F2A93B", scene: "#9B7BFF", pending: "#4A5263" };
 const SEAM_TEXT: Record<SeamState, string> = { pass: "Passed", flag: "Flagged", scene: "Scene cut", pending: "Pending" };
@@ -81,6 +83,7 @@ function Planner({ e }: { e: Episode }) {
               <div className="ep-clip-head">
                 <strong>{cid(i)}</strong>
                 {i > 0 && <button type="button" className={"ep-chip" + (c.sceneCut ? " scene" : "")} title="Chained clips start from the previous clip's last frame" onClick={() => set(() => { c.sceneCut = !c.sceneCut; if (!c.sceneCut && E.clipReady(c)) c.stale = true; })}>{c.sceneCut ? "New scene" : "Chained"}</button>}
+                {E.locationsOf(e).length > 0 && <select aria-label={`${cid(i)} location`} value={c.locationId || ""} onChange={ev => set(() => { c.locationId = ev.target.value || undefined; })}><option value="">No location</option>{E.locationsOf(e).map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</select>}
                 <select aria-label={`${cid(i)} length`} value={c.seconds} onChange={ev => set(() => { c.seconds = +ev.target.value; })}>{(m?.durations || [c.seconds]).map(n => <option key={n} value={n}>{n}s</option>)}</select>
                 <span className={"ep-status " + (c.stale ? "stale" : t?.status || "none")}>{c.stale ? "Out of date" : t ? { pending: "Queued", in_progress: "Rendering…", completed: "Made", failed: "Failed" }[t.status] : "Not made"}</span>
                 <span className="spacer" />
@@ -182,6 +185,8 @@ function Inspector({ e }: { e: Episode }) {
             <button key={k} type="button" className={"ep-check " + (v || "none")} aria-label={`${name}: ${v === "ok" ? "fine" : v === "flag" ? "problem" : "not checked"}`} onClick={() => E.cycleCheck(e, s, k)}>
               <span className="ep-mark">{v === "ok" ? "✓" : v === "flag" ? "!" : "·"}</span>{name}</button>); })}
         </div>
+        {rulesFor(e, b).length > 0 && <div className="ep-box"><span className="ep-cap">Locked rules (sent with every clip)</span>
+          <ul className="ep-rules">{rulesFor(e, b).map(r => <li key={r.id}>{r.text}</li>)}</ul></div>}
         <div className="ep-acts">
           <button type="button" className="btn primary" id="epRegen" disabled={running} onClick={regen}>{running ? "Working…" : `Regenerate ${cid(bi)} fresh`}</button>
           {s + 1 < e.clips.length && <button type="button" className="btn" onClick={() => { b.sceneCut = !b.sceneCut; if (!b.sceneCut && E.clipReady(b)) b.stale = true; save(); emit(); }}>{b.sceneCut ? "Chain these" : "Make it a scene cut"}</button>}
@@ -270,7 +275,7 @@ function RunScreen({ e }: { e: Episode }) {
   const made = e.clips.filter(c => E.clipReady(c) && !c.stale).length, all = e.clips.length > 0 && made === e.clips.length;
   const seams = Array.from({ length: Math.max(0, e.clips.length - 1) }, (_, i) => seamOf(e, i));
   const reviewed = seams.length > 0 && seams.every(s => s === "pass" || s === "scene");
-  const [panel, setPanel] = useState<"plan" | "seams">(made > 0 ? "seams" : "plan");
+  const [panel, setPanel] = useState<"plan" | "blocking" | "seams">(made > 0 ? "seams" : "plan");
   useEffect(() => { if (made > 0 && panel === "plan" && running) setPanel("seams"); }, [made > 0, running]); // eslint-disable-line react-hooks/exhaustive-deps
   // keyboard: ← → seams · R regenerate · A accept (not while typing)
   useEffect(() => {
@@ -311,9 +316,10 @@ function RunScreen({ e }: { e: Episode }) {
       <div className="ep-stages">{stages.map(([n, s], i) => <span key={n} className={"ep-stage " + s}><i />{s === "soon" ? `${n} · soon` : `${i + 1} ${n}`}</span>)}</div>
       <div className="ep-panels" role="tablist" aria-label="Episode panels">
         <button type="button" role="tab" aria-selected={panel === "plan"} onClick={() => setPanel("plan")}>Script &amp; clips</button>
+        <button type="button" role="tab" aria-selected={panel === "blocking"} id="epBlockingTab" onClick={() => setPanel("blocking")}>Blocking</button>
         <button type="button" role="tab" aria-selected={panel === "seams"} disabled={!e.clips.length} onClick={() => setPanel("seams")}>Seams</button>
       </div>
-      {panel === "plan" ? <Planner e={e} /> : <main className="ep-main"><SeamView e={e} /><Inspector e={e} /></main>}
+      {panel === "plan" ? <Planner e={e} /> : panel === "blocking" ? <BlockingPanel e={e} /> : <main className="ep-main"><SeamView e={e} /><Inspector e={e} /></main>}
       {e.clips.length > 0 && <Timeline e={e} />}
       {E.view.review && <ReviewCut e={e} />}
     </div>

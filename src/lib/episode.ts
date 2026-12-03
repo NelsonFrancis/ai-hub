@@ -3,10 +3,11 @@
    seam is then reviewed — regenerate a clip with a correction, choose between takes, accept. Clips render through
    POST /api/video like the Create page, so the plan key, credit check and per-model rules all apply.
    Phase 1: no AI checks, no single exported file, no sound pass (see the plan). */
-import type { Episode, EpisodeClip, EpisodeTake } from "../types";
+import type { CastState, Episode, EpisodeClip, EpisodeLocation, EpisodeTake } from "../types";
 import { S, emit, save, toast, uid } from "./state";
 import { api, refreshCredits } from "./billing";
-import { parseClipPlan, chainPrompt, nearestLength, SEAM_CHECKS, MAX_CLIPS, type PlannedClip } from "./media";
+import { chainPrompt, nearestLength, SEAM_CHECKS, MAX_CLIPS, type PlannedClip } from "./media";
+import { blockingBrief, parseEpisodePlan, stateAt, CAST_COLORS, type PlannedEpisode } from "./blocking";
 import { getVideo, putImage, getImage } from "./videostore";
 import { confirmAsk } from "./ask";
 import { videoModels, loadVideoModels, ready, askClaude, downloadVideo, draft as createDraft } from "./create";
@@ -68,19 +69,83 @@ export async function planClips(e: Episode) {
   try {
     const system = `You plan AI-generated episodes as a chain of video clips for ${m.name}. Each clip is ${m.durations.length > 1 ? `${m.durations[0]}–${m.durations[m.durations.length - 1]}` : m.durations[0]} seconds (usually ${e.seconds}), shape ${e.aspect}.
 Every clip after the first starts from the previous clip's LAST FRAME, so the action must flow straight on.
-Reply with ONLY a JSON array, no other text: [{"shot": string, "handoff": string, "seconds": number, "sceneCut": boolean}]
-- shot: a self-contained video prompt, 40–110 words, present tense, ONE continuous camera move with its speed: who (describe each character fully every time — face, hair, age, wardrobe; never rely on names alone), the action, the setting, lens and camera, light, sound. Keep any written dialogue word for word.
-- handoff: the action still in motion in the clip's final second that the next clip continues ("Kade turns from the gate toward Mira, torch in his right hand"). Empty for the last clip.
-- seconds: the clip's length (one of ${m.durations.join(", ")}).
-- sceneCut: true only when the clip starts a new location or time (not chained to the previous frame).
+Reply with ONLY one JSON object, no other text:
+{"cast": [{"name": string, "look": string, "prop": string, "propHand": "left"|"right"|""}],
+ "locations": [{"name": string, "desc": string}],
+ "rules": [{"text": string, "scope": "show"|"scene", "location": string}],
+ "clips": [{"shot": string, "handoff": string, "seconds": number, "sceneCut": boolean, "location": string,
+   "state": {"<cast name>": {"x": number, "y": number, "facing": number, "note": string}}}]}
+- cast: every character who appears; look = face, hair, age, build and wardrobe in one line; prop = what they carry (and propHand which hand).
+- locations: each place, with a short description of its fixed layout (doors, stairs, furniture).
+- rules: 3–8 continuity rules that must never break — which hand holds each prop, who stays on whose side, which side of the action the camera stays on. scope "scene" rules name their location.
+- clips[].shot: a self-contained video prompt, 40–110 words, present tense, ONE continuous camera move with its speed: who (describe each character fully every time; never rely on names alone), the action, the setting, lens and camera, light, sound. Keep any written dialogue word for word.
+- clips[].handoff: the action still in motion in the clip's final second that the next clip continues. Empty for the last clip.
+- clips[].seconds: one of ${m.durations.join(", ")}. clips[].sceneCut: true only when the clip starts a new location or time.
+- clips[].state: where each character on screen is at the END of the clip, on a top-down map of the location: x and y from 0 to 1 (y = 0 is the north/back wall; the camera looks in from the south unless a rule says otherwise), facing in degrees clockwise from north (0 = north, 90 = east), note = a few words (pose, what's in hand). Leave out characters who aren't there.
 Keep wardrobe, props, which hand holds what, and screen direction consistent across clips. At most ${MAX_CLIPS} clips.`;
-    const plan = parseClipPlan(await askClaude(system, e.script.trim(), 4000), e.seconds);
-    if (!plan.length) throw new Error("Couldn't plan clips from that — try adding more detail to the script.");
-    e.clips = plan.map(p => clipOf({ ...p, seconds: nearestLength(m.durations, p.seconds) }));
-    save(); refreshCredits(); toast(`Planned ${plan.length} clips — check them, then press Run.`);
+    const plan = parseEpisodePlan(await askClaude(system, e.script.trim(), 6000), e.seconds);
+    if (!plan.clips.length) throw new Error("Couldn't plan clips from that — try adding more detail to the script.");
+    applyPlan(e, plan, m.durations);
+    save(); refreshCredits(); toast(`Planned ${plan.clips.length} clips${plan.cast.length ? `, ${plan.cast.length} characters and ${plan.rules.length} rules` : ""} — check them, then press Run.`);
   } catch (err) { toast((err as Error).message); }
   finally { planning.delete(e.id); emit(); }
 }
+
+/** Claude's plan → the episode's cast, locations, rules and clips (state cards keyed by cast id). */
+function applyPlan(e: Episode, plan: PlannedEpisode, durations: number[]) {
+  if (plan.cast.length) e.cast = plan.cast.map((c, n) => ({ id: uid(), ...c, color: CAST_COLORS[n % CAST_COLORS.length] }));
+  const cast = e.cast || [];
+  const locs = new Map<string, EpisodeLocation>();
+  const locOf = (name?: string) => {
+    if (!name) return undefined; const k = name.toLowerCase();
+    if (!locs.has(k)) { const found = plan.locations.find(l => l.name.toLowerCase() === k); locs.set(k, { id: uid(), name, desc: found?.desc || "", props: [], cameraSide: -1 }); }
+    return locs.get(k)!;
+  };
+  plan.locations.forEach(l => locOf(l.name));
+  e.clips = plan.clips.map(p => {
+    const c = clipOf({ shot: p.shot, handoff: p.handoff, seconds: nearestLength(durations, p.seconds), sceneCut: p.sceneCut });
+    const loc = locOf(p.location); if (loc) c.locationId = loc.id;
+    if (p.state) c.state = Object.fromEntries(cast.map(m => { const s = Object.entries(p.state!).find(([n]) => n.toLowerCase() === m.name.toLowerCase())?.[1];
+      return [m.id, s ? { ...s, present: true } : { x: 0.5, y: 0.5, facing: 0, present: false, note: "" }]; }));
+    return c;
+  });
+  if (plan.locations.length || locs.size) e.locations = [...locs.values()];
+  if (plan.rules.length) e.rules = plan.rules.map(r => ({ id: uid(), text: r.text, scope: r.scope, locked: true, ...(r.scope === "scene" && r.location ? { locationId: locOf(r.location)?.id } : {}) }));
+}
+
+/* ---------- blocking: cast, locations, rules, state cards, the map ---------- */
+const PROMPT_MAX = 4000; // the server keeps the first 4,000 characters of a prompt
+export const castOf = (e: Episode) => (e.cast ||= []);
+export const locationsOf = (e: Episode) => (e.locations ||= []);
+export const rulesOf = (e: Episode) => (e.rules ||= []);
+const done = () => { save(); emit(); };
+export function addCast(e: Episode) {
+  const cast = castOf(e), id = uid();
+  cast.push({ id, name: `Character ${cast.length + 1}`, look: "", prop: "", propHand: "", color: CAST_COLORS[cast.length % CAST_COLORS.length] });
+  e.clips.forEach(c => { if (c.state) c.state[id] = { x: 0.5, y: 0.6, facing: 0, present: false, note: "" }; });
+  done(); return id;
+}
+export function removeCast(e: Episode, id: string) { e.cast = castOf(e).filter(c => c.id !== id); e.clips.forEach(c => { if (c.state) delete c.state[id]; }); done(); }
+export function addLocation(e: Episode, name = `Location ${locationsOf(e).length + 1}`) {
+  const l: EpisodeLocation = { id: uid(), name, desc: "", props: [], cameraSide: -1 }; // -1: the south (front) side, looking at the back wall
+  locationsOf(e).push(l); done(); return l.id;
+}
+export function removeLocation(e: Episode, id: string) {
+  e.locations = locationsOf(e).filter(l => l.id !== id); e.clips.forEach(c => { if (c.locationId === id) delete c.locationId; });
+  e.rules = rulesOf(e).filter(r => !(r.scope === "scene" && r.locationId === id)); done();
+}
+export function addRule(e: Episode, scope: "show" | "scene" | "clip", clip?: EpisodeClip) {
+  rulesOf(e).push({ id: uid(), text: "", scope, locked: true, ...(scope === "scene" && clip?.locationId ? { locationId: clip.locationId } : {}), ...(scope === "clip" && clip ? { clipId: clip.id } : {}) }); done();
+}
+export function removeRule(e: Episode, id: string) { e.rules = rulesOf(e).filter(r => r.id !== id); done(); }
+/** The clip's own state card, created from the one it was carrying (so editing a clip never changes an earlier one). */
+export function ownState(e: Episode, i: number) {
+  const c = e.clips[i]; if (!c.state) c.state = structuredClone(stateAt(e, i));
+  castOf(e).forEach(m => { c.state![m.id] ||= { x: 0.5, y: 0.6, facing: 0, present: false, note: "" }; });
+  return c.state;
+}
+export function setCastState(e: Episode, i: number, castId: string, patch: Partial<CastState>) { Object.assign(ownState(e, i)[castId], patch); done(); }
+export function copyPrevState(e: Episode, i: number) { if (i > 0) { e.clips[i].state = structuredClone(stateAt(e, i - 1)); done(); } }
 
 /* ---------- frames ---------- */
 /** The first or last frame of a finished clip, as a JPEG data URL (drawn from the MP4 kept in this browser). */
@@ -126,7 +191,9 @@ async function renderClip(e: Episode, i: number, correction = ""): Promise<boole
     if (!firstFrame) { toast(`Couldn't read the last frame of clip ${i}. Load it on this device, then try again.`); return false; }
     if (!m.frames.includes("first_frame")) { toast(`${m.name} can't start from a frame — choose another model for chained clips.`); return false; }
   }
-  const prompt = chainPrompt(c.shot, prev?.handoff || "", !!firstFrame, correction);
+  const base = chainPrompt(c.shot, prev?.handoff || "", !!firstFrame, correction);
+  const brief = blockingBrief(e, i, !!firstFrame, Math.max(0, PROMPT_MAX - base.length - 2)); // cast, positions, camera side, locked rules
+  const prompt = brief ? `${base}\n\n${brief}` : base;
   const take: EpisodeTake = { status: "pending", prompt, fromFrame: !!firstFrame, createdAt: Date.now() };
   c.takes.push(take); c.chosen = c.takes.length - 1; c.stale = false; markChanged(e, i); save(); emit();
   try {
