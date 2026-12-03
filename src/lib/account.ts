@@ -41,6 +41,10 @@ function afterLogin(r: Me) {
     if (active) { send(); return; } // their plan came with the account: send it now
     goView("plans"); toast("Signed in. Pick a plan to start chatting — your message is saved."); return;
   }
+  if (resume === "create") { // they pressed Generate on the Create page
+    if (active) { void import("./create").then(m => m.generate()); return; }
+    goView("plans"); toast("Signed in. Pick a plan to start creating — your prompt is kept."); return;
+  }
   if (!r.plan) toast(`Signed in as ${r.user?.email}. Your chats will sync across devices.`);
   // they came to buy a plan: show Plans & credits, with that plan's checkout on top (unless the account already has a plan)
   if (then) { goView("plans"); if (!isComingSoon(then) && !(active && !store.S.plan?.cancelAtEnd)) ui.dlg.buy = { packageId: then }; }

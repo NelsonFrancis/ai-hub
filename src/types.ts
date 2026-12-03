@@ -68,6 +68,17 @@ export interface AppState {
   plan: Plan | null;
   /** Currency chosen on the Plans page ("" = detect from the browser). */
   currency: string;
+  /** Create page: the open tab, and what was made there (files live in videostore, not here) */
+  createTab?: "image" | "video";
+  creations?: Creation[];
+}
+/** Something made on the Create page: a video job, or a set of pictures. */
+export interface Creation {
+  id: string; kind: "video" | "image"; prompt: string; model: string; createdAt: number;
+  status: "pending" | "in_progress" | "completed" | "failed";
+  /** video: length, quality, shape, sound · image: shape and how many pictures */
+  duration?: number; resolution?: string; aspectRatio?: string; audio?: boolean; count?: number;
+  jobId?: string; error?: string;
 }
 
 /** A "ref" is a model id ("openai/gpt-…"), a local model ("local/llama3.2") or a bot id ("bot_…"). */

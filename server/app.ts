@@ -9,7 +9,7 @@ import { handleSync } from "./sync";
 import { validUnsubscribe } from "./nudges";
 import { handleReferralStatus } from "./referrals";
 import { handleTopupOrder, handleTopupVerify } from "./topups";
-import { handleCreateVideo, handleVideoStatus, videoContent } from "./videos";
+import { handleCreateVideo, handleVideoStatus, videoContent, videoModelsForApp } from "./videos";
 import { adminRequest, adminAction } from "./admin";
 import { startTrial, useTrial } from "./trial";
 import type { AppDeps, User } from "./auth";
@@ -28,7 +28,7 @@ export interface AppOptions {
 
 const COOKIE = "perri_session";
 const OLD_COOKIE = "aih_session"; // name before the rebrand: still accepted, and swapped for the new one on the next request
-const BODY_LIMIT = 64 * 1024, SYNC_LIMIT = 8 * 1024 * 1024;
+const BODY_LIMIT = 64 * 1024, SYNC_LIMIT = 8 * 1024 * 1024, VIDEO_LIMIT = 24 * 1024 * 1024; // a video request can carry frame/reference images
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".webp": "image/webp", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json", ".json": "application/json", ".txt": "text/plain; charset=utf-8", ".xml": "application/xml; charset=utf-8" };
 const SECURITY_HEADERS = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin", "X-Frame-Options": "DENY", "Permissions-Policy": "camera=(), geolocation=()" };
 
@@ -92,7 +92,8 @@ export function createApp(d: AppDeps, o: AppOptions) {
     "GET /api/health": async () => { await o.health?.(); return { ok: true }; },
     "GET /api/config": async () => ({ ...core.handleConfig(d.env), auth: { google: d.env.GOOGLE_CLIENT_ID || null, email: emailReady } }),
     // billing (Razorpay)
-    // video (Claude Opus 5.5 writes the shot in chat, Wan 3.0 renders it)
+    // video (in chat Claude Opus 5.5 writes the shot and Wan 3.0 renders it; the Create page picks from VIDEO_MODELS)
+    "GET /api/video/models": async () => ({ models: await videoModelsForApp(deps) }),
     "POST /api/video": async c => handleCreateVideo(deps, (await needUser(c)).id, await c.body()),
     "GET /api/video/:id": async c => handleVideoStatus(deps, (await userLimited(c, "video-status", 120, 60)).id, c.param),
     "GET /api/video/:id/content": async c => { c.stream = await videoContent(deps, (await needUser(c)).id, c.param); return null; },
@@ -187,13 +188,13 @@ export function createApp(d: AppDeps, o: AppOptions) {
       return send(res, r, { "X-Robots-Tag": "noindex" });
     }
     const extra = o.extraRoutes?.[url.pathname];
-    const vm = url.pathname.match(/^\/api\/video\/([A-Za-z0-9_-]{4,80})(\/content)?$/);
+    const vm = routes[`${method} ${url.pathname}`] ? null : url.pathname.match(/^\/api\/video\/([A-Za-z0-9_-]{4,80})(\/content)?$/); // exact routes (/api/video/models) first
     const fn = routes[vm ? `${method} /api/video/:id${vm[2] ? "/content" : ""}` : `${method} ${url.pathname}`];
     const setCookies: string[] = [];
     let raw: string | undefined;
     const c: Ctx = {
       req, url, ip, setCookie: x => setCookies.push(x), param: vm?.[1] || "",
-      raw: async () => (raw ??= await readBody(req, url.pathname === "/api/sync" ? SYNC_LIMIT : BODY_LIMIT)),
+      raw: async () => (raw ??= await readBody(req, url.pathname === "/api/sync" ? SYNC_LIMIT : url.pathname === "/api/video" ? VIDEO_LIMIT : BODY_LIMIT)),
       body: async () => parseJson(await c.raw()),
       user: async () => {
         const k = cookies(req), token = k[COOKIE] || k[OLD_COOKIE], u = await auth.userFromSession(deps, token);

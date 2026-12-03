@@ -9,6 +9,7 @@ import { USD_PER_CREDIT } from "../../server/pricing";
 import { affordableMaxTokens, classifyPaymentError, MIN_REPLY } from "./budget";
 import { imagesIn, mediaRequest, parseVideoPlan, VIDEO_BRIEF, VIDEO_WRITER } from "./media";
 import { putVideo, clearVideos } from "./videostore";
+import { resumeCreations } from "./create";
 import { spendTrial, trialMode } from "./trial";
 import { TRIAL_REPLY_TOKENS } from "../../server/pricing";
 import { appVisible } from "./gate";
@@ -409,8 +410,9 @@ export function pickMention(i: number) {
 
 /* ================= attachments ================= */
 const asDataURL = (f: File) => new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = rej; r.readAsDataURL(f); });
-async function shrinkImage(f: File) {
-  const url = await asDataURL(f);
+/** A picture (file or data URL) as a JPEG no larger than 1600px. */
+export async function shrinkImage(f: File | string) {
+  const url = typeof f === "string" ? f : await asDataURL(f);
   return new Promise<string>(res => { const img = new Image(); img.onload = () => {
     const k = Math.min(1, 1600 / Math.max(img.width, img.height)); const cv = document.createElement("canvas"); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
     cv.getContext("2d")!.drawImage(img, 0, 0, cv.width, cv.height); res(cv.toDataURL("image/jpeg", .85)); }; img.onerror = () => res(url); img.src = url; });
@@ -558,7 +560,7 @@ export async function boot() {
   if (q.has("plans") || q.has("ref") || q.has("start")) history.replaceState(null, "", location.pathname + location.hash);
   if ((ref || q.has("start")) && !appVisible()) ui.dlg.login = {}; // invite or "Open Perri" link while signed out: straight to sign-in (the window mentions the invite)
   emit();
-  loadBilling(); loadAccount(); setTimeout(resumeVideos, 3000); if (S().plan) { refreshPlanStatus(); refreshCredits(); }
+  loadBilling(); loadAccount(); setTimeout(() => { resumeVideos(); resumeCreations(); }, 3000); if (S().plan) { refreshPlanStatus(); refreshCredits(); }
   if (S().localOn) await loadLocal();
   if (!S().offline) await loadModels();
   // Keep saved choices: an unavailable catalogue or a closed Ollama must not erase them.

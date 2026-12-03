@@ -8,6 +8,7 @@ import { GuideDialog } from "./components/guide";
 import { BuyDialog, RestoreDialog } from "./components/billing";
 import { LoginDialog, AccountDialog } from "./components/account";
 import { AskDialog } from "./components/ask";
+import { Create } from "./components/create";
 import { chat } from "./lib/state";
 import { appVisible } from "./lib/gate";
 
@@ -69,7 +70,7 @@ export default function App() {
           <Topbar />
           <CatalogNotice />
           <div className="scroller" id="scroller"><div id="view">
-            {u.view === "plans" ? <Plans /> : u.view === "explore" ? <Explore /> : isHome ? <Home /> : <Thread />}
+            {u.view === "plans" ? <Plans /> : u.view === "explore" ? <Explore /> : u.view === "create" ? <Create /> : isHome ? <Home /> : <Thread />}
           </div></div>
           <ToBottom />
           <Composer />

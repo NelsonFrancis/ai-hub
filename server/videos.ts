@@ -1,23 +1,87 @@
-/* Video creation: Claude Opus 5.5 writes the shot in chat, Alibaba Wan 3.0 renders it through OpenRouter's video API.
+/* Video creation through OpenRouter's video API. In chat, Claude Opus 5.5 writes the shot and Alibaba Wan 3.0 renders it;
+   the Create page picks from VIDEO_MODELS and can add a first/last frame or reference images.
    Jobs run with the customer's own plan key (decrypted here, never sent to the browser), so the cost comes out of their
    monthly credits like any chat. Rendering takes 1–3 minutes; the app polls GET /api/video/:id, then downloads the MP4
    through GET /api/video/:id/content. */
 import { HttpError, decrypt, orGetKey, activeSubOf, loadSub, rateLimit, record, type Deps, type SubRecord } from "./core";
 import { USD_PER_CREDIT } from "./pricing";
+import { MAX_REFERENCES } from "../src/lib/media";
 
 export const VIDEO_MODEL = "alibaba/wan-3.0";
 /** Wan 3.0's price per second of video, by quality (OpenRouter pricing_skus). */
 export const VIDEO_USD_PER_SECOND = { "480p": 0.05, "720p": 0.1, "1080p": 0.2 } as const;
 export type VideoResolution = keyof typeof VIDEO_USD_PER_SECOND;
-export const VIDEO_ASPECTS = ["16:9", "9:16", "1:1", "4:3", "3:4"] as const;
 export const VIDEO_MIN_S = 2, VIDEO_MAX_S = 15, VIDEOS_PER_HOUR = 10;
 const OR = "https://openrouter.ai/api/v1/videos";
 
 export const videoCostUsd = (seconds: number, res: VideoResolution) => Math.round(seconds * VIDEO_USD_PER_SECOND[res] * 1e4) / 1e4;
 export const videoCostCredits = (seconds: number, res: VideoResolution) => Math.ceil(videoCostUsd(seconds, res) / USD_PER_CREDIT);
 
+/* ---------- the models on the Create page ---------- */
+/** In menu order. Each one's lengths, qualities, shapes and price come from OpenRouter (GET /videos/models, cached);
+    a model whose price can't be worked out per second (e.g. priced in video tokens) is left out rather than guessed. */
+export const VIDEO_MODELS = ["google/gemini-omni-1.2-flash", "google/veo-3.1-fast", "google/veo-3.1", "minimax/hailuo-3", "bytedance/seedance-2.5", "alibaba/wan-3.0"];
+/** Models documented to take reference images (input_references); every listed model takes first/last frames. */
+const REFERENCE_MODELS = new Set(["alibaba/wan-3.0", "minimax/hailuo-3"]);
+export interface VideoModelInfo { id: string; name: string; durations: number[]; resolutions: string[]; aspects: string[]; frames: string[]; references: boolean; audio: boolean; skus: Record<string, number> }
+const WAN: VideoModelInfo = { id: VIDEO_MODEL, name: "Alibaba Wan 3.0", durations: Array.from({ length: VIDEO_MAX_S - VIDEO_MIN_S + 1 }, (_, i) => VIDEO_MIN_S + i),
+  resolutions: ["480p", "720p", "1080p"], aspects: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"], frames: ["first_frame", "last_frame"], references: true, audio: true,
+  skus: { duration_seconds_480p: 0.05, duration_seconds_720p: 0.1, duration_seconds_1080p: 0.2 } };
+const RES_ORDER = ["360p", "480p", "540p", "720p", "1080p", "2k", "4k"];
+const resRank = (r: string) => { const i = RES_ORDER.indexOf(r.toLowerCase()); return i < 0 ? 99 : i; };
+
+/** USD per second for this quality, from OpenRouter's pricing_skus ("duration_seconds[_with|_without_audio][_<quality>]").
+    The closest key wins: same quality, then the model's default; never the silent rate when the clip has sound. */
+export function usdPerSecond(m: Pick<VideoModelInfo, "skus">, resolution: string, audio = true): number | undefined {
+  let best: number | undefined, score = -1;
+  for (const [k, v] of Object.entries(m.skus)) {
+    const p = k.match(/^duration_seconds(?:_(with|without)_audio)?(?:_([a-z0-9]+))?$/i); if (!p || !Number.isFinite(v)) continue;
+    const kr = p[2]?.toLowerCase(); if (kr && kr !== resolution.toLowerCase()) continue;
+    if (p[1] === "without" && audio) continue;
+    const s = (kr ? 2 : 0) + (p[1] === (audio ? "with" : "without") ? 1 : 0);
+    if (s > score || (s === score && v > (best ?? 0))) { best = v; score = s; }
+  }
+  return best;
+}
+/** What a clip costs before it's made: seconds × the per-second rate, plus any per-reference-image charge. */
+export function estimateVideoUsd(m: VideoModelInfo, seconds: number, resolution: string, audio = true, references = 0) {
+  const per = usdPerSecond(m, resolution, audio); if (per == null) return undefined;
+  return Math.round((seconds * per + references * (m.skus.reference_images || 0)) * 1e4) / 1e4;
+}
+
+interface OrVideoModel { id?: string; name?: string; supported_durations?: number[]; supported_resolutions?: string[]; supported_aspect_ratios?: string[]; supported_frame_images?: string[]; generate_audio?: boolean; pricing_skus?: Record<string, string | number> }
+/** OpenRouter's catalogue → the curated models, in menu order, with lengths capped at VIDEO_MAX_S. */
+export function parseVideoModels(j: unknown): VideoModelInfo[] {
+  const data = ((j as { data?: OrVideoModel[] })?.data || []).filter(x => x && typeof x.id === "string");
+  return VIDEO_MODELS.flatMap(id => {
+    const x = data.find(e => e.id === id); if (!x) return [];
+    const skus = Object.fromEntries(Object.entries(x.pricing_skus || {}).map(([k, v]) => [k, Number(v)]).filter(([, v]) => Number.isFinite(v as number))) as Record<string, number>;
+    const m: VideoModelInfo = {
+      id, name: String(x.name || id).replace(/^([^:]+):\s*/, "$1 "),
+      durations: (x.supported_durations || []).filter(n => Number.isInteger(n) && n > 0 && n <= VIDEO_MAX_S),
+      resolutions: [...(x.supported_resolutions || [])].sort((a, b) => resRank(a) - resRank(b)),
+      aspects: x.supported_aspect_ratios || [], frames: (x.supported_frame_images || []).filter(f => f === "first_frame" || f === "last_frame"),
+      references: REFERENCE_MODELS.has(id), audio: x.generate_audio === true, skus,
+    };
+    return m.durations.length && m.resolutions.length && m.aspects.length && m.resolutions.every(r => usdPerSecond(m, r) != null) ? [m] : [];
+  });
+}
+const catalogs = new WeakMap<Deps, { at: number; ok: boolean; list: VideoModelInfo[] }>();
+/** The curated models, read from OpenRouter at most once an hour (a failed read retries after 5 minutes). Wan 3.0 is always there. */
+export async function videoModels(d: Deps): Promise<VideoModelInfo[]> {
+  const c = catalogs.get(d); if (c && now(d) - c.at < (c.ok ? 3600_000 : 300_000)) return c.list;
+  let list: VideoModelInfo[] = [], ok = false;
+  try { const r = await d.fetch(OR + "/models", { headers: { "X-Title": "Perri" } }); if (r.ok) { list = parseVideoModels(await r.json()); ok = list.length > 0; } } catch { /* fall back below */ }
+  if (!list.some(m => m.id === VIDEO_MODEL)) list.push(WAN);
+  catalogs.set(d, { at: now(d), ok, list }); return list;
+}
+/** For the app's menus: everything but the raw prices. */
+export async function videoModelsForApp(d: Deps) {
+  return (await videoModels(d)).map(({ skus: _skus, ...m }) => m);
+}
+
 type Status = "pending" | "in_progress" | "completed" | "failed" | "cancelled" | "expired";
-interface VideoJob { id: string; userId: string; subscriptionId: string; prompt: string; duration: number; resolution: VideoResolution; aspectRatio: string;
+interface VideoJob { id: string; userId: string; subscriptionId: string; model?: string; prompt: string; duration: number; resolution: string; aspectRatio: string; estUsd?: number;
   status: Status; createdAt: number; updatedAt: number; cost?: number; error?: string; contentUrl?: string; recorded?: boolean }
 const K = { job: (id: string) => "video:" + id };
 const now = (d: Deps) => (d.now ? d.now() : Date.now());
@@ -37,29 +101,63 @@ async function orJson(d: Deps, url: string, key: string, init: RequestInit = {})
   return j;
 }
 
-/** Start rendering. Checks the customer has enough credits left for this clip before anything is charged. */
+/** "a, b or c" */
+const either = (xs: (string | number)[]) => xs.length < 2 ? String(xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}`;
+const IMAGE_URL = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/, IMAGE_MAX_CHARS = 4_200_000; // ≈ 3 MB once decoded
+
+function imageArg(v: unknown, what: string) {
+  if (v == null || v === "") return undefined;
+  if (typeof v !== "string" || !IMAGE_URL.test(v)) throw new HttpError(400, `${what} must be a PNG, JPEG or WebP image.`);
+  if (v.length > IMAGE_MAX_CHARS) throw new HttpError(400, `${what} is too large — use an image under 3 MB.`);
+  return v;
+}
+
+/** Start rendering. Checks the settings against the chosen model, and that the customer has enough credits left for
+    this clip, before anything is charged. */
 export async function handleCreateVideo(d: Deps, userId: string, body: unknown) {
   const b = (body || {}) as Record<string, unknown>;
+  const modelId = typeof b.model === "string" && b.model ? b.model : VIDEO_MODEL;
+  const m = (await videoModels(d)).find(x => x.id === modelId);
+  if (!m) throw new HttpError(400, "Choose one of the video models on the list.");
   const prompt = typeof b.prompt === "string" ? b.prompt.trim().slice(0, 4000) : "";
-  const duration = Math.round(Number(b.duration)), resolution = b.resolution as VideoResolution, aspectRatio = String(b.aspectRatio || "16:9");
-  if (prompt.length < 10) throw new HttpError(400, "Describe the video first.");
-  if (!(duration >= VIDEO_MIN_S && duration <= VIDEO_MAX_S)) throw new HttpError(400, `Videos can be ${VIDEO_MIN_S}–${VIDEO_MAX_S} seconds long.`);
-  if (!(resolution in VIDEO_USD_PER_SECOND)) throw new HttpError(400, "Choose 480p, 720p or 1080p.");
-  if (!(VIDEO_ASPECTS as readonly string[]).includes(aspectRatio)) throw new HttpError(400, "Choose a supported shape.");
+  const duration = Math.round(Number(b.duration)), resolution = String(b.resolution ?? ""), aspectRatio = String(b.aspectRatio || "16:9");
+  const firstFrame = imageArg(b.firstFrame, "The first frame"), lastFrame = imageArg(b.lastFrame, "The last frame");
+  const refsIn = Array.isArray(b.references) ? b.references : [];
+  if (refsIn.length > MAX_REFERENCES) throw new HttpError(400, `Add up to ${MAX_REFERENCES} reference images.`);
+  const references = refsIn.map((r, i) => imageArg(r, `Reference image ${i + 1}`)).filter((r): r is string => !!r);
+  const audio = typeof b.generateAudio === "boolean" && m.audio ? b.generateAudio : undefined;
+  if (prompt.length < 10 && !firstFrame) throw new HttpError(400, "Describe the video first.");
+  if (!m.durations.includes(duration)) {
+    const run = m.durations.every((n, i) => i === 0 || n === m.durations[i - 1] + 1);
+    throw new HttpError(400, run ? `Videos can be ${m.durations[0]}–${m.durations[m.durations.length - 1]} seconds long.` : `${m.name} makes ${either(m.durations)} second videos.`);
+  }
+  if (!m.resolutions.includes(resolution)) throw new HttpError(400, `Choose ${either(m.resolutions)}.`);
+  if (!m.aspects.includes(aspectRatio)) throw new HttpError(400, "Choose a supported shape.");
+  if ((firstFrame && !m.frames.includes("first_frame")) || (lastFrame && !m.frames.includes("last_frame"))) throw new HttpError(400, `${m.name} can't start or end on a chosen picture.`);
+  if (lastFrame && !firstFrame) throw new HttpError(400, "Add a first frame to go with the last frame.");
+  if (references.length && !m.references) throw new HttpError(400, `${m.name} doesn't take reference images — use a first frame, or choose Wan 3.0.`);
+  if (references.length && firstFrame) throw new HttpError(400, "Use either start/end frames or reference images, not both.");
   const sub = await activeSubOf(d, userId);
   if (!sub?.keyHash) throw new HttpError(409, "Video creation needs an active plan — choose a plan first.");
   await rateLimit(d, userId, "video", VIDEOS_PER_HOUR);
   const k = await orGetKey(d, sub.keyHash);
-  const leftUsd = Math.max(0, (k.limit ?? 0) - k.usage), needUsd = videoCostUsd(duration, resolution);
+  const leftUsd = Math.max(0, (k.limit ?? 0) - k.usage), needUsd = estimateVideoUsd(m, duration, resolution, audio !== false, references.length) ?? Infinity;
+  const credits = (usd: number) => Math.ceil(usd / USD_PER_CREDIT);
   if (needUsd > leftUsd) {
     const n = (x: number) => x.toLocaleString("en-IN");
-    throw new HttpError(402, `This video needs ≈ ${n(videoCostCredits(duration, resolution))} credits; you have ${n(Math.floor(leftUsd / USD_PER_CREDIT))} left this month. Choose a shorter clip or lower quality, or top up on Plans & credits.`);
+    throw new HttpError(402, `This video needs ≈ ${n(credits(needUsd))} credits; you have ${n(Math.floor(leftUsd / USD_PER_CREDIT))} left this month. Choose a shorter clip or lower quality, or top up on Plans & credits.`);
   }
-  const j = await orJson(d, OR, keyOf(d, sub), { method: "POST", body: JSON.stringify({ model: VIDEO_MODEL, prompt, duration, resolution, aspect_ratio: aspectRatio }) });
+  const frame = (url: string, frame_type: string) => ({ type: "image_url", image_url: { url }, frame_type });
+  const frames = [firstFrame && frame(firstFrame, "first_frame"), lastFrame && frame(lastFrame, "last_frame")].filter(Boolean);
+  const j = await orJson(d, OR, keyOf(d, sub), { method: "POST", body: JSON.stringify({
+    model: m.id, ...(prompt ? { prompt } : {}), duration, resolution, aspect_ratio: aspectRatio,
+    ...(frames.length ? { frame_images: frames } : {}),
+    ...(references.length ? { input_references: references.map(url => ({ type: "image_url", image_url: { url } })) } : {}),
+    ...(audio !== undefined ? { generate_audio: audio } : {}) }) });
   const id = String(j.id || ""); if (!JOB_ID.test(id)) throw new HttpError(502, "OpenRouter didn't start the video. Please try again.");
-  const job: VideoJob = { id, userId, subscriptionId: sub.subscriptionId, prompt, duration, resolution, aspectRatio, status: (j.status as Status) || "pending", createdAt: now(d), updatedAt: now(d) };
+  const job: VideoJob = { id, userId, subscriptionId: sub.subscriptionId, model: m.id, prompt, duration, resolution, aspectRatio, estUsd: needUsd, status: (j.status as Status) || "pending", createdAt: now(d), updatedAt: now(d) };
   await d.store.set(K.job(id), job);
-  return { jobId: id, status: job.status, estimateCredits: videoCostCredits(duration, resolution) };
+  return { jobId: id, status: job.status, estimateCredits: credits(needUsd) };
 }
 
 async function ownJob(d: Deps, userId: string, id: string) {
@@ -82,7 +180,7 @@ export async function handleVideoStatus(d: Deps, userId: string, id: string) {
       ...(typeof j.usage?.cost === "number" ? { cost: j.usage.cost } : {}), ...(error ? { error } : {}) };
     if (job.status === "completed" && !job.recorded) {
       job.recorded = true;
-      await record(d, r => r.videoMade(userId, { seconds: job.duration, costUsd: job.cost ?? videoCostUsd(job.duration, job.resolution) }));
+      await record(d, r => r.videoMade(userId, { seconds: job.duration, costUsd: job.cost ?? job.estUsd ?? videoCostUsd(job.duration, job.resolution as VideoResolution) }));
     }
     await d.store.set(K.job(id), job);
   }

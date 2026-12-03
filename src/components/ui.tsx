@@ -36,6 +36,11 @@ const PATHS = {
   spark: <><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.6L12 15l-1.8-4.4L5.5 9l4.7-1.4z" /><path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z" /></>,
   globe: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></>,
   theme: <><circle cx="12" cy="12" r="9" /><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" /></>,
+  image: <><rect x="3" y="4" width="18" height="16" rx="3" /><circle cx="9" cy="10" r="2" /><path d="m21 16-5-5-9 9" /></>,
+  film: <><rect x="3" y="5" width="18" height="14" rx="3" /><path d="m10 9 5 3-5 3z" /></>,
+  play: <path d="M8 5v14l11-7z" />,
+  mute: <path d="M11 5 6 9H3v6h3l5 4zM16 9l5 6M21 9l-5 6" />,
+  wand: <><path d="m4 20 11-11M14 4v2M19 9h2M18 6l1.5-1.5M14 10l1 1" /><path d="M17 13l.6 1.4L19 15l-1.4.6L17 17l-.6-1.4L15 15l1.4-.6z" /></>,
 } as const;
 export type IconName = keyof typeof PATHS;
 export const Icon = ({ n }: { n: IconName }) => <svg viewBox="0 0 24 24" aria-hidden="true">{PATHS[n]}</svg>;

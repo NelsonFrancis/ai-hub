@@ -1,0 +1,195 @@
+/* Create page: pictures and videos made outside a chat.
+   Videos go through our server (POST /api/video, the customer's plan key stays there); pictures go straight to OpenRouter
+   with the plan key, like a chat reply from an image model. What was made is listed in S().creations; the files themselves
+   stay in this browser (videostore). */
+import type { Creation } from "../types";
+import { S, ui, emit, save, toast, uid } from "./state";
+import { API, MODELS, newestOf } from "./catalog";
+import { api, refreshCredits } from "./billing";
+import { imagesIn, multiShotPrompt, nearestLength, VIDEO_WRITER, type Shot } from "./media";
+import { putVideo, putImage } from "./videostore";
+import { CINEMATIC_PROMPT } from "../skills/cinematic-prompt";
+
+/** A video model as GET /api/video/models describes it (server/videos.ts). */
+export interface VideoModel { id: string; name: string; durations: number[]; resolutions: string[]; aspects: string[]; frames: string[]; references: boolean; audio: boolean }
+
+/** What's being written in the composer — kept while switching tabs and pages, not saved. */
+export const draft = {
+  prompt: "", multi: false, shots: [{ text: "", seconds: 3 }, { text: "", seconds: 3 }] as Shot[],
+  model: "", duration: 5, resolution: "", aspect: "16:9", audio: true,
+  first: "", last: "", refs: [] as string[],
+  imgPrompt: "", imgModel: "", imgAspect: "1:1", imgCount: 1, imgRefs: [] as string[],
+  busy: false, enhancing: false,
+};
+export const tab = () => S().createTab || "video";
+export function setTab(t: "image" | "video") { S().createTab = t; save(); emit(); }
+const creations = () => (S().creations ||= []);
+
+/* ---------- video models ---------- */
+export const videoModels: { list: VideoModel[]; state: "idle" | "loading" | "ready" | "error" } = { list: [], state: "idle" };
+export async function loadVideoModels() {
+  if (videoModels.state === "loading" || videoModels.state === "ready") return;
+  videoModels.state = "loading"; emit();
+  try { videoModels.list = (await api<{ models: VideoModel[] }>("/api/video/models")).models; videoModels.state = "ready"; pickVideoModel(draft.model || videoModels.list[0]?.id); }
+  catch { videoModels.state = "error"; }
+  emit();
+}
+export const currentVideoModel = () => videoModels.list.find(m => m.id === draft.model) || videoModels.list[0];
+/** Switch model and keep every setting valid for it (nearest length, same quality and shape when it has them). */
+export function pickVideoModel(id?: string) {
+  const m = videoModels.list.find(x => x.id === id) || videoModels.list[0]; if (!m) return;
+  draft.model = m.id;
+  draft.duration = nearestLength(m.durations, draft.duration);
+  if (!m.resolutions.includes(draft.resolution)) draft.resolution = m.resolutions.includes("720p") ? "720p" : m.resolutions[0];
+  if (!m.aspects.includes(draft.aspect)) draft.aspect = m.aspects[0];
+  if (!m.frames.includes("first_frame")) draft.first = "";
+  if (!m.frames.includes("last_frame")) draft.last = "";
+  if (!m.references) draft.refs = [];
+  emit();
+}
+/** Multi Shot: the length is the shots' total, rounded to what the model allows. */
+export function videoPrompt() {
+  if (!draft.multi) return { prompt: draft.prompt.trim(), seconds: draft.duration };
+  const r = multiShotPrompt(draft.shots), m = currentVideoModel();
+  return { prompt: r.prompt, seconds: m ? nearestLength(m.durations, r.seconds) : r.seconds };
+}
+
+/* ---------- image models ---------- */
+/** Models that draw pictures, Google's (Nano Banana) first, newest first. */
+export function imageModels() {
+  const can = MODELS.filter(m => m.imgOut && !m.id.includes(":") && !m.id.startsWith("openrouter/"));
+  return can.sort((a, b) => (+b.id.startsWith("google/") - +a.id.startsWith("google/")) || b.created - a.created);
+}
+export const currentImageModel = () => imageModels().find(m => m.id === draft.imgModel) || imageModels()[0];
+
+/* ---------- who can create ---------- */
+/** Signed out → sign in (then carry on); no plan → Plans. Images and videos aren't part of the free trial. */
+function ready(): boolean {
+  const canSignIn = !!(ui.billing?.auth?.google || ui.billing?.auth?.email);
+  if (!ui.account.user && canSignIn) { ui.dlg.login = { resume: "create" }; emit(); return false; }
+  if (!S().apiKey) { ui.view = "plans"; emit(); toast("Images and videos come with a plan — pick one to start creating."); return false; }
+  return true;
+}
+const orError = async (r: Response) => { try { const j = await r.json(); return j.error?.message || (typeof j.error === "string" ? j.error : ""); } catch { return ""; } };
+const friendly = (status: number, msg: string) => status === 402 ? "Not enough credits left this month — top up on Plans & credits." : msg || `Something went wrong (${status}). Please try again.`;
+
+/** Generate whatever the open tab is set up for (also called again after signing in). */
+export function generate() { return tab() === "image" ? generateImages() : generateVideo(); }
+
+/* ---------- video ---------- */
+async function generateVideo() {
+  const m = currentVideoModel(), { prompt, seconds } = videoPrompt();
+  if (!m) { toast("Video models are still loading — try again in a moment."); void loadVideoModels(); return; }
+  if (prompt.length < 10 && !draft.first) { toast(draft.multi ? "Describe at least one shot." : "Describe your video first."); return; }
+  if (!ready() || draft.busy) return;
+  draft.busy = true; emit();
+  try {
+    const r = await api<{ jobId: string; status: string }>("/api/video", {
+      model: m.id, prompt, duration: seconds, resolution: draft.resolution, aspectRatio: draft.aspect,
+      ...(m.audio ? { generateAudio: draft.audio } : {}),
+      ...(draft.first ? { firstFrame: draft.first } : {}), ...(draft.last ? { lastFrame: draft.last } : {}),
+      ...(draft.refs.length ? { references: draft.refs } : {}),
+    });
+    const c: Creation = { id: uid(), kind: "video", prompt, model: m.id, createdAt: Date.now(), status: r.status === "in_progress" ? "in_progress" : "pending",
+      duration: seconds, resolution: draft.resolution, aspectRatio: draft.aspect, audio: m.audio ? draft.audio : undefined, jobId: r.jobId };
+    creations().unshift(c); save(); toast("Your video is on its way — it takes a minute or two.");
+    void follow(c.id);
+  } catch (e) { toast((e as Error).message); }
+  finally { draft.busy = false; emit(); }
+}
+const following = new Set<string>();
+/** Ask every 10 s until the video is done, then keep the file in this browser. */
+async function follow(id: string) {
+  if (following.has(id)) return; following.add(id);
+  const find = () => creations().find(c => c.id === id);
+  try {
+    for (let tries = 0; tries < 90; tries++) { // up to ~15 minutes
+      const c = find(); if (!c?.jobId) return;
+      const r = await api<{ status: string; ready: boolean; error?: string }>(`/api/video/${encodeURIComponent(c.jobId)}`).catch(() => null);
+      if (r?.ready) { await fetchCreation(id); refreshCredits(); toast("Your video is ready"); return; }
+      if (r && (r.status === "failed" || r.status === "cancelled" || r.status === "expired")) { c.status = "failed"; c.error = r.error || "The video couldn't be made. You weren't charged."; save(); emit(); return; }
+      if (r) { const st = r.status === "in_progress" ? "in_progress" : "pending"; if (c.status !== st) { c.status = st; save(); emit(); } }
+      await new Promise(res => setTimeout(res, 10_000));
+    }
+  } finally { following.delete(id); }
+}
+/** Download the finished MP4 into this browser (also "Load video" on another device, while the provider still has it). */
+export async function fetchCreation(id: string) {
+  const c = creations().find(x => x.id === id); if (!c?.jobId) return false;
+  try {
+    const r = await fetch(`/api/video/${encodeURIComponent(c.jobId)}/content`, { credentials: "same-origin" });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error((j as { error?: string }).error || "Couldn't download the video."); }
+    await putVideo(c.jobId, await r.blob());
+    c.status = "completed"; save(); emit(); return true;
+  } catch (e) { toast((e as Error).message); return false; }
+}
+/** After a reload: keep following videos that were still rendering. */
+export function resumeCreations() {
+  for (const c of S().creations || []) if (c.kind === "video" && c.jobId && (c.status === "pending" || c.status === "in_progress")) void follow(c.id);
+}
+
+/** Enhance: turn a rough idea (or the shots) into one production-ready video prompt, with Claude and Perri's
+    video-prompt skill. Runs on the plan key like a chat message. */
+export async function enhance() {
+  const m = currentVideoModel(), { prompt, seconds } = videoPrompt();
+  if (prompt.length < 3) { toast("Write a rough idea first, then enhance it."); return; }
+  if (!ready() || draft.enhancing) return;
+  draft.enhancing = true; emit();
+  try {
+    const model = newestOf("anthropic", /sonnet/i)?.id || VIDEO_WRITER;
+    const brief = `# This request\nRewrite the user's idea as ONE paste-ready prompt for ${m?.name || "the video model"}: ${seconds} seconds, ${draft.aspect}${draft.first ? ", starting from the attached first frame (Image 1)" : ""}${draft.refs.length ? `, with ${draft.refs.length} reference image(s) (Image 1…)` : ""}. Follow the template, but drop the dialogue and lip-sync blocks unless the idea has lines. Reply with the prompt text only: no code fence, no attachment line, no flags or notes.`;
+    const r = await fetch(API + "/chat/completions", { method: "POST", headers: { Authorization: "Bearer " + S().apiKey, "Content-Type": "application/json", "X-Title": "Perri" },
+      body: JSON.stringify({ model, max_tokens: 2500, messages: [{ role: "system", content: CINEMATIC_PROMPT + "\n\n" + brief }, { role: "user", content: prompt }] }) });
+    if (!r.ok) throw new Error(friendly(r.status, await orError(r)));
+    const j = await r.json() as { choices?: { message?: { content?: string } }[] };
+    const out = (j.choices?.[0]?.message?.content || "").replace(/^```\w*\n?|```$/g, "").trim();
+    if (!out) throw new Error("Couldn't enhance this one — try again.");
+    draft.prompt = out; draft.multi = false; // the shots are now inside one timecoded prompt
+    if (m && draft.duration !== seconds) draft.duration = nearestLength(m.durations, seconds);
+    refreshCredits(); toast("Prompt enhanced — edit it as you like, then Generate.");
+  } catch (e) { toast((e as Error).message); }
+  finally { draft.enhancing = false; emit(); }
+}
+
+/* ---------- pictures ---------- */
+async function generateImages() {
+  const m = currentImageModel(), prompt = draft.imgPrompt.trim();
+  if (!m) { toast("No image models are available right now."); return; }
+  if (prompt.length < 3) { toast("Describe the picture first."); return; }
+  if (!ready() || draft.busy) return;
+  draft.busy = true; emit();
+  const c: Creation = { id: uid(), kind: "image", prompt, model: m.id, createdAt: Date.now(), status: "pending", aspectRatio: draft.imgAspect, count: 0 };
+  creations().unshift(c); save(); emit();
+  const content = draft.imgRefs.length ? [{ type: "text", text: prompt }, ...draft.imgRefs.map(url => ({ type: "image_url", image_url: { url } }))] : prompt;
+  const one = async () => {
+    const r = await fetch(API + "/chat/completions", { method: "POST", headers: { Authorization: "Bearer " + S().apiKey, "Content-Type": "application/json", "X-Title": "Perri" },
+      body: JSON.stringify({ model: m.id, modalities: ["image", "text"], image_config: { aspect_ratio: draft.imgAspect }, messages: [{ role: "user", content }] }) });
+    if (!r.ok) throw new Error(friendly(r.status, await orError(r)));
+    return imagesIn(await r.json());
+  };
+  try {
+    const got = await Promise.allSettled(Array.from({ length: Math.min(4, Math.max(1, draft.imgCount)) }, one));
+    const urls = got.flatMap(g => (g.status === "fulfilled" ? g.value : []));
+    for (const [i, u] of urls.entries()) await putImage(`${c.id}:${i}`, u);
+    c.count = urls.length;
+    if (urls.length) c.status = "completed";
+    else { c.status = "failed"; const err = got.find(g => g.status === "rejected") as PromiseRejectedResult | undefined; c.error = (err?.reason as Error)?.message || "The model didn't return a picture — try rewording it."; }
+    refreshCredits();
+  } catch (e) { c.status = "failed"; c.error = (e as Error).message; }
+  finally { draft.busy = false; save(); emit(); }
+}
+
+/* ---------- the list ---------- */
+export function removeCreation(id: string) { S().creations = creations().filter(c => c.id !== id); save(); emit(); }
+/** Reuse: put a creation's prompt and settings back in the composer. */
+export function reuse(c: Creation) {
+  setTab(c.kind);
+  if (c.kind === "image") { draft.imgPrompt = c.prompt; draft.imgModel = c.model; if (c.aspectRatio) draft.imgAspect = c.aspectRatio; }
+  else { draft.multi = false; draft.prompt = c.prompt; pickVideoModel(c.model); if (c.duration) draft.duration = c.duration; if (c.resolution) draft.resolution = c.resolution; if (c.aspectRatio) draft.aspect = c.aspectRatio; pickVideoModel(c.model); }
+  emit(); window.scrollTo?.({ top: 0, behavior: "smooth" });
+}
+/** A created picture becomes the first frame of a new video. */
+export function toFirstFrame(dataUrl: string) {
+  setTab("video"); draft.first = dataUrl; draft.refs = []; pickVideoModel(currentVideoModel()?.frames.includes("first_frame") ? draft.model : videoModels.list.find(m => m.frames.includes("first_frame"))?.id);
+  toast("Added as the first frame of a new video.");
+}

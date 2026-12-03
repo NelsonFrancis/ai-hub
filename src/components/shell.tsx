@@ -19,6 +19,7 @@ export function Sidebar() {
       <button className="newchat" id="newChat" title={`New chat (${isMac ? "⌘+Shift+O" : "Ctrl+Shift+O"})`} onClick={() => A.newChat()}><Icon n="plus" />New chat</button>
       <button className="navlink" id="goSearch" onClick={() => { A.closeSide(); ui.dlg.palette = { q: "", idx: 0 }; emit(); }}><Icon n="search" />Search<span className="count" id="kbdPal">{isMac ? "⌘K" : "Ctrl K"}</span></button>
       <button className="navlink" id="goExplore" aria-current={u.view === "explore" ? "page" : "false"} onClick={() => A.goView("explore")}><Icon n="compass" />Explore models</button>
+      <button className="navlink" id="goCreate" aria-current={u.view === "create" ? "page" : "false"} onClick={() => A.goView("create")}><Icon n="film" />Create images &amp; videos</button>
       <button className="navlink" id="goPlans" aria-current={u.view === "plans" ? "page" : "false"} onClick={() => A.goView("plans")}><Icon n="card" />Plans &amp; credits</button>
       <ChatHistory />
       <div className="sidefoot"><button className="appearance-link" id="sideAppearance" onClick={() => { ui.dlg.appearance = true; A.closeSide(); }}><span className="colour-orbit" aria-hidden="true" /><span>Appearance<small id="currentPalette">{palette}</small></span><span aria-hidden="true">↗</span></button>
@@ -60,7 +61,7 @@ function ChatHistory() {
 /* ---------------- top bar & notices ---------------- */
 export function Topbar() {
   const { S, ui: u } = useStore(); const c = chat();
-  const title = u.view === "plans" ? "Plans & credits" : u.view === "explore" ? "Explore" : c?.title || "New chat";
+  const title = u.view === "plans" ? "Plans & credits" : u.view === "explore" ? "Explore" : u.view === "create" ? "Create" : c?.title || "New chat";
   useEffect(() => { document.title = (u.view === "chat" && !c?.title ? "Your creative workspace" : title) + " · Perri"; });
   const online = navigator.onLine !== false;
   const label = S.plan ? (S.plan.status === "active" ? `${S.plan.packageName} plan` : S.plan.status === "completed" ? "Plan ended — renew" : "Plan not active") : S.offline ? (LOCAL.length ? "Offline · local AI" : "Offline · no local AI") : !online ? (LOCAL.length ? "Offline · local AI ready" : "Offline") : LOCAL.length ? "Local AI ready" : "Get started";

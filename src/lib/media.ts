@@ -52,3 +52,21 @@ export function parseVideoPlan(text: string): { prompt: string; duration?: numbe
   const n = len ? Math.min(15, Math.max(5, +len[1])) : undefined;
   return { prompt, ...(n ? { duration: (VIDEO_LENGTHS as readonly number[]).reduce((a, b) => (Math.abs(b - n) < Math.abs(a - n) ? b : a)) } : {}), ...(shape ? { aspectRatio: shape[1] } : {}) };
 }
+
+/* ---------- Create page ---------- */
+export interface Shot { text: string; seconds: number }
+export const MAX_SHOTS = 6;
+/** Reference pictures one video can take (server/videos.ts enforces it). */
+export const MAX_REFERENCES = 4;
+/** Multi-shot: the shots become one timecoded prompt for a single generation, with one hard cut at each boundary. */
+export function multiShotPrompt(shots: Shot[]): { prompt: string; seconds: number } {
+  const used = shots.map(s => ({ text: s.text.trim(), seconds: Math.max(1, Math.round(s.seconds)) })).filter(s => s.text);
+  let t = 0;
+  const parts = used.map((s, i) => { const from = t; t += s.seconds; return `Shot ${i + 1} (${from}–${t}s): ${s.text}`; });
+  if (used.length < 2) return { prompt: used[0]?.text || "", seconds: t };
+  return { prompt: `One continuous ${t}-second video in ${used.length} shots, with exactly one hard cut at each timecode and no cuts inside a shot.\n\n${parts.join("\nHARD CUT.\n")}`, seconds: t };
+}
+/** The allowed length nearest to the wanted one (models only take certain lengths). */
+export const nearestLength = (allowed: number[], want: number) => allowed.reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a), allowed[0]);
+/** Shapes the image models take (OpenRouter image_config.aspect_ratio). */
+export const IMAGE_SHAPES = ["1:1", "16:9", "9:16", "4:3", "3:4"] as const;
