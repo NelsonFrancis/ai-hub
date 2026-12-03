@@ -100,9 +100,9 @@ test("videos: refused without a plan, over budget, with bad settings, or for som
   const st = await handleVideoStatus(w.d, u.id, r.jobId); assert.equal(st.status, "failed"); assert.equal(st.error, "content policy");
 });
 
-test("videos: at most 10 a hour per person", async () => {
+test("videos: at most 30 a hour per person", async () => {
   const w = world(); const u = await w.signUp("a@b.co"); await w.plan(u.id);
-  for (let k = 0; k < 10; k++) await handleCreateVideo(w.d, u.id, { prompt: PROMPT, duration: 2, resolution: "480p" });
+  for (let k = 0; k < 30; k++) await handleCreateVideo(w.d, u.id, { prompt: PROMPT, duration: 2, resolution: "480p" });
   await assert.rejects(handleCreateVideo(w.d, u.id, { prompt: PROMPT, duration: 2, resolution: "480p" }), /Too many/);
 });
 

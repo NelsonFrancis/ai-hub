@@ -2,6 +2,8 @@
    and fake Razorpay, OpenRouter, Google and email. For testing only — never deploy this.
    Sign-in codes are printed in this terminal. Fake Google sign-in: POST /api/auth/google { credential: "test:you@example.com" }. */
 import { createServer } from "node:http";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import * as core from "../server/core";
 import { createApp } from "../server/app";
 import { memoryStore, memoryChats } from "../server/memory";
@@ -32,7 +34,11 @@ const fakeFetch = (async (url: string | URL, init?: RequestInit) => {
   const vm = u.match(/\/api\/v1\/videos\/(vid_mock\d+)(\/content)?/);
   if (vm) {
     const j = videoJobs.get(vm[1]); if (!j) return Response.json({ error: { message: "not found" } }, { status: 404 });
-    if (vm[2]) return new Response(new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]), { headers: { "content-type": "video/mp4" } });
+    if (vm[2]) { // MOCK_VIDEO_DIR: real clips to hand out in turn (so frames can be read); otherwise a few placeholder bytes
+      const files = process.env.MOCK_VIDEO_DIR ? readdirSync(process.env.MOCK_VIDEO_DIR).filter(x => /\.(mp4|webm)$/.test(x)).sort() : [];
+      if (files.length) { const name = files[(+vm[1].replace(/\D/g, "") || 0) % files.length]; return new Response(readFileSync(join(process.env.MOCK_VIDEO_DIR!, name)), { headers: { "content-type": name.endsWith(".webm") ? "video/webm" : "video/mp4" } }); }
+      return new Response(new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]), { headers: { "content-type": "video/mp4" } });
+    }
     const done = ++j.checks >= 2;
     return Response.json({ id: vm[1], status: done ? "completed" : "in_progress", ...(done ? { unsigned_urls: [`https://openrouter.ai/api/v1/videos/${vm[1]}/content?index=0`], usage: { cost: 0.3 } } : {}) });
   }

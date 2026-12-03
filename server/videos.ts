@@ -11,7 +11,7 @@ export const VIDEO_MODEL = "alibaba/wan-3.0";
 /** Wan 3.0's price per second of video, by quality (OpenRouter pricing_skus). */
 export const VIDEO_USD_PER_SECOND = { "480p": 0.05, "720p": 0.1, "1080p": 0.2 } as const;
 export type VideoResolution = keyof typeof VIDEO_USD_PER_SECOND;
-export const VIDEO_MIN_S = 2, VIDEO_MAX_S = 15, VIDEOS_PER_HOUR = 10;
+export const VIDEO_MIN_S = 2, VIDEO_MAX_S = 15, VIDEOS_PER_HOUR = 30; // an episode of 8–12 clips plus retakes fits in an hour; credits still cap the spend
 const OR = "https://openrouter.ai/api/v1/videos";
 
 export const videoCostUsd = (seconds: number, res: VideoResolution) => Math.round(seconds * VIDEO_USD_PER_SECOND[res] * 1e4) / 1e4;

@@ -8,6 +8,7 @@ import { shrinkImage } from "../lib/actions";
 import { getImage, getVideo } from "../lib/videostore";
 import { MAX_SHOTS, IMAGE_SHAPES, MAX_REFERENCES } from "../lib/media";
 import { Icon } from "./ui";
+import { EpisodeTab } from "./episode";
 
 const SHOT_COLORS = ["#3B82F6", "#22C55E", "#F97316", "#A855F7", "#EC4899", "#14B8A6"];
 
@@ -170,8 +171,9 @@ export function Create() {
       <nav className="cr-rail" aria-label="What to create">
         <button type="button" aria-pressed={t === "image"} onClick={() => C.setTab("image")}><Icon n="image" />Image</button>
         <button type="button" aria-pressed={t === "video"} onClick={() => C.setTab("video")}><Icon n="film" />Video</button>
+        <button type="button" aria-pressed={t === "episode"} onClick={() => C.setTab("episode")}><Icon n="compare" />Episode</button>
       </nav>
-      <div className="cr-main">
+      {t === "episode" ? <div className="cr-main"><EpisodeTab /></div> : <div className="cr-main">
         <section className="cr-hero">
           <h1>Start creating<br />captivating {t === "video" ? "videos" : "images"}</h1>
           <div className="cr-fan" aria-hidden="true">
@@ -184,7 +186,7 @@ export function Create() {
             <div className="cr-grid">{mine.flatMap(c => c.kind === "image" && c.status === "completed" ? Array.from({ length: c.count || 1 }, (_, n) => <Item key={c.id + n} c={c} n={n} />) : [<Item key={c.id} c={c} />])}</div></>
             : <p className="cr-empty">{t === "video" ? "Your videos will appear here. They're kept in this browser." : "Your images will appear here. They're kept in this browser."}</p>}
         </section>
-      </div>
+      </div>}
     </div>
   );
 }

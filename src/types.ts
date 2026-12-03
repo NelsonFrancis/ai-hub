@@ -69,9 +69,26 @@ export interface AppState {
   /** Currency chosen on the Plans page ("" = detect from the browser). */
   currency: string;
   /** Create page: the open tab, and what was made there (files live in videostore, not here) */
-  createTab?: "image" | "video";
+  createTab?: "image" | "video" | "episode";
   creations?: Creation[];
+  /** Seamless Episode workflow (lib/episode.ts) */
+  episodes?: Episode[];
 }
+/** One render of an episode clip. */
+export interface EpisodeTake { jobId?: string; status: "pending" | "in_progress" | "completed" | "failed"; prompt: string; fromFrame: boolean; createdAt: number; estCredits?: number; error?: string }
+/** The review of the seam from a clip into the next one. checks: one mark per SEAM_CHECKS item. */
+export interface SeamReview { status: "pending" | "passed" | "flagged"; checks: ("" | "ok" | "flag")[]; note: string }
+export interface EpisodeClip {
+  id: string; shot: string; handoff: string; seconds: number;
+  /** starts a new scene: not chained to the previous clip's last frame */
+  sceneCut: boolean;
+  takes: EpisodeTake[]; chosen: number;
+  /** the clip before it changed since this one was made, so its start frame no longer matches */
+  stale?: boolean;
+  /** the seam out of this clip into the next */
+  seam: SeamReview;
+}
+export interface Episode { id: string; title: string; script: string; model: string; resolution: string; aspect: string; seconds: number; clips: EpisodeClip[]; createdAt: number }
 /** Something made on the Create page: a video job, or a set of pictures. */
 export interface Creation {
   id: string; kind: "video" | "image"; prompt: string; model: string; createdAt: number;

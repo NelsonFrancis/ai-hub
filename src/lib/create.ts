@@ -22,7 +22,7 @@ export const draft = {
   busy: false, enhancing: false,
 };
 export const tab = () => S().createTab || "video";
-export function setTab(t: "image" | "video") { S().createTab = t; save(); emit(); }
+export function setTab(t: "image" | "video" | "episode") { S().createTab = t; save(); emit(); }
 const creations = () => (S().creations ||= []);
 
 /* ---------- video models ---------- */
@@ -64,7 +64,7 @@ export const currentImageModel = () => imageModels().find(m => m.id === draft.im
 
 /* ---------- who can create ---------- */
 /** Signed out → sign in (then carry on); no plan → Plans. Images and videos aren't part of the free trial. */
-function ready(): boolean {
+export function ready(): boolean {
   const canSignIn = !!(ui.billing?.auth?.google || ui.billing?.auth?.email);
   if (!ui.account.user && canSignIn) { ui.dlg.login = { resume: "create" }; emit(); return false; }
   if (!S().apiKey) { ui.view = "plans"; emit(); toast("Images and videos come with a plan — pick one to start creating."); return false; }
@@ -73,8 +73,18 @@ function ready(): boolean {
 const orError = async (r: Response) => { try { const j = await r.json(); return j.error?.message || (typeof j.error === "string" ? j.error : ""); } catch { return ""; } };
 const friendly = (status: number, msg: string) => status === 402 ? "Not enough credits left this month — top up on Plans & credits." : msg || `Something went wrong (${status}). Please try again.`;
 
+/** One answer from Claude (Sonnet) on the plan key: enhancing a prompt, planning an episode. */
+export async function askClaude(system: string, user: string, maxTokens = 2500) {
+  const model = newestOf("anthropic", /sonnet/i)?.id || VIDEO_WRITER;
+  const r = await fetch(API + "/chat/completions", { method: "POST", headers: { Authorization: "Bearer " + S().apiKey, "Content-Type": "application/json", "X-Title": "Perri" },
+    body: JSON.stringify({ model, max_tokens: maxTokens, messages: [{ role: "system", content: system }, { role: "user", content: user }] }) });
+  if (!r.ok) throw new Error(friendly(r.status, await orError(r)));
+  const j = await r.json() as { choices?: { message?: { content?: string } }[] };
+  return (j.choices?.[0]?.message?.content || "").trim();
+}
+
 /** Generate whatever the open tab is set up for (also called again after signing in). */
-export function generate() { return tab() === "image" ? generateImages() : generateVideo(); }
+export function generate() { return tab() === "image" ? generateImages() : tab() === "video" ? generateVideo() : undefined; }
 
 /* ---------- video ---------- */
 async function generateVideo() {
@@ -116,12 +126,17 @@ async function follow(id: string) {
 /** Download the finished MP4 into this browser (also "Load video" on another device, while the provider still has it). */
 export async function fetchCreation(id: string) {
   const c = creations().find(x => x.id === id); if (!c?.jobId) return false;
+  const err = await downloadVideo(c.jobId);
+  if (err) { toast(err); return false; }
+  c.status = "completed"; save(); emit(); return true;
+}
+/** Keep a finished render's MP4 in this browser. Returns an error message, or null when it's saved. */
+export async function downloadVideo(jobId: string): Promise<string | null> {
   try {
-    const r = await fetch(`/api/video/${encodeURIComponent(c.jobId)}/content`, { credentials: "same-origin" });
-    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error((j as { error?: string }).error || "Couldn't download the video."); }
-    await putVideo(c.jobId, await r.blob());
-    c.status = "completed"; save(); emit(); return true;
-  } catch (e) { toast((e as Error).message); return false; }
+    const r = await fetch(`/api/video/${encodeURIComponent(jobId)}/content`, { credentials: "same-origin" });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); return (j as { error?: string }).error || "Couldn't download the video."; }
+    await putVideo(jobId, await r.blob()); return null;
+  } catch { return "Couldn't download the video. Check your connection and try again."; }
 }
 /** After a reload: keep following videos that were still rendering. */
 export function resumeCreations() {
@@ -136,13 +151,8 @@ export async function enhance() {
   if (!ready() || draft.enhancing) return;
   draft.enhancing = true; emit();
   try {
-    const model = newestOf("anthropic", /sonnet/i)?.id || VIDEO_WRITER;
     const brief = `# This request\nRewrite the user's idea as ONE paste-ready prompt for ${m?.name || "the video model"}: ${seconds} seconds, ${draft.aspect}${draft.first ? ", starting from the attached first frame (Image 1)" : ""}${draft.refs.length ? `, with ${draft.refs.length} reference image(s) (Image 1…)` : ""}. Follow the template, but drop the dialogue and lip-sync blocks unless the idea has lines. Reply with the prompt text only: no code fence, no attachment line, no flags or notes.`;
-    const r = await fetch(API + "/chat/completions", { method: "POST", headers: { Authorization: "Bearer " + S().apiKey, "Content-Type": "application/json", "X-Title": "Perri" },
-      body: JSON.stringify({ model, max_tokens: 2500, messages: [{ role: "system", content: CINEMATIC_PROMPT + "\n\n" + brief }, { role: "user", content: prompt }] }) });
-    if (!r.ok) throw new Error(friendly(r.status, await orError(r)));
-    const j = await r.json() as { choices?: { message?: { content?: string } }[] };
-    const out = (j.choices?.[0]?.message?.content || "").replace(/^```\w*\n?|```$/g, "").trim();
+    const out = (await askClaude(CINEMATIC_PROMPT + "\n\n" + brief, prompt)).replace(/^```\w*\n?|```$/g, "").trim();
     if (!out) throw new Error("Couldn't enhance this one — try again.");
     draft.prompt = out; draft.multi = false; // the shots are now inside one timecoded prompt
     if (m && draft.duration !== seconds) draft.duration = nearestLength(m.durations, seconds);

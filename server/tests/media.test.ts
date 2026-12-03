@@ -1,7 +1,7 @@
 /* Created images in OpenRouter replies, and telling "make me a picture / a video" from other messages. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { imagesIn, mediaRequest, multiShotPrompt, nearestLength } from "../../src/lib/media";
+import { imagesIn, mediaRequest, multiShotPrompt, nearestLength, parseClipPlan, chainPrompt, seamState, clock, SEAM_CHECKS } from "../../src/lib/media";
 
 const PNG = "data:image/png;base64,iVBORw0KGgo=";
 
@@ -28,4 +28,26 @@ test("create page: shots become one timecoded prompt; one shot stays as written"
   assert.equal(r.prompt, "One continuous 7-second video in 2 shots, with exactly one hard cut at each timecode and no cuts inside a shot.\n\nShot 1 (0–3s): A bee lands on a sunflower\nHARD CUT.\nShot 2 (3–7s): The farmer looks up");
   assert.deepEqual(multiShotPrompt([{ text: "Only one", seconds: 5 }]), { prompt: "Only one", seconds: 5 });
   assert.equal(nearestLength([4, 6, 8], 7), 6); assert.equal(nearestLength([4, 6, 8], 20), 8); assert.equal(nearestLength([5, 10], 1), 5);
+});
+
+test("episode: Claude's clip plan is read from JSON, even fenced or with words around it", () => {
+  const plan = 'Here is the plan:\n```json\n[{"shot":"Mira walks to the iron gate at night","handoff":"Mira reaches for the iron latch","seconds":6},{"shot":"Kade steps through the archway","handoff":"","seconds":99,"sceneCut":true},{"shot":"  "}]\n```';
+  assert.deepEqual(parseClipPlan(plan, 5), [
+    { shot: "Mira walks to the iron gate at night", handoff: "Mira reaches for the iron latch", seconds: 6, sceneCut: false },
+    { shot: "Kade steps through the archway", handoff: "", seconds: 5, sceneCut: true }]);
+  assert.equal(parseClipPlan('[{"shot":"Opening shot of the vault","sceneCut":true}]', 5)[0].sceneCut, false, "the first clip is never a scene cut");
+  assert.deepEqual(parseClipPlan("1. A bee lands on a sunflower\n2. The farmer looks up at the sky\n3. ok", 4).map(c => c.shot), ["A bee lands on a sunflower", "The farmer looks up at the sky"], "no JSON: one clip per numbered line");
+  assert.equal(parseClipPlan(JSON.stringify(Array.from({ length: 30 }, (_, i) => ({ shot: "Shot number " + i }))), 5).length, 20);
+});
+
+test("episode: chained prompts carry the handoff on; seams read as scene cut, pending, passed or flagged", () => {
+  assert.equal(chainPrompt("Kade turns to Mira.", "Mira reaches for the iron latch.", true),
+    "Continue seamlessly from the first frame (the previous shot's last frame) — Mira reaches for the iron latch. Same characters, wardrobe, props, lighting and screen direction. Kade turns to Mira.");
+  assert.equal(chainPrompt("Cut to the lower vault.", "ignored", false), "Cut to the lower vault.");
+  assert.match(chainPrompt("A", "", true, "keep the torch in his right hand"), /\n\nCorrection: keep the torch in his right hand$/);
+  assert.equal(seamState({ sceneCut: true }, { status: "passed" }, true), "scene");
+  assert.equal(seamState({ sceneCut: false }, { status: "passed" }, false), "pending");
+  assert.equal(seamState({ sceneCut: false }, { status: "flagged" }, true), "flag");
+  assert.equal(seamState({ sceneCut: false }, { status: "pending" }, true), "pending");
+  assert.equal(clock(205), "3:25"); assert.equal(SEAM_CHECKS.length, 9);
 });

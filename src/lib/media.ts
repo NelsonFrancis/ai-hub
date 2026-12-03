@@ -70,3 +70,44 @@ export function multiShotPrompt(shots: Shot[]): { prompt: string; seconds: numbe
 export const nearestLength = (allowed: number[], want: number) => allowed.reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a), allowed[0]);
 /** Shapes the image models take (OpenRouter image_config.aspect_ratio). */
 export const IMAGE_SHAPES = ["1:1", "16:9", "9:16", "4:3", "3:4"] as const;
+
+/* ---------- Seamless Episode: an episode made of clips, each continuing from the last frame of the one before ---------- */
+export interface PlannedClip { shot: string; handoff: string; seconds: number; sceneCut: boolean }
+export const MAX_CLIPS = 20;
+/** Claude's clip plan → clips. Takes the JSON array even inside a code fence or with words around it; if there's no
+    usable JSON, each paragraph / numbered line becomes a clip. The first clip never counts as a scene cut. */
+export function parseClipPlan(text: string, defaultSeconds: number): PlannedClip[] {
+  const secs = (v: unknown) => { const n = Math.round(Number(v)); return n >= 1 && n <= 30 ? n : defaultSeconds; };
+  let out: PlannedClip[] = [];
+  const a = text.indexOf("["), b = text.lastIndexOf("]");
+  if (a >= 0 && b > a) {
+    try {
+      const arr = JSON.parse(text.slice(a, b + 1)) as unknown[];
+      if (Array.isArray(arr)) out = arr.flatMap(x => {
+        const o = (x || {}) as Record<string, unknown>, shot = typeof o.shot === "string" ? o.shot.trim() : typeof x === "string" ? x.trim() : "";
+        return shot ? [{ shot, handoff: typeof o.handoff === "string" ? o.handoff.trim() : "", seconds: secs(o.seconds), sceneCut: o.sceneCut === true }] : [];
+      });
+    } catch { /* not JSON: fall back below */ }
+  }
+  if (!out.length) out = text.replace(/```\w*/g, "").split(/\n\s*\n|\n(?=\s*(?:\d+[.)]|[-*•])\s)/).map(s => s.replace(/^\s*(?:\d+[.)]|[-*•])\s*/, "").trim()).filter(s => s.length > 8)
+    .map(shot => ({ shot, handoff: "", seconds: defaultSeconds, sceneCut: false }));
+  return out.slice(0, MAX_CLIPS).map((c, i) => (i === 0 ? { ...c, sceneCut: false } : c));
+}
+/** The prompt for one clip. Chained clips start from the previous clip's last frame and carry its handoff action on. */
+export function chainPrompt(shot: string, prevHandoff: string, fromFrame: boolean, correction = "") {
+  const base = fromFrame ? `Continue seamlessly from the first frame (the previous shot's last frame)${prevHandoff.trim() ? ` — ${prevHandoff.trim().replace(/\.$/, "")}` : ""}. Same characters, wardrobe, props, lighting and screen direction. ${shot.trim()}` : shot.trim();
+  return correction.trim() ? `${base}\n\nCorrection: ${correction.trim()}` : base;
+}
+export type SeamState = "pass" | "flag" | "scene" | "pending";
+/** The seam from one clip into the next: a scene cut, or reviewed (passed/flagged), or still pending (not rendered or not reviewed). */
+export function seamState(next: { sceneCut: boolean }, review: { status: "pending" | "passed" | "flagged" }, bothReady: boolean): SeamState {
+  if (next.sceneCut) return "scene";
+  if (!bothReady) return "pending";
+  return review.status === "passed" ? "pass" : review.status === "flagged" ? "flag" : "pending";
+}
+/** The design's continuity checklist for a seam (Seam QC). */
+export const SEAM_CHECKS = ["Same characters present, nothing extra", "Positions and facing match", "Hands hold the same props, props at true scale",
+  "Wounds, dirt and wardrobe match", "Handoff action continues, same direction of motion", "New angle and shot size at the cut",
+  "Camera stays on the same side of the action line", "Faces match the character", "Dialogue verbatim, no narration audio"];
+/** "3:25" */
+export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
