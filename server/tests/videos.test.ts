@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { hmacHex, handleSubscribe, handleActivate, type SubRecord } from "../core";
-import { handleCreateVideo, handleVideoStatus, videoContent, videoCostCredits, videoCostUsd, VIDEO_MODEL, parseVideoModels, usdPerSecond, estimateVideoUsd, videoModels } from "../videos";
+import { handleCreateVideo, handleVideoStatus, videoContent, videoCostCredits, videoCostUsd, VIDEO_MODEL, parseVideoModels, usdPerSecond, estimateVideoUsd, videoModels, tokenUsdPerSecond, frameSize, rateFor, videoModelBlurb } from "../videos";
 import { startEmailLogin, verifyEmailLogin, type AppDeps } from "../auth";
 import { memoryStore, memoryChats } from "../memory";
 import { memoryRecords } from "../records";
@@ -130,8 +130,17 @@ const CATALOG = { data: [
     pricing_skus: { duration_seconds_with_audio: "0.104256", duration_seconds_with_audio_4k: "0.208512", duration_seconds_with_audio_360p: "0.023172", duration_seconds_with_audio_720p: "0.069504" } },
   { id: "google/veo-3.1-fast", name: "Google: Veo 3.1 Fast", supported_resolutions: ["720p", "1080p", "4K"], supported_aspect_ratios: ["16:9", "9:16"], supported_durations: [4, 6, 8], supported_frame_images: ["first_frame", "last_frame"], generate_audio: true,
     pricing_skus: { duration_seconds_with_audio: "0.12", duration_seconds_with_audio_4k: "0.30", duration_seconds_without_audio: "0.10", duration_seconds_with_audio_720p: "0.10", duration_seconds_without_audio_4k: "0.25", duration_seconds_without_audio_720p: "0.08" } },
-  { id: "bytedance/seedance-2.5", name: "ByteDance: Seedance 2.5", supported_resolutions: ["480p", "720p", "1080p"], supported_aspect_ratios: ["16:9", "9:16"], supported_durations: [-1, 4, 5, 6], supported_frame_images: ["first_frame", "last_frame"], generate_audio: true,
-    pricing_skus: { video_tokens: "0.0000107", video_tokens_1080p: "0.0000117" } },
+  { id: "bytedance/seedance-2.5", name: "ByteDance: Seedance 2.5", supported_resolutions: ["480p", "720p", "1080p"], supported_aspect_ratios: ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9"],
+    supported_sizes: ["854x480", "752x560", "640x640", "560x752", "480x854", "992x432", "1280x720", "1112x834", "960x960", "834x1112", "720x1280", "1470x630", "1920x1080", "1440x1080", "1080x1080", "1080x1440", "1080x1920", "2520x1080"],
+    supported_durations: [-1, ...Array.from({ length: 27 }, (_, i) => i + 4)], supported_frame_images: ["first_frame", "last_frame"], generate_audio: true,
+    pricing_skus: { video_tokens: "0.0000107", video_tokens_1080p: "0.0000117", video_tokens_without_audio: "0.0000107", video_tokens_with_video_input: "0.0000064", video_tokens_1080p_with_video_input: "0.000007" } },
+  { id: "bytedance/seedance-2.0", name: "ByteDance: Seedance 2.0", supported_resolutions: ["480p", "720p", "1080p", "4K"], supported_aspect_ratios: ["1:1", "3:4", "9:16", "4:3", "16:9", "21:9", "9:21"],
+    supported_sizes: ["480x480", "480x640", "480x854", "640x480", "854x480", "1120x480", "720x720", "720x960", "720x1280", "720x1680", "960x720", "1280x720", "1680x720", "1080x1080", "1080x1440", "1080x1920", "1440x1080", "1920x1080", "2520x1080", "3840x2160", "2160x3840", "2160x2160", "2880x2160", "2160x2880", "5040x2160"],
+    supported_durations: Array.from({ length: 12 }, (_, i) => i + 4), supported_frame_images: ["first_frame", "last_frame"], generate_audio: true,
+    pricing_skus: { video_tokens: "0.000007", video_tokens_4k: "0.000004", video_tokens_1080p: "0.0000077", video_tokens_without_audio: "0.000007", video_tokens_with_video_input: "0.0000043" } },
+  { id: "bytedance/seedance-2.0-mini", name: "ByteDance: Seedance 2.0 Mini", supported_resolutions: ["480p"], supported_aspect_ratios: ["16:9"], supported_durations: [4, 5], pricing_skus: { video_tokens_with_video_input: "0.0000021" } },
+  { id: "kwaivgi/kling-v3", name: "Kling: Kling 3.0", created: 2, supported_resolutions: ["720p", "1080p"], supported_aspect_ratios: ["16:9", "9:16", "1:1"], supported_durations: [5, 10], supported_frame_images: ["first_frame"], generate_audio: false, pricing_skus: { duration_seconds: "0.07" } },
+  { id: "kwaivgi/kling-avatar-2", name: "Kling: Avatar 2", created: 3, supported_resolutions: ["720p"], supported_aspect_ratios: ["16:9"], supported_durations: [5], pricing_skus: { duration_seconds: "0.1" } },
   { id: "minimax/hailuo-3", name: "MiniMax: H3", supported_resolutions: ["2K"], supported_aspect_ratios: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"], supported_durations: [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], supported_frame_images: ["first_frame", "last_frame"], generate_audio: true,
     pricing_skus: { duration_seconds: "0.13", reference_images: "0.04" } },
   { id: "alibaba/wan-3.0", name: "Alibaba: Wan 3.0", supported_resolutions: ["480p", "720p", "1080p"], supported_aspect_ratios: ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9"], supported_durations: Array.from({ length: 29 }, (_, i) => i + 2), supported_frame_images: ["first_frame", "last_frame"], generate_audio: true,
@@ -140,27 +149,43 @@ const CATALOG = { data: [
 ] };
 const PNG = "data:image/png;base64," + "iVBORw0KGgo".repeat(10);
 
-test("video models: the curated list in menu order, lengths capped at 15 s, token-priced models left out", () => {
+const IDS = ["google/gemini-omni-1.2-flash", "google/veo-3.1-fast", "bytedance/seedance-2.5", "bytedance/seedance-2.0", "kwaivgi/kling-v3", "minimax/hailuo-3", "alibaba/wan-3.0"];
+test("video models: the curated list in menu order (Seedance, then any Kling), lengths capped at 15 s, unpriceable and avatar models left out", () => {
   const ms = parseVideoModels(CATALOG);
-  assert.deepEqual(ms.map(m => m.id), ["google/gemini-omni-1.2-flash", "google/veo-3.1-fast", "minimax/hailuo-3", "alibaba/wan-3.0"]);
-  const g = ms[0];
-  assert.equal(g.name, "Google Gemini Omni 1.2 Flash");
-  assert.deepEqual(g.resolutions, ["360p", "720p", "1080p", "4K"], "sorted low to high");
-  assert.equal(ms.find(m => m.id === "alibaba/wan-3.0")!.durations.at(-1), 15);
-  assert.deepEqual(ms.map(m => m.references), [false, false, true, true]);
+  assert.deepEqual(ms.map(m => m.id), IDS);
+  assert.deepEqual(ms.map(m => m.provider), ["Google", "Google", "ByteDance", "ByteDance", "Kling", "MiniMax", "Alibaba"]);
+  assert.deepEqual(ms.map(m => m.name), ["Gemini Omni 1.2 Flash", "Veo 3.1 Fast", "Seedance 2.5", "Seedance 2.0", "Kling 3.0", "MiniMax H3", "Wan 3.0"]);
+  assert.deepEqual(ms[0].resolutions, ["360p", "720p", "1080p", "4K"], "sorted low to high");
+  const s25 = ms[2]; assert.equal(s25.durations[0], 4, "Seedance's -1 (auto) is skipped"); assert.equal(s25.durations.at(-1), 15);
+  assert.deepEqual(ms.map(m => m.references), [false, false, false, false, false, true, true]);
+  assert.equal(videoModelBlurb(s25), "Up to 15 s · 480p–1080p · start/end frames · sound");
+  assert.equal(videoModelBlurb(ms[1]), "4, 6 or 8 s · 720p–4K · start/end frames · sound");
+  assert.equal(videoModelBlurb(ms[4]), "5 or 10 s · 720p–1080p · start frame");
 });
 
 test("video models: the per-second price picks the matching quality and never the silent rate for a clip with sound", () => {
-  const [g, veo, h, wan] = parseVideoModels(CATALOG);
+  const [g, veo, , , , h, wan] = parseVideoModels(CATALOG);
   assert.equal(usdPerSecond(g, "1080p"), 0.104256); assert.equal(usdPerSecond(g, "4K"), 0.208512); assert.equal(usdPerSecond(g, "720p"), 0.069504);
   assert.equal(usdPerSecond(veo, "1080p", true), 0.12); assert.equal(usdPerSecond(veo, "1080p", false), 0.1); assert.equal(usdPerSecond(veo, "4K", false), 0.25);
   assert.equal(usdPerSecond(wan, "720p"), 0.1);
-  assert.equal(estimateVideoUsd(h, 5, "2K", true, 2), 0.73, "5 s × 0.13 + 2 references × 0.04");
+  assert.equal(estimateVideoUsd(h, 5, "2K", "16:9", true, 2), 0.73, "5 s × 0.13 + 2 references × 0.04");
+});
+
+test("video models: Seedance is priced in video tokens — width × height × 24 fps / 1024 a second, at the rate for that quality", () => {
+  const ms = parseVideoModels(CATALOG), s25 = ms[2], s20 = ms[3];
+  const r4 = (n?: number) => Math.round((n ?? NaN) * 1e4) / 1e4;
+  assert.equal(r4(tokenUsdPerSecond(s25, "480p", "16:9")), 0.1028, "OpenRouter's listed 'from $0.1028/second'");
+  assert.deepEqual(frameSize(s25, "480p", "4:3"), [752, 560]); assert.deepEqual(frameSize(s25, "1080p", "21:9"), [2520, 1080]);
+  assert.equal(r4(tokenUsdPerSecond(s25, "1080p", "16:9")), r4(1920 * 1080 * 24 / 1024 * 0.0000117), "the 1080p token rate");
+  assert.equal(r4(tokenUsdPerSecond(s20, "4K", "16:9")), r4(3840 * 2160 * 24 / 1024 * 0.000004), "the 4K token rate");
+  assert.equal(r4(tokenUsdPerSecond(s20, "720p", "9:21")), r4(720 * 1680 * 24 / 1024 * 0.000007));
+  assert.equal(r4(rateFor(s25, "720p", "16:9", false)), r4(1280 * 720 * 24 / 1024 * 0.0000107), "sound off: the silent token rate");
+  assert.equal(estimateVideoUsd(s20, 5, "4K", "16:9"), 3.888);
 });
 
 test("video models: read from OpenRouter once and cached; without it, Wan 3.0 still works", async () => {
   const w = world(CATALOG);
-  assert.equal((await videoModels(w.d)).length, 4); await videoModels(w.d);
+  assert.equal((await videoModels(w.d)).length, IDS.length); await videoModels(w.d);
   assert.equal(w.calls.filter(c => c.url.endsWith("/videos/models")).length, 1);
   const down = world();
   assert.deepEqual((await videoModels(down.d)).map(m => m.id), ["alibaba/wan-3.0"]);
@@ -172,11 +197,14 @@ test("videos: the chosen model's own lengths, qualities and shapes are enforced"
   await assert.rejects(handleCreateVideo(w.d, u.id, { ...veo, duration: 5, resolution: "720p" }), /makes 4, 6 or 8 second videos/);
   await assert.rejects(handleCreateVideo(w.d, u.id, { ...veo, duration: 4, resolution: "480p" }), /Choose 720p, 1080p or 4K/);
   await assert.rejects(handleCreateVideo(w.d, u.id, { ...veo, duration: 4, resolution: "720p", aspectRatio: "1:1" }), /supported shape/);
-  await assert.rejects(handleCreateVideo(w.d, u.id, { prompt: PROMPT, model: "bytedance/seedance-2.5", duration: 5, resolution: "720p" }), /models on the list/);
+  await assert.rejects(handleCreateVideo(w.d, u.id, { prompt: PROMPT, model: "bytedance/seedance-2.0-mini", duration: 5, resolution: "480p" }), /models on the list/);
+  await assert.rejects(handleCreateVideo(w.d, u.id, { prompt: PROMPT, model: "bytedance/seedance-2.0", duration: 5, resolution: "4K" }), /needs ≈ .* credits/, "Seedance 4K: $3.89 is over a Starter plan's $1.40");
+  await handleCreateVideo(w.d, u.id, { prompt: PROMPT, model: "bytedance/seedance-2.5", duration: 4, resolution: "480p", aspectRatio: "9:16" });
+  assert.equal(w.calls.filter(c => c.url === "https://openrouter.ai/api/v1/videos").at(-1)!.body!.model, "bytedance/seedance-2.5");
   await assert.rejects(handleCreateVideo(w.d, u.id, { prompt: PROMPT, model: "heygen/avatar-iv", duration: 5, resolution: "720p" }), /models on the list/);
   const r = await handleCreateVideo(w.d, u.id, { ...veo, duration: 4, resolution: "720p", aspectRatio: "9:16", generateAudio: false });
   assert.equal(r.estimateCredits, Math.ceil(0.32 / USD_PER_CREDIT), "4 s × the 720p silent rate (0.08)");
-  assert.deepEqual(w.calls.find(c => c.url === "https://openrouter.ai/api/v1/videos")!.body,
+  assert.deepEqual(w.calls.filter(c => c.url === "https://openrouter.ai/api/v1/videos").at(-1)!.body,
     { model: "google/veo-3.1-fast", prompt: PROMPT, duration: 4, resolution: "720p", aspect_ratio: "9:16", generate_audio: false });
 });
 
@@ -205,7 +233,8 @@ test("videos: GET /api/video/models answers without sign-in and never sends pric
     const r = await fetch(`http://localhost:${(server.address() as AddressInfo).port}/api/video/models`);
     assert.equal(r.status, 200);
     const j = await r.json() as { models: Record<string, unknown>[] };
-    assert.deepEqual(j.models.map(m => m.id), ["google/gemini-omni-1.2-flash", "google/veo-3.1-fast", "minimax/hailuo-3", "alibaba/wan-3.0"]);
-    assert.ok(j.models.every(m => !("skus" in m)));
+    assert.deepEqual(j.models.map(m => m.id), IDS);
+    assert.ok(j.models.every(m => !("skus" in m) && !("sizes" in m)));
+    assert.equal(j.models[2].provider, "ByteDance"); assert.equal(j.models[2].blurb, "Up to 15 s · 480p–1080p · start/end frames · sound");
   } finally { server.close(); }
 });

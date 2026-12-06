@@ -17,18 +17,31 @@ const OR = "https://openrouter.ai/api/v1/videos";
 export const videoCostUsd = (seconds: number, res: VideoResolution) => Math.round(seconds * VIDEO_USD_PER_SECOND[res] * 1e4) / 1e4;
 export const videoCostCredits = (seconds: number, res: VideoResolution) => Math.ceil(videoCostUsd(seconds, res) / USD_PER_CREDIT);
 
+/** "a, b or c" */
+const either = (xs: (string | number)[]) => xs.length < 2 ? String(xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}`;
+
 /* ---------- the models on the Create page ---------- */
 /** In menu order. Each one's lengths, qualities, shapes and price come from OpenRouter (GET /videos/models, cached);
-    a model whose price can't be worked out per second (e.g. priced in video tokens) is left out rather than guessed. */
-export const VIDEO_MODELS = ["google/gemini-omni-1.2-flash", "google/veo-3.1-fast", "google/veo-3.1", "minimax/hailuo-3", "bytedance/seedance-2.5", "alibaba/wan-3.0"];
+    a model whose price can't be worked out up front is left out rather than guessed. Kling models are added by name
+    (KLING) as soon as OpenRouter lists them, just before MiniMax. */
+export const VIDEO_MODELS = ["google/gemini-omni-1.2-flash", "google/veo-3.1-fast", "google/veo-3.1",
+  "bytedance/seedance-2.5", "bytedance/seedance-2.5-flash", "bytedance/seedance-2.0", "bytedance/seedance-2.0-fast", "bytedance/seedance-2.0-mini",
+  "minimax/hailuo-3", "alibaba/wan-3.0"];
+const KLING = /kling/i, NOT_GENERAL = /avatar|edit|upscal|lip-?sync/i, KLING_MAX = 3;
 /** Models documented to take reference images (input_references); every listed model takes first/last frames. */
 const REFERENCE_MODELS = new Set(["alibaba/wan-3.0", "minimax/hailuo-3"]);
-export interface VideoModelInfo { id: string; name: string; durations: number[]; resolutions: string[]; aspects: string[]; frames: string[]; references: boolean; audio: boolean; skus: Record<string, number> }
-const WAN: VideoModelInfo = { id: VIDEO_MODEL, name: "Alibaba Wan 3.0", durations: Array.from({ length: VIDEO_MAX_S - VIDEO_MIN_S + 1 }, (_, i) => VIDEO_MIN_S + i),
-  resolutions: ["480p", "720p", "1080p"], aspects: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"], frames: ["first_frame", "last_frame"], references: true, audio: true,
+export interface VideoModelInfo {
+  id: string; name: string; provider: string; durations: number[]; resolutions: string[]; aspects: string[]; frames: string[]; references: boolean; audio: boolean;
+  /** WIDTHxHEIGHT the model renders (supported_sizes), used to price token-billed models */
+  sizes: string[]; skus: Record<string, number>;
+}
+const WAN: VideoModelInfo = { id: VIDEO_MODEL, name: "Wan 3.0", provider: "Alibaba", durations: Array.from({ length: VIDEO_MAX_S - VIDEO_MIN_S + 1 }, (_, i) => VIDEO_MIN_S + i),
+  resolutions: ["480p", "720p", "1080p"], aspects: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"], frames: ["first_frame", "last_frame"], references: true, audio: true, sizes: [],
   skus: { duration_seconds_480p: 0.05, duration_seconds_720p: 0.1, duration_seconds_1080p: 0.2 } };
 const RES_ORDER = ["360p", "480p", "540p", "720p", "1080p", "2k", "4k"];
 const resRank = (r: string) => { const i = RES_ORDER.indexOf(r.toLowerCase()); return i < 0 ? 99 : i; };
+const PROVIDERS: Record<string, string> = { google: "Google", bytedance: "ByteDance", minimax: "MiniMax", alibaba: "Alibaba", "x-ai": "xAI", runway: "Runway", "black-forest-labs": "Black Forest Labs" };
+const providerOf = (id: string) => (KLING.test(id) ? "Kling" : PROVIDERS[id.split("/")[0]] || id.split("/")[0].replace(/^\w/, c => c.toUpperCase()));
 
 /** USD per second for this quality, from OpenRouter's pricing_skus ("duration_seconds[_with|_without_audio][_<quality>]").
     The closest key wins: same quality, then the model's default; never the silent rate when the clip has sound. */
@@ -43,28 +56,71 @@ export function usdPerSecond(m: Pick<VideoModelInfo, "skus">, resolution: string
   }
   return best;
 }
+/** Each quality's nominal picture size (pixels), to sort a model's supported_sizes into qualities. */
+const AREA: Record<string, number> = { "360p": 640 * 360, "480p": 854 * 480, "540p": 960 * 540, "720p": 1280 * 720, "1080p": 1920 * 1080, "2k": 2560 * 1440, "4k": 3840 * 2160 };
+const ratioOf = (aspect: string) => { const [a, b] = aspect.split(":").map(Number); return a > 0 && b > 0 ? a / b : 0; };
+/** The frame size a clip renders at: the listed size of this quality in this shape, else the largest of this quality
+    (so the estimate never runs low), else worked out from the quality's area and the shape. */
+export function frameSize(m: Pick<VideoModelInfo, "sizes">, resolution: string, aspect: string): [number, number] | undefined {
+  const area = AREA[resolution.toLowerCase()], ratio = ratioOf(aspect); if (!area) return undefined;
+  const classOf = (w: number, h: number) => Object.entries(AREA).reduce((best, [k, a]) => (Math.abs(Math.log((w * h) / a)) < Math.abs(Math.log((w * h) / AREA[best])) ? k : best), "480p");
+  const inClass = m.sizes.map(s => s.split("x").map(Number) as [number, number]).filter(([w, h]) => w > 0 && h > 0 && classOf(w, h) === resolution.toLowerCase());
+  const exact = ratio ? inClass.find(([w, h]) => Math.abs(w / h - ratio) / ratio < 0.04) : undefined;
+  if (exact) return exact;
+  if (inClass.length) return [...inClass].sort((p, q) => q[0] * q[1] - p[0] * p[1])[0];
+  if (!ratio) return undefined;
+  const w = Math.round(Math.sqrt(area * ratio)); return [w, Math.round(area / w)];
+}
+/** USD per second for models billed in video tokens: (width × height × 24 fps / 1024) tokens a second × the token rate
+    for this quality ("video_tokens[_<quality>][_without_audio]"; video-input rates never apply here). */
+export function tokenUsdPerSecond(m: Pick<VideoModelInfo, "skus" | "sizes">, resolution: string, aspect: string, audio = true): number | undefined {
+  let rate: number | undefined, score = -1;
+  for (const [k, v] of Object.entries(m.skus)) {
+    if (!k.startsWith("video_tokens") || /with_video_input/.test(k) || !Number.isFinite(v)) continue;
+    const silent = /_without_audio/.test(k), q = k.replace(/^video_tokens/, "").replace(/_without_audio/, "").replace(/^_/, "").toLowerCase();
+    if (q && q !== resolution.toLowerCase()) continue;
+    if (silent && audio) continue;
+    const s = (q ? 2 : 0) + (silent === !audio ? 1 : 0);
+    if (s > score || (s === score && v > (rate ?? 0))) { rate = v; score = s; }
+  }
+  const size = frameSize(m, resolution, aspect);
+  return rate != null && size ? (size[0] * size[1] * 24 / 1024) * rate : undefined;
+}
+/** The per-second rate either way: by the second, or by video tokens. */
+export const rateFor = (m: Pick<VideoModelInfo, "skus" | "sizes">, resolution: string, aspect: string, audio = true) => usdPerSecond(m, resolution, audio) ?? tokenUsdPerSecond(m, resolution, aspect, audio);
 /** What a clip costs before it's made: seconds × the per-second rate, plus any per-reference-image charge. */
-export function estimateVideoUsd(m: VideoModelInfo, seconds: number, resolution: string, audio = true, references = 0) {
-  const per = usdPerSecond(m, resolution, audio); if (per == null) return undefined;
+export function estimateVideoUsd(m: VideoModelInfo, seconds: number, resolution: string, aspect: string, audio = true, references = 0) {
+  const per = rateFor(m, resolution, aspect, audio); if (per == null) return undefined;
   return Math.round((seconds * per + references * (m.skus.reference_images || 0)) * 1e4) / 1e4;
 }
 
-interface OrVideoModel { id?: string; name?: string; supported_durations?: number[]; supported_resolutions?: string[]; supported_aspect_ratios?: string[]; supported_frame_images?: string[]; generate_audio?: boolean; pricing_skus?: Record<string, string | number> }
-/** OpenRouter's catalogue → the curated models, in menu order, with lengths capped at VIDEO_MAX_S. */
+interface OrVideoModel { id?: string; name?: string; created?: number; supported_durations?: number[]; supported_resolutions?: string[]; supported_aspect_ratios?: string[]; supported_sizes?: string[] | null; supported_frame_images?: string[]; generate_audio?: boolean; pricing_skus?: Record<string, string | number> }
+/** OpenRouter's catalogue → the curated models (plus up to three newest Kling models), in menu order, lengths capped at VIDEO_MAX_S. */
 export function parseVideoModels(j: unknown): VideoModelInfo[] {
   const data = ((j as { data?: OrVideoModel[] })?.data || []).filter(x => x && typeof x.id === "string");
-  return VIDEO_MODELS.flatMap(id => {
+  const kling = data.filter(x => (KLING.test(x.id!) || KLING.test(x.name || "")) && !NOT_GENERAL.test(x.id! + " " + (x.name || "")) && !VIDEO_MODELS.includes(x.id!))
+    .sort((a, b) => (b.created || 0) - (a.created || 0)).slice(0, KLING_MAX).map(x => x.id!);
+  const at = VIDEO_MODELS.indexOf("minimax/hailuo-3"), ids = [...VIDEO_MODELS.slice(0, at), ...kling, ...VIDEO_MODELS.slice(at)];
+  return ids.flatMap(id => {
     const x = data.find(e => e.id === id); if (!x) return [];
     const skus = Object.fromEntries(Object.entries(x.pricing_skus || {}).map(([k, v]) => [k, Number(v)]).filter(([, v]) => Number.isFinite(v as number))) as Record<string, number>;
+    const provider = providerOf(id), bare = String(x.name || id).replace(/^[^:]+:\s*/, "");
     const m: VideoModelInfo = {
-      id, name: String(x.name || id).replace(/^([^:]+):\s*/, "$1 "),
-      durations: (x.supported_durations || []).filter(n => Number.isInteger(n) && n > 0 && n <= VIDEO_MAX_S),
+      id, provider, name: bare.length < 4 ? `${provider} ${bare}` : bare, // "MiniMax: H3" stays "MiniMax H3"
+      durations: [...new Set((x.supported_durations || []).filter(n => Number.isInteger(n) && n > 0 && n <= VIDEO_MAX_S))].sort((a, b) => a - b),
       resolutions: [...(x.supported_resolutions || [])].sort((a, b) => resRank(a) - resRank(b)),
       aspects: x.supported_aspect_ratios || [], frames: (x.supported_frame_images || []).filter(f => f === "first_frame" || f === "last_frame"),
-      references: REFERENCE_MODELS.has(id), audio: x.generate_audio === true, skus,
+      references: REFERENCE_MODELS.has(id), audio: x.generate_audio === true, sizes: (x.supported_sizes || []).filter(s => /^\d+x\d+$/.test(s)), skus,
     };
-    return m.durations.length && m.resolutions.length && m.aspects.length && m.resolutions.every(r => usdPerSecond(m, r) != null) ? [m] : [];
+    return m.durations.length && m.resolutions.length && m.aspects.length && m.resolutions.every(r => rateFor(m, r, m.aspects[0]) != null) ? [m] : [];
   });
+}
+/** One line for the model menu: "Up to 15 s · 480p–1080p · start/end frames · sound". */
+export function videoModelBlurb(m: Pick<VideoModelInfo, "durations" | "resolutions" | "frames" | "audio" | "references">) {
+  const d = m.durations, run = d.every((n, i) => i === 0 || n === d[i - 1] + 1);
+  const len = run ? `${d[0] === d[d.length - 1] ? "" : "Up to "}${d[d.length - 1]} s` : `${either(d)} s`;
+  const res = m.resolutions.length > 1 ? `${m.resolutions[0]}–${m.resolutions[m.resolutions.length - 1]}` : m.resolutions[0];
+  return [len, res, m.frames.includes("last_frame") ? "start/end frames" : m.frames.length ? "start frame" : "", m.references ? "reference images" : "", m.audio ? "sound" : ""].filter(Boolean).join(" · ");
 }
 const catalogs = new WeakMap<Deps, { at: number; ok: boolean; list: VideoModelInfo[] }>();
 /** The curated models, read from OpenRouter at most once an hour (a failed read retries after 5 minutes). Wan 3.0 is always there. */
@@ -75,9 +131,9 @@ export async function videoModels(d: Deps): Promise<VideoModelInfo[]> {
   if (!list.some(m => m.id === VIDEO_MODEL)) list.push(WAN);
   catalogs.set(d, { at: now(d), ok, list }); return list;
 }
-/** For the app's menus: everything but the raw prices. */
+/** For the app's menus: everything but prices and raw sizes, plus a one-line summary. */
 export async function videoModelsForApp(d: Deps) {
-  return (await videoModels(d)).map(({ skus: _skus, ...m }) => m);
+  return (await videoModels(d)).map(({ skus: _skus, sizes: _sizes, ...m }) => ({ ...m, blurb: videoModelBlurb(m) }));
 }
 
 type Status = "pending" | "in_progress" | "completed" | "failed" | "cancelled" | "expired";
@@ -101,8 +157,6 @@ async function orJson(d: Deps, url: string, key: string, init: RequestInit = {})
   return j;
 }
 
-/** "a, b or c" */
-const either = (xs: (string | number)[]) => xs.length < 2 ? String(xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}`;
 const IMAGE_URL = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/, IMAGE_MAX_CHARS = 4_200_000; // ≈ 3 MB once decoded
 
 function imageArg(v: unknown, what: string) {
@@ -141,7 +195,7 @@ export async function handleCreateVideo(d: Deps, userId: string, body: unknown) 
   if (!sub?.keyHash) throw new HttpError(409, "Video creation needs an active plan — choose a plan first.");
   await rateLimit(d, userId, "video", VIDEOS_PER_HOUR);
   const k = await orGetKey(d, sub.keyHash);
-  const leftUsd = Math.max(0, (k.limit ?? 0) - k.usage), needUsd = estimateVideoUsd(m, duration, resolution, audio !== false, references.length) ?? Infinity;
+  const leftUsd = Math.max(0, (k.limit ?? 0) - k.usage), needUsd = estimateVideoUsd(m, duration, resolution, aspectRatio, audio !== false, references.length) ?? Infinity;
   const credits = (usd: number) => Math.ceil(usd / USD_PER_CREDIT);
   if (needUsd > leftUsd) {
     const n = (x: number) => x.toLocaleString("en-IN");

@@ -2,23 +2,24 @@
    Videos go through our server (POST /api/video, the customer's plan key stays there); pictures go straight to OpenRouter
    with the plan key, like a chat reply from an image model. What was made is listed in S().creations; the files themselves
    stay in this browser (videostore). */
-import type { Creation } from "../types";
+import type { Creation, RefElement } from "../types";
 import { S, ui, emit, save, toast, uid } from "./state";
 import { API, MODELS, newestOf } from "./catalog";
 import { api, refreshCredits } from "./billing";
-import { imagesIn, multiShotPrompt, nearestLength, VIDEO_WRITER, type Shot } from "./media";
-import { putVideo, putImage } from "./videostore";
+import { imagesIn, multiShotPrompt, nearestLength, pickReferences, referencesBrief, stripMentions, MAX_REFERENCES, VIDEO_WRITER, type Shot } from "./media";
+import { putVideo, putImage, getImage } from "./videostore";
 import { CINEMATIC_PROMPT } from "../skills/cinematic-prompt";
 
 /** A video model as GET /api/video/models describes it (server/videos.ts). */
-export interface VideoModel { id: string; name: string; durations: number[]; resolutions: string[]; aspects: string[]; frames: string[]; references: boolean; audio: boolean }
+export interface VideoModel { id: string; name: string; provider: string; blurb: string; durations: number[]; resolutions: string[]; aspects: string[]; frames: string[]; references: boolean; audio: boolean }
 
 /** What's being written in the composer — kept while switching tabs and pages, not saved. */
 export const draft = {
   prompt: "", multi: false, shots: [{ text: "", seconds: 3 }, { text: "", seconds: 3 }] as Shot[],
   model: "", duration: 5, resolution: "", aspect: "16:9", audio: true,
-  first: "", last: "", refs: [] as string[],
-  imgPrompt: "", imgModel: "", imgAspect: "1:1", imgCount: 1, imgRefs: [] as string[],
+  /** references on the current video / picture (ids in the library) */
+  elements: [] as string[], imgElements: [] as string[],
+  imgPrompt: "", imgModel: "", imgAspect: "1:1", imgCount: 1,
   busy: false, enhancing: false,
 };
 export const tab = () => S().createTab || "video";
@@ -42,10 +43,69 @@ export function pickVideoModel(id?: string) {
   draft.duration = nearestLength(m.durations, draft.duration);
   if (!m.resolutions.includes(draft.resolution)) draft.resolution = m.resolutions.includes("720p") ? "720p" : m.resolutions[0];
   if (!m.aspects.includes(draft.aspect)) draft.aspect = m.aspects[0];
-  if (!m.frames.includes("first_frame")) draft.first = "";
-  if (!m.frames.includes("last_frame")) draft.last = "";
-  if (!m.references) draft.refs = [];
   emit();
+}
+
+/* ---------- references: the library of named characters, locations and props ---------- */
+export const library = () => (S().elements ||= []);
+export const elementsOf = (ids: string[]) => ids.map(id => library().find(e => e.id === id)).filter((e): e is RefElement => !!e);
+/** What the add/edit window is showing (not saved): pictures as data URLs until saved. */
+export const refDlg: { open: boolean; id: string | null; kind: RefElement["kind"]; name: string; desc: string; images: string[]; target: "video" | "image"; describing: boolean } =
+  { open: false, id: null, kind: "character", name: "", desc: "", images: [], target: "video", describing: false };
+export async function openRef(target: "video" | "image", kind: RefElement["kind"], id: string | null = null) {
+  const el = id ? library().find(e => e.id === id) : undefined;
+  Object.assign(refDlg, { open: true, id: el?.id || null, kind: el?.kind || kind, name: el?.name || "", desc: el?.desc || "", images: [], target, describing: false });
+  emit();
+  if (el) { refDlg.images = (await Promise.all(el.images.map(k => getImage(k)))).filter((x): x is string => !!x); emit(); }
+}
+export function closeRef() { refDlg.open = false; emit(); }
+const onDraft = (target: "video" | "image") => (target === "video" ? draft.elements : draft.imgElements);
+export async function saveRef() {
+  const name = refDlg.name.trim();
+  if (!name) { toast("Give it a name, like Mira or Gate hall."); return; }
+  if (!refDlg.images.length && !refDlg.desc.trim()) { toast("Add a picture or a description."); return; }
+  let el = refDlg.id ? library().find(e => e.id === refDlg.id) : undefined;
+  if (!el) { el = { id: uid(), kind: refDlg.kind, name, desc: "", images: [], createdAt: Date.now() }; library().unshift(el); }
+  const keys = refDlg.images.slice(0, 3).map((_, n) => `el:${el!.id}:${n}`);
+  await Promise.all(refDlg.images.slice(0, 3).map((img, n) => putImage(keys[n], img)));
+  Object.assign(el, { kind: refDlg.kind, name, desc: refDlg.desc.trim(), images: keys });
+  const ids = onDraft(refDlg.target); if (!ids.includes(el.id)) ids.push(el.id);
+  refDlg.open = false; save(); emit();
+}
+export function addRef(target: "video" | "image", id: string) { const ids = onDraft(target); if (!ids.includes(id)) { ids.push(id); emit(); } }
+export function dropRef(target: "video" | "image", id: string) { const ids = onDraft(target); const k = ids.indexOf(id); if (k >= 0) { ids.splice(k, 1); emit(); } }
+export function deleteRef(id: string) {
+  S().elements = library().filter(e => e.id !== id); dropRef("video", id); dropRef("image", id);
+  refDlg.open = false; save(); emit();
+}
+/** Describe with AI: one short look at the pictures, so models that can't take pictures still get it right. */
+export async function describeRef() {
+  if (!refDlg.images.length) { toast("Add a picture first."); return; }
+  if (!ready() || refDlg.describing) return;
+  refDlg.describing = true; emit();
+  try {
+    const what = { character: "a character: apparent age, build, face, hair, skin, and exact wardrobe with colours and materials, plus anything distinctive", location: "a location: the kind of place, its layout and fixed features, materials, colours and the light", prop: "a prop: what it is, its shape, size, materials, colours and distinctive marks" }[refDlg.kind];
+    const out = await askClaude(`You write reference descriptions for AI video and image models. Describe ${what}. One or two plain sentences, under 60 words, no names, no preamble — only what is visible.`,
+      [{ type: "text" as const, text: `Describe this ${refDlg.kind}${refDlg.name.trim() ? ` (called ${refDlg.name.trim()})` : ""}.` }, ...refDlg.images.map(url => ({ type: "image_url" as const, image_url: { url } }))], 300);
+    if (out) refDlg.desc = out.replace(/^["']|["']$/g, "");
+    refreshCredits();
+  } catch (e) { toast((e as Error).message); }
+  finally { refDlg.describing = false; emit(); }
+}
+/** The references on a video or picture, ready to send: which pictures (as data URLs) and the words for the prompt. */
+async function referencesFor(ids: string[], prompt: string, maxPictures: number) {
+  const els = elementsOf(ids), { ordered, pictures } = pickReferences(els, prompt, maxPictures);
+  const urls = await Promise.all(pictures.map(p => getImage(p.key)));
+  const sent = pictures.filter((_, k) => !!urls[k]);
+  return { images: urls.filter((u): u is string => !!u), brief: referencesBrief(ordered, sent), clean: stripMentions(prompt, els) };
+}
+/** How the current video model will use the references (for the line under them). */
+export function referenceNote(target: "video" | "image") {
+  const n = onDraft(target).length; if (!n) return "";
+  if (target === "image") return "Their pictures and descriptions go with your prompt.";
+  const m = currentVideoModel(); if (!m) return "";
+  return m.references ? `${m.name} sees ${n > MAX_REFERENCES ? `up to ${MAX_REFERENCES} pictures` : "their pictures"} plus the descriptions.`
+    : `${m.name} can't take reference pictures, so Perri sends their descriptions.`;
 }
 /** Multi Shot: the length is the shots' total, rounded to what the model allows. */
 export function videoPrompt() {
@@ -73,8 +133,9 @@ export function ready(): boolean {
 const orError = async (r: Response) => { try { const j = await r.json(); return j.error?.message || (typeof j.error === "string" ? j.error : ""); } catch { return ""; } };
 const friendly = (status: number, msg: string) => status === 402 ? "Not enough credits left this month — top up on Plans & credits." : msg || `Something went wrong (${status}). Please try again.`;
 
-/** One answer from Claude (Sonnet) on the plan key: enhancing a prompt, planning an episode. */
-export async function askClaude(system: string, user: string, maxTokens = 2500) {
+type Part = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
+/** One answer from Claude (Sonnet) on the plan key: enhancing a prompt, planning an episode, describing a reference. */
+export async function askClaude(system: string, user: string | Part[], maxTokens = 2500) {
   const model = newestOf("anthropic", /sonnet/i)?.id || VIDEO_WRITER;
   const r = await fetch(API + "/chat/completions", { method: "POST", headers: { Authorization: "Bearer " + S().apiKey, "Content-Type": "application/json", "X-Title": "Perri" },
     body: JSON.stringify({ model, max_tokens: maxTokens, messages: [{ role: "system", content: system }, { role: "user", content: user }] }) });
@@ -90,15 +151,17 @@ export function generate() { return tab() === "image" ? generateImages() : tab()
 async function generateVideo() {
   const m = currentVideoModel(), { prompt, seconds } = videoPrompt();
   if (!m) { toast("Video models are still loading — try again in a moment."); void loadVideoModels(); return; }
-  if (prompt.length < 10 && !draft.first) { toast(draft.multi ? "Describe at least one shot." : "Describe your video first."); return; }
+  if (prompt.length < 10) { toast(draft.multi ? "Describe at least one shot." : "Describe your video first."); return; }
   if (!ready() || draft.busy) return;
   draft.busy = true; emit();
   try {
+    // references: pictures only where the model takes them; words always
+    const refs = await referencesFor(draft.elements, prompt, m.references ? MAX_REFERENCES : 0);
+    const full = refs.brief ? `${refs.clean}\n\n${refs.brief}` : refs.clean;
     const r = await api<{ jobId: string; status: string }>("/api/video", {
-      model: m.id, prompt, duration: seconds, resolution: draft.resolution, aspectRatio: draft.aspect,
+      model: m.id, prompt: full, duration: seconds, resolution: draft.resolution, aspectRatio: draft.aspect,
       ...(m.audio ? { generateAudio: draft.audio } : {}),
-      ...(draft.first ? { firstFrame: draft.first } : {}), ...(draft.last ? { lastFrame: draft.last } : {}),
-      ...(draft.refs.length ? { references: draft.refs } : {}),
+      ...(refs.images.length ? { references: refs.images } : {}),
     });
     const c: Creation = { id: uid(), kind: "video", prompt, model: m.id, createdAt: Date.now(), status: r.status === "in_progress" ? "in_progress" : "pending",
       duration: seconds, resolution: draft.resolution, aspectRatio: draft.aspect, audio: m.audio ? draft.audio : undefined, jobId: r.jobId };
@@ -151,8 +214,9 @@ export async function enhance() {
   if (!ready() || draft.enhancing) return;
   draft.enhancing = true; emit();
   try {
-    const brief = `# This request\nRewrite the user's idea as ONE paste-ready prompt for ${m?.name || "the video model"}: ${seconds} seconds, ${draft.aspect}${draft.first ? ", starting from the attached first frame (Image 1)" : ""}${draft.refs.length ? `, with ${draft.refs.length} reference image(s) (Image 1…)` : ""}. Follow the template, but drop the dialogue and lip-sync blocks unless the idea has lines. Reply with the prompt text only: no code fence, no attachment line, no flags or notes.`;
-    const out = (await askClaude(CINEMATIC_PROMPT + "\n\n" + brief, prompt)).replace(/^```\w*\n?|```$/g, "").trim();
+    const refs = await referencesFor(draft.elements, prompt, 0);
+    const brief = `# This request\nRewrite the user's idea as ONE paste-ready prompt for ${m?.name || "the video model"}: ${seconds} seconds, ${draft.aspect}. Follow the template, but drop the dialogue and lip-sync blocks unless the idea has lines.${refs.brief ? " Keep every reference's name exactly as written (Perri adds their pictures and descriptions when it sends the prompt), and write @ before each name the first time it appears." : ""} Reply with the prompt text only: no code fence, no attachment line, no flags or notes.`;
+    const out = (await askClaude(CINEMATIC_PROMPT + "\n\n" + brief, refs.brief ? `${prompt}\n\n${refs.brief}` : prompt)).replace(/^```\w*\n?|```$/g, "").trim();
     if (!out) throw new Error("Couldn't enhance this one — try again.");
     draft.prompt = out; draft.multi = false; // the shots are now inside one timecoded prompt
     if (m && draft.duration !== seconds) draft.duration = nearestLength(m.durations, seconds);
@@ -170,7 +234,9 @@ async function generateImages() {
   draft.busy = true; emit();
   const c: Creation = { id: uid(), kind: "image", prompt, model: m.id, createdAt: Date.now(), status: "pending", aspectRatio: draft.imgAspect, count: 0 };
   creations().unshift(c); save(); emit();
-  const content = draft.imgRefs.length ? [{ type: "text", text: prompt }, ...draft.imgRefs.map(url => ({ type: "image_url", image_url: { url } }))] : prompt;
+  const refs = await referencesFor(draft.imgElements, prompt, 4);
+  const text = refs.brief ? `${refs.clean}\n\n${refs.brief}` : refs.clean;
+  const content = refs.images.length ? [{ type: "text", text }, ...refs.images.map(url => ({ type: "image_url", image_url: { url } }))] : text;
   const one = async () => {
     const r = await fetch(API + "/chat/completions", { method: "POST", headers: { Authorization: "Bearer " + S().apiKey, "Content-Type": "application/json", "X-Title": "Perri" },
       body: JSON.stringify({ model: m.id, modalities: ["image", "text"], image_config: { aspect_ratio: draft.imgAspect }, messages: [{ role: "user", content }] }) });
@@ -198,8 +264,11 @@ export function reuse(c: Creation) {
   else { draft.multi = false; draft.prompt = c.prompt; pickVideoModel(c.model); if (c.duration) draft.duration = c.duration; if (c.resolution) draft.resolution = c.resolution; if (c.aspectRatio) draft.aspect = c.aspectRatio; pickVideoModel(c.model); }
   emit(); window.scrollTo?.({ top: 0, behavior: "smooth" });
 }
-/** A created picture becomes the first frame of a new video. */
-export function toFirstFrame(dataUrl: string) {
-  setTab("video"); draft.first = dataUrl; draft.refs = []; pickVideoModel(currentVideoModel()?.frames.includes("first_frame") ? draft.model : videoModels.list.find(m => m.frames.includes("first_frame"))?.id);
-  toast("Added as the first frame of a new video.");
+/** "Make a video" from a created picture: it joins the library as a reference and goes on the next video. */
+export async function toVideoReference(dataUrl: string, prompt: string) {
+  const el: RefElement = { id: uid(), kind: "prop", name: `Picture ${library().length + 1}`, desc: prompt.trim().slice(0, 200), images: [], createdAt: Date.now() };
+  el.images = [`el:${el.id}:0`]; await putImage(el.images[0], dataUrl);
+  library().unshift(el); if (!draft.elements.includes(el.id)) draft.elements.push(el.id);
+  setTab("video"); save(); emit();
+  toast(`Added to your video as a reference, “${el.name}” — rename it or change its type by clicking it.`);
 }

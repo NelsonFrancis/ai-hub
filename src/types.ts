@@ -73,7 +73,11 @@ export interface AppState {
   creations?: Creation[];
   /** Seamless Episode workflow (lib/episode.ts) */
   episodes?: Episode[];
+  /** Create page reference library: named characters, locations and props (pictures live in videostore) */
+  elements?: RefElement[];
 }
+/** A reusable reference. images: keys of its pictures in the media store ("el:<id>:<n>"). */
+export interface RefElement { id: string; kind: "character" | "location" | "prop"; name: string; desc: string; images: string[]; createdAt: number }
 /** One render of an episode clip. */
 export interface EpisodeTake { jobId?: string; status: "pending" | "in_progress" | "completed" | "failed"; prompt: string; fromFrame: boolean; createdAt: number; estCredits?: number; error?: string }
 /** The review of the seam from a clip into the next one. checks: one mark per SEAM_CHECKS item. */

@@ -10,6 +10,7 @@ import { getVideo } from "../lib/videostore";
 import { seamState, SEAM_CHECKS, clock, type SeamState } from "../lib/media";
 import { rulesFor } from "../lib/blocking";
 import { BlockingPanel } from "./blocking";
+import { Menu, Pick, videoModelItems } from "./menu";
 
 const SEAM_COLOR: Record<SeamState, string> = { pass: "#3DD68C", flag: "#F2A93B", scene: "#9B7BFF", pending: "#4A5263" };
 const SEAM_TEXT: Record<SeamState, string> = { pass: "Passed", flag: "Flagged", scene: "Scene cut", pending: "Pending" };
@@ -67,10 +68,10 @@ function Planner({ e }: { e: Episode }) {
       <textarea id="epScript" className="ep-script" rows={5} placeholder="Paste the episode script — scenes, action, dialogue — or describe the story in a few sentences." value={e.script} onChange={ev => set(() => { e.script = ev.target.value; })} />
       <div className="cr-bar">
         {m ? <>
-          <label className="cr-pick"><span className="sr">Model</span><select aria-label="Model" value={m.id} onChange={ev => E.setEpisodeModel(e, ev.target.value)}>{videoModels.list.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
-          <label className="cr-pick"><span className="sr">Quality</span><select aria-label="Quality" value={e.resolution} onChange={ev => set(() => { e.resolution = ev.target.value; })}>{m.resolutions.map(r => <option key={r}>{r}</option>)}</select></label>
-          <label className="cr-pick"><span className="sr">Shape</span><select aria-label="Shape" value={e.aspect} onChange={ev => set(() => { e.aspect = ev.target.value; })}>{m.aspects.map(r => <option key={r}>{r}</option>)}</select></label>
-          <label className="cr-pick"><span className="sr">Clip length</span><select aria-label="Clip length" value={e.seconds} onChange={ev => set(() => { e.seconds = +ev.target.value; })}>{m.durations.map(n => <option key={n} value={n}>{n} sec clips</option>)}</select></label>
+          <Menu label="Model" value={m.id} items={videoModelItems(videoModels.list)} onChange={id => E.setEpisodeModel(e, id)} wide />
+          <Pick label="Quality" value={e.resolution} options={m.resolutions} onChange={v => set(() => { e.resolution = v; })} />
+          <Pick label="Shape" value={e.aspect} options={m.aspects} onChange={v => set(() => { e.aspect = v; })} shapes />
+          <Pick label="Clip length" value={e.seconds} options={m.durations} fmt={n => `${n} sec clips`} onChange={v => set(() => { e.seconds = v; })} />
         </> : <span className="cr-pick ro">{videoModels.state === "error" ? "Couldn't load video models" : "Loading models…"}</span>}
         <span className="spacer" />
         <button type="button" className="btn primary" id="epPlan" disabled={busy || running} onClick={() => void E.planClips(e)}>{busy ? "Planning…" : e.clips.length ? "Plan again" : "Plan clips"}</button>

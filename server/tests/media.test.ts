@@ -1,7 +1,7 @@
 /* Created images in OpenRouter replies, and telling "make me a picture / a video" from other messages. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { imagesIn, mediaRequest, multiShotPrompt, nearestLength, parseClipPlan, chainPrompt, seamState, clock, SEAM_CHECKS } from "../../src/lib/media";
+import { imagesIn, mediaRequest, multiShotPrompt, nearestLength, parseClipPlan, chainPrompt, seamState, clock, SEAM_CHECKS, pickReferences, referencesBrief, stripMentions } from "../../src/lib/media";
 
 const PNG = "data:image/png;base64,iVBORw0KGgo=";
 
@@ -50,4 +50,21 @@ test("episode: chained prompts carry the handoff on; seams read as scene cut, pe
   assert.equal(seamState({ sceneCut: false }, { status: "flagged" }, true), "flag");
   assert.equal(seamState({ sceneCut: false }, { status: "pending" }, true), "pending");
   assert.equal(clock(205), "3:25"); assert.equal(SEAM_CHECKS.length, 9);
+});
+
+test("references: @mentioned first, at most four pictures, one per reference before anyone's second", () => {
+  const mira = { id: "m", kind: "character" as const, name: "Mira", desc: "28, short black hair, grey wool coat.", images: ["el:m:0", "el:m:1"] };
+  const gate = { id: "g", kind: "location" as const, name: "Gate hall", desc: "stone hall, iron gate", images: ["el:g:0"] };
+  const torch = { id: "t", kind: "prop" as const, name: "Iron torch", desc: "", images: ["el:t:0", "el:t:1"] };
+  const kade = { id: "k", kind: "character" as const, name: "Kade", desc: "35, stubble", images: ["el:k:0"] };
+  const r = pickReferences([mira, gate, torch, kade], "@Gate hall at night, then @Mira lifts the @Iron torch", 4);
+  assert.deepEqual(r.ordered.map(x => x.id), ["g", "m", "t", "k"]);
+  assert.deepEqual(r.pictures.map(p => p.key), ["el:g:0", "el:m:0", "el:t:0", "el:k:0"]);
+  assert.deepEqual(pickReferences([mira, torch], "", 4).pictures.map(p => p.key), ["el:m:0", "el:t:0", "el:m:1", "el:t:1"]);
+  assert.equal(pickReferences([mira, gate], "x", 0).pictures.length, 0, "a model that takes no pictures");
+  assert.equal(referencesBrief(r.ordered.slice(0, 3), r.pictures.slice(0, 3)),
+    "References — keep them exactly as described and pictured:\n- Image 1 = Gate hall (location): stone hall, iron gate\n- Image 2 = Mira (character): 28, short black hair, grey wool coat\n- Image 3 = Iron torch (prop)");
+  assert.equal(referencesBrief([mira], []), "References — keep them exactly as described:\n- Mira (character): 28, short black hair, grey wool coat");
+  assert.equal(referencesBrief([], []), "");
+  assert.equal(stripMentions("@Mira meets @mira's friend at @Gate hall; email a@Miranda.com", [mira, gate]), "Mira meets mira's friend at Gate hall; email a@Miranda.com");
 });

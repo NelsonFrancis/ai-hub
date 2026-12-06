@@ -111,3 +111,32 @@ export const SEAM_CHECKS = ["Same characters present, nothing extra", "Positions
   "Camera stays on the same side of the action line", "Faces match the character", "Dialogue verbatim, no narration audio"];
 /** "3:25" */
 export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+
+/* ---------- Create page references: named characters, locations and props ---------- */
+export interface RefLike { id: string; kind: "character" | "location" | "prop"; name: string; desc: string; images: string[] }
+const reEsc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const mentionAt = (prompt: string, name: string) => { const m = new RegExp(`@${reEsc(name.trim())}(?![\\w-])`, "i").exec(prompt); return m ? m.index : -1; };
+/** Which references go along, in order — the ones @mentioned in the prompt first (in the order they're mentioned), then
+    the rest — and which of their pictures are sent (at most `max`, one per reference before anyone's second picture). */
+export function pickReferences<T extends RefLike>(refs: T[], prompt: string, max: number) {
+  const named = refs.filter(r => r.name.trim());
+  const at = new Map(named.map(r => [r.id, mentionAt(prompt, r.name)]));
+  const ordered = [...refs.filter(r => (at.get(r.id) ?? -1) >= 0).sort((a, b) => at.get(a.id)! - at.get(b.id)!), ...refs.filter(r => (at.get(r.id) ?? -1) < 0)];
+  const pictures: { ref: T; key: string }[] = [];
+  for (let round = 0; pictures.length < max && ordered.some(r => r.images.length > round); round++)
+    for (const r of ordered) if (r.images[round] && pictures.length < max) pictures.push({ ref: r, key: r.images[round] });
+  return { ordered, pictures };
+}
+/** The words that go with the prompt, so every model keeps each reference the same (pictures numbered as sent). */
+export function referencesBrief(ordered: RefLike[], pictures: { ref: RefLike }[]) {
+  if (!ordered.length) return "";
+  const lines = ordered.map(r => {
+    const nums = pictures.map((p, k) => (p.ref.id === r.id ? k + 1 : 0)).filter(Boolean);
+    const who = `${r.name.trim() || "Unnamed reference"} (${r.kind})`;
+    return `- ${nums.length ? `${nums.map(n => `Image ${n}`).join(" & ")} = ` : ""}${who}${r.desc.trim() ? `: ${r.desc.trim().replace(/\.$/, "")}` : ""}`;
+  });
+  return `References — keep them exactly as described${pictures.length ? " and pictured" : ""}:\n${lines.join("\n")}`;
+}
+/** "@Mira walks in" → "Mira walks in" for the references that are on this video. */
+export const stripMentions = (prompt: string, refs: RefLike[]) =>
+  refs.filter(r => r.name.trim()).reduce((p, r) => p.replace(new RegExp(`@(${reEsc(r.name.trim())})(?![\\w-])`, "gi"), "$1"), prompt);
