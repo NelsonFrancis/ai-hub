@@ -171,7 +171,7 @@ export function AppearanceDialog() {
             onClick={() => { A.selectPalette(p.id); setStatus(`${p.name} saved. Your choice applies everywhere.`); }}>
             <span className="mini-preview" aria-hidden="true"><span className="mini-side"><i /><i /><i /><i /></span><span className="mini-main"><b /><i /><span className="mini-boxes"><i /><i /><i /></span><span className="mini-compose" /></span></span>
             <span className="name">{p.name}<span className="check">{S.palette === p.id ? "✓" : ""}</span></span><span className="desc">{p.desc}</span></button>); })}
-        <div className="selection-note"><b>Our pick: Deep Indigo</b><span>An indigo accent for a clear, focused workspace. Prefer a pastel? Try Mint Sage.</span></div>
+        <div className="selection-note"><b>Our pick: Perri Blue</b><span>The Perri logo blue, for a clear, focused workspace. Prefer a pastel? Try Mint Sage.</span></div>
       </div>
       <div className="appearance-foot"><span id="appearanceStatus" role="status">{status}</span><button className="btn primary" data-close onClick={closeAll("appearance")}>Done</button></div>
     </div></Dialog>);

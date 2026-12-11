@@ -11,7 +11,7 @@ import { AccountButton } from "./account";
 /* ---------------- sidebar ---------------- */
 export function Sidebar() {
   const { S, ui: u } = useStore();
-  const palette = PALETTES.find(p => p.id === S.palette)?.name || "Deep Indigo";
+  const palette = PALETTES.find(p => p.id === S.palette)?.name || "Perri Blue";
   const mobile = typeof matchMedia !== "undefined" && matchMedia("(max-width:860px)").matches;
   return (
     <aside id="side" aria-label="Sidebar" className={u.sideOpen ? "open" : ""} {...(mobile && !u.sideOpen ? { inert: "" as unknown as boolean } : {})}>

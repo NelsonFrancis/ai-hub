@@ -116,7 +116,7 @@ export async function buy(packageId: string, name: string, email: string, phone:
     const Razorpay = await loadCheckout();
     const rzp = new Razorpay({
       key: sub.keyId, subscription_id: sub.subscriptionId, name: "Perri", image: new URL("logo.png", location.href).href, description: `${sub.packageName} plan · ${fmtPrice(sub.price, sub.currency)}/month`,
-      prefill: { name, email: ui.account.user?.email || email, contact: phone }, theme: { color: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#3F51B5" },
+      prefill: { name, email: ui.account.user?.email || email, contact: phone }, theme: { color: getComputedStyle(document.documentElement).getPropertyValue("--accent-fill").trim() || "#0E62F7" },
       modal: { ondismiss: () => { ui.buying = false; ui.dlg.buy = { packageId, replaces }; emit(); } }, // closed without paying: bring the form back (nothing was cancelled)
       handler: async (resp: RzpResponse) => {
         try {
@@ -150,7 +150,7 @@ export async function buyTopup(packId: string, currency: Currency = currentCurre
     const rzp = new Razorpay({
       key: o.keyId, order_id: o.orderId, amount: Math.round(o.amount * 100), currency: o.currency, name: "Perri", image: new URL("logo.png", location.href).href,
       description: `${credits} credits top-up · ${fmtPrice(o.amount, o.currency)}`,
-      prefill: { name: ui.account.user?.name || "", email: ui.account.user?.email || "" }, theme: { color: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#3F51B5" },
+      prefill: { name: ui.account.user?.name || "", email: ui.account.user?.email || "" }, theme: { color: getComputedStyle(document.documentElement).getPropertyValue("--accent-fill").trim() || "#0E62F7" },
       modal: { ondismiss: () => { ui.topupBusy = undefined; emit(); } },
       handler: async (resp: RzpResponse) => {
         try {

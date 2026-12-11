@@ -282,22 +282,22 @@ export const MODES: Mode[] = [
 export const PALETTES: Palette[] = [
  {
   "id": "sand",
-  "name": "Deep Indigo",
-  "desc": "Cool, focused, creative",
-  "accent": "#3F51B5",
+  "name": "Perri Blue",
+  "desc": "Perri's own blue — clear and focused",
+  "accent": "#0E62F7",
   "light": [
    "#FAF8F5",
    "#F2EEE8",
    "#E5DFD6",
    "#FFFFFF",
-   "#3F51B5"
+   "#0E62F7"
   ],
   "dark": [
    "#191817",
    "#151412",
    "#3C3731",
    "#22211F",
-   "#B3C0FF"
+   "#6EA2FF"
   ]
  },
  {
