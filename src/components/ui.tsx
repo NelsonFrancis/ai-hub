@@ -39,6 +39,8 @@ const PATHS = {
   image: <><rect x="3" y="4" width="18" height="16" rx="3" /><circle cx="9" cy="10" r="2" /><path d="m21 16-5-5-9 9" /></>,
   film: <><rect x="3" y="5" width="18" height="14" rx="3" /><path d="m10 9 5 3-5 3z" /></>,
   play: <path d="M8 5v14l11-7z" />,
+  folder: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />,
+  clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
   mute: <path d="M11 5 6 9H3v6h3l5 4zM16 9l5 6M21 9l-5 6" />,
   wand: <><path d="m4 20 11-11M14 4v2M19 9h2M18 6l1.5-1.5M14 10l1 1" /><path d="M17 13l.6 1.4L19 15l-1.4.6L17 17l-.6-1.4L15 15l1.4-.6z" /></>,
 } as const;

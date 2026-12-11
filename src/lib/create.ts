@@ -9,9 +9,12 @@ import { api, refreshCredits } from "./billing";
 import { imagesIn, multiShotPrompt, nearestLength, pickReferences, referencesBrief, stripMentions, MAX_REFERENCES, VIDEO_WRITER, type Shot } from "./media";
 import { putVideo, putImage, getImage } from "./videostore";
 import { CINEMATIC_PROMPT } from "../skills/cinematic-prompt";
+import { styleLines, withStyle, type StylePicks } from "./styles";
+import { USD_PER_CREDIT } from "../../server/pricing";
 
 /** A video model as GET /api/video/models describes it (server/videos.ts). */
-export interface VideoModel { id: string; name: string; provider: string; blurb: string; durations: number[]; resolutions: string[]; aspects: string[]; frames: string[]; references: boolean; audio: boolean }
+export interface VideoModel { id: string; name: string; provider: string; blurb: string; durations: number[]; resolutions: string[]; aspects: string[]; frames: string[]; references: boolean; audio: boolean;
+  /** USD a second by "quality|shape|sound" (1/0), and per reference picture — for the cost on Generate */ rates?: Record<string, number>; refUsd?: number }
 
 /** What's being written in the composer — kept while switching tabs and pages, not saved. */
 export const draft = {
@@ -20,6 +23,8 @@ export const draft = {
   /** references on the current video / picture (ids in the library) */
   elements: [] as string[], imgElements: [] as string[],
   imgPrompt: "", imgModel: "", imgAspect: "1:1", imgCount: 1,
+  /** style tiles (Auto when unset) and how many videos one Generate makes */
+  style: {} as StylePicks, imgStyle: {} as StylePicks, count: 1,
   busy: false, enhancing: false,
 };
 export const tab = () => S().createTab || "video";
@@ -113,6 +118,16 @@ export function videoPrompt() {
   const r = multiShotPrompt(draft.shots), m = currentVideoModel();
   return { prompt: r.prompt, seconds: m ? nearestLength(m.durations, r.seconds) : r.seconds };
 }
+/** About how many credits Generate will use: each video's estimate (the server's rates) × how many. Null when the
+    model can't be priced up front. Reference pictures count only where the model takes them. */
+export function videoCredits(): number | null {
+  const m = currentVideoModel(); if (!m?.rates) return null;
+  const rate = m.rates[`${draft.resolution}|${draft.aspect}|${m.audio && draft.audio ? 1 : 0}`] ?? m.rates[`${draft.resolution}|${draft.aspect}|1`];
+  if (rate == null) return null;
+  const pictures = m.references ? Math.min(MAX_REFERENCES, elementsOf(draft.elements).reduce((n, e) => n + e.images.length, 0)) : 0;
+  const usd = videoPrompt().seconds * rate + pictures * (m.refUsd || 0);
+  return Math.ceil(usd / USD_PER_CREDIT) * draft.count;
+}
 
 /* ---------- image models ---------- */
 /** Models that draw pictures, Google's (Nano Banana) first, newest first. */
@@ -144,6 +159,10 @@ export async function askClaude(system: string, user: string | Part[], maxTokens
   return (j.choices?.[0]?.message?.content || "").trim();
 }
 
+/** What's sent: the prompt, then the style lines, then the references brief — all within the server's 4000 characters. */
+const composePrompt = (prompt: string, style: string, brief: string) =>
+  brief ? `${withStyle(prompt, style, Math.max(400, 4000 - brief.length - 2))}\n\n${brief}` : withStyle(prompt, style);
+
 /** Generate whatever the open tab is set up for (also called again after signing in). */
 export function generate() { return tab() === "image" ? generateImages() : tab() === "video" ? generateVideo() : undefined; }
 
@@ -157,16 +176,24 @@ async function generateVideo() {
   try {
     // references: pictures only where the model takes them; words always
     const refs = await referencesFor(draft.elements, prompt, m.references ? MAX_REFERENCES : 0);
-    const full = refs.brief ? `${refs.clean}\n\n${refs.brief}` : refs.clean;
-    const r = await api<{ jobId: string; status: string }>("/api/video", {
-      model: m.id, prompt: full, duration: seconds, resolution: draft.resolution, aspectRatio: draft.aspect,
-      ...(m.audio ? { generateAudio: draft.audio } : {}),
-      ...(refs.images.length ? { references: refs.images } : {}),
-    });
-    const c: Creation = { id: uid(), kind: "video", prompt, model: m.id, createdAt: Date.now(), status: r.status === "in_progress" ? "in_progress" : "pending",
-      duration: seconds, resolution: draft.resolution, aspectRatio: draft.aspect, audio: m.audio ? draft.audio : undefined, jobId: r.jobId };
-    creations().unshift(c); save(); toast("Your video is on its way — it takes a minute or two.");
-    void follow(c.id);
+    const full = composePrompt(refs.clean, styleLines(draft.style, "video"), refs.brief);
+    const want = Math.min(4, Math.max(1, draft.count));
+    let started = 0, error = "";
+    for (let k = 0; k < want; k++) { // one render each; the server checks credits for every one
+      try {
+        const r = await api<{ jobId: string; status: string }>("/api/video", {
+          model: m.id, prompt: full, duration: seconds, resolution: draft.resolution, aspectRatio: draft.aspect,
+          ...(m.audio ? { generateAudio: draft.audio } : {}),
+          ...(refs.images.length ? { references: refs.images } : {}),
+        });
+        const c: Creation = { id: uid(), kind: "video", prompt, model: m.id, createdAt: Date.now(), status: r.status === "in_progress" ? "in_progress" : "pending",
+          duration: seconds, resolution: draft.resolution, aspectRatio: draft.aspect, audio: m.audio ? draft.audio : undefined, jobId: r.jobId };
+        creations().unshift(c); save(); emit(); started++;
+        void follow(c.id);
+      } catch (e) { error = (e as Error).message; break; }
+    }
+    if (started === want) toast(want > 1 ? `Your ${want} videos are on their way — they take a minute or two.` : "Your video is on its way — it takes a minute or two.");
+    else toast(started ? `Started ${started} of ${want} — ${error}` : error);
   } catch (e) { toast((e as Error).message); }
   finally { draft.busy = false; emit(); }
 }
@@ -216,7 +243,9 @@ export async function enhance() {
   try {
     const refs = await referencesFor(draft.elements, prompt, 0);
     const brief = `# This request\nRewrite the user's idea as ONE paste-ready prompt for ${m?.name || "the video model"}: ${seconds} seconds, ${draft.aspect}. Follow the template, but drop the dialogue and lip-sync blocks unless the idea has lines.${refs.brief ? " Keep every reference's name exactly as written (Perri adds their pictures and descriptions when it sends the prompt), and write @ before each name the first time it appears." : ""} Reply with the prompt text only: no code fence, no attachment line, no flags or notes.`;
-    const out = (await askClaude(CINEMATIC_PROMPT + "\n\n" + brief, refs.brief ? `${prompt}\n\n${refs.brief}` : prompt)).replace(/^```\w*\n?|```$/g, "").trim();
+    const style = styleLines(draft.style, "video");
+    const ask = [prompt, style && `Chosen style — follow it in the prompt:\n${style}`, refs.brief].filter(Boolean).join("\n\n");
+    const out = (await askClaude(CINEMATIC_PROMPT + "\n\n" + brief, ask)).replace(/^```\w*\n?|```$/g, "").trim();
     if (!out) throw new Error("Couldn't enhance this one — try again.");
     draft.prompt = out; draft.multi = false; // the shots are now inside one timecoded prompt
     if (m && draft.duration !== seconds) draft.duration = nearestLength(m.durations, seconds);
@@ -235,7 +264,7 @@ async function generateImages() {
   const c: Creation = { id: uid(), kind: "image", prompt, model: m.id, createdAt: Date.now(), status: "pending", aspectRatio: draft.imgAspect, count: 0 };
   creations().unshift(c); save(); emit();
   const refs = await referencesFor(draft.imgElements, prompt, 4);
-  const text = refs.brief ? `${refs.clean}\n\n${refs.brief}` : refs.clean;
+  const text = composePrompt(refs.clean, styleLines(draft.imgStyle, "image"), refs.brief);
   const content = refs.images.length ? [{ type: "text", text }, ...refs.images.map(url => ({ type: "image_url", image_url: { url } }))] : text;
   const one = async () => {
     const r = await fetch(API + "/chat/completions", { method: "POST", headers: { Authorization: "Bearer " + S().apiKey, "Content-Type": "application/json", "X-Title": "Perri" },

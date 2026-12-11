@@ -131,9 +131,18 @@ export async function videoModels(d: Deps): Promise<VideoModelInfo[]> {
   if (!list.some(m => m.id === VIDEO_MODEL)) list.push(WAN);
   catalogs.set(d, { at: now(d), ok, list }); return list;
 }
-/** For the app's menus: everything but prices and raw sizes, plus a one-line summary. */
+/** Every quality × shape × sound rate (USD a second, key "1080p|16:9|1"), so the app can show what a clip will cost —
+    the same numbers handleCreateVideo checks against. */
+export function videoRates(m: VideoModelInfo) {
+  const rates: Record<string, number> = {};
+  for (const r of m.resolutions) for (const a of m.aspects) for (const s of m.audio ? [1, 0] : [1]) {
+    const v = rateFor(m, r, a, s === 1); if (v != null) rates[`${r}|${a}|${s}`] = Math.round(v * 1e6) / 1e6;
+  }
+  return rates;
+}
+/** For the app's menus: everything but raw prices and sizes, plus a one-line summary and the rates for the cost estimate. */
 export async function videoModelsForApp(d: Deps) {
-  return (await videoModels(d)).map(({ skus: _skus, sizes: _sizes, ...m }) => ({ ...m, blurb: videoModelBlurb(m) }));
+  return (await videoModels(d)).map(m => { const { skus, sizes: _sizes, ...rest } = m; return { ...rest, blurb: videoModelBlurb(m), rates: videoRates(m), refUsd: skus.reference_images || 0 }; });
 }
 
 type Status = "pending" | "in_progress" | "completed" | "failed" | "cancelled" | "expired";

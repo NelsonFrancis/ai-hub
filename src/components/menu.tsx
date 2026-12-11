@@ -6,9 +6,10 @@ import type { VideoModel } from "../lib/create";
 
 export interface MenuItem<T> { value: T; label: string; sub?: string; group?: string; icon?: ReactNode; chips?: string[] }
 
-export function Menu<T extends string | number>({ label, value, items: given, onChange, icon, wide, display }: {
+export function Menu<T extends string | number>({ label, value, items: given, onChange, icon, wide, display, tile }: {
   label: string; value: T; items: MenuItem<T>[]; onChange: (v: T) => void; icon?: ReactNode; wide?: boolean;
   /** what the closed button shows (default: the chosen item's label) */ display?: string;
+  /** a style tile: a picture, the label small and the choice in bold, instead of a pill */ tile?: boolean;
 }) {
   const [open, setOpen] = useState(false), [active, setActive] = useState(0), [q, setQ] = useState("");
   const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number; maxH: number; width: number } | null>(null);
@@ -22,7 +23,7 @@ export function Menu<T extends string | number>({ label, value, items: given, on
 
   const place = () => {
     const r = btn.current?.getBoundingClientRect(); if (!r) return;
-    const width = Math.min(innerWidth - 16, Math.max(r.width, wide ? 340 : 190));
+    const width = Math.min(innerWidth - 16, Math.max(r.width, wide ? 340 : tile ? 250 : 190));
     const below = innerHeight - r.bottom - 12, above = r.top - 12, up = below < 280 && above > below;
     setPos({ left: Math.max(8, Math.min(r.left, innerWidth - width - 8)), width, maxH: Math.max(160, Math.min(420, up ? above : below)), ...(up ? { bottom: innerHeight - r.top + 6 } : { top: r.bottom + 6 }) });
   };
@@ -58,10 +59,11 @@ export function Menu<T extends string | number>({ label, value, items: given, on
   let lastGroup: string | undefined;
   return (
     <>
-      <button ref={btn} type="button" className={"cr-pick mn-btn" + (open ? " open" : "")} aria-haspopup="listbox" aria-expanded={open} aria-label={`${label}: ${display ?? current?.label ?? value}`} title={label}
+      <button ref={btn} type="button" className={(tile ? "cr-tilebtn mn-btn" : "cr-pick mn-btn") + (open ? " open" : "")} aria-haspopup="listbox" aria-expanded={open} aria-label={`${label}: ${display ?? current?.label ?? value}`} title={label}
         onClick={() => (open ? close() : show())} onKeyDown={e => { if (!open && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); show(); } }}>
-        {icon}{current?.icon && !icon ? <span className="mn-ico">{current.icon}</span> : null}<span className="mn-val">{display ?? current?.label ?? String(value)}</span>
-        <svg className="mn-chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" /></svg>
+        {tile ? <><span className="ct-thumb">{icon ?? current?.icon}</span><span className="ct-text"><span className="ct-label">{label}</span><span className="ct-val">{display ?? current?.label ?? String(value)}</span></span></>
+          : <>{icon}{current?.icon && !icon ? <span className="mn-ico">{current.icon}</span> : null}<span className="mn-val">{display ?? current?.label ?? String(value)}</span>
+            <svg className="mn-chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" /></svg></>}
       </button>
       {open && pos && <div className={"mn-pop" + (wide ? " wide" : "")} style={{ left: pos.left, top: pos.top, bottom: pos.bottom, width: pos.width, maxHeight: pos.maxH }}>
         <div className="mn-title">{label}</div>

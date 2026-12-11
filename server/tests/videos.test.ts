@@ -226,7 +226,7 @@ test("videos: first/last frames and reference images go to OpenRouter in its own
   await assert.rejects(handleCreateVideo(w.d, u.id, { prompt: PROMPT, model: "google/veo-3.1-fast", duration: 4, resolution: "720p", references: [PNG] }), /doesn't take reference images/);
 });
 
-test("videos: GET /api/video/models answers without sign-in and never sends prices", async () => {
+test("videos: GET /api/video/models answers without sign-in, with per-second rates but no raw price list", async () => {
   const w = world(CATALOG);
   const server = createServer(createApp(w.d, { distDir: "dist", secureCookies: true })).listen(0);
   try {
@@ -236,5 +236,13 @@ test("videos: GET /api/video/models answers without sign-in and never sends pric
     assert.deepEqual(j.models.map(m => m.id), IDS);
     assert.ok(j.models.every(m => !("skus" in m) && !("sizes" in m)));
     assert.equal(j.models[2].provider, "ByteDance"); assert.equal(j.models[2].blurb, "Up to 15 s · 480p–1080p · start/end frames · sound");
+    // the rates give the same estimate the server checks credits against (Seedance: token-billed, depends on the shape)
+    const full = await videoModels(w.d);
+    for (const m of full) for (const r of m.resolutions) for (const a of m.aspects) {
+      const app = j.models.find(x => x.id === m.id) as { rates: Record<string, number>; refUsd: number };
+      assert.ok(Math.abs(5 * app.rates[`${r}|${a}|1`] - estimateVideoUsd(m, 5, r, a, true)!) < 1e-3, `${m.id} ${r} ${a}`);
+    }
+    const seed = j.models.find(x => x.id === "bytedance/seedance-2.5") as { rates: Record<string, number> };
+    assert.notEqual(seed.rates["1080p|16:9|1"], seed.rates["1080p|1:1|1"]);
   } finally { server.close(); }
 });
