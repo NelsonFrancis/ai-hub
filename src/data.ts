@@ -297,7 +297,7 @@ export const PALETTES: Palette[] = [
    "#151412",
    "#3C3731",
    "#22211F",
-   "#6EA2FF"
+   "#0E62F7"
   ]
  },
  {
