@@ -506,6 +506,7 @@ dialog{max-height:100dvh}.sheet{padding:25px;max-width:630px;max-height:90dvh;bo
 .localbox li{margin:6px 0}
 .localbox code{font:12.5px var(--mono);background:var(--soft);padding:2px 6px;border-radius:6px;user-select:all}
 .offline-badge{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;color:var(--c-local);background:color-mix(in srgb,var(--c-local) 12%,transparent);border-radius:999px;padding:1px 8px}
+.localbox.accent{background:color-mix(in srgb,var(--accent) 5%,var(--panel))}.localbox.accent .offline-badge{color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
 
 
 /* ===== Offline AI setup guide ===== */

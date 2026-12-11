@@ -80,7 +80,7 @@ function InviteFriends() {
   const copy = () => { if (r) navigator.clipboard.writeText(r.link).then(() => toast("Invite link copied"), () => toast("Couldn't copy — select the link and copy it")); };
   const stats = r ? [`${r.joined} ${r.joined === 1 ? "friend" : "friends"} joined`, `${r.bought} bought a plan`, `${n(r.earned)} credits earned`, ...(r.banked ? [`${n(r.banked)} waiting for your first plan`] : [])].join(" · ") : "";
   return (
-    <div className="localbox" id="inviteBox"><h3>🎁 Invite friends <span className="offline-badge">+{n(r?.credits ?? 10000)} credits each</span></h3>
+    <div className="localbox accent" id="inviteBox"><h3>🎁 Invite friends <span className="offline-badge">+{n(r?.credits ?? 10000)} credits each</span></h3>
       <p className="lead" style={{ margin: "4px 0" }}>When a friend signs up with your link and buys a plan, you both get {n(r?.credits ?? 10000)} bonus credits. They count toward that month's allowance.</p>
       <div className="invite-link"><input readOnly aria-label="Your invite link" value={r?.link ?? "Loading…"} onFocus={e => e.currentTarget.select()} />
         <button type="button" className="btn" id="inviteCopy" disabled={!r} onClick={copy}>Copy</button></div>
@@ -100,7 +100,7 @@ export function AccountDialog() {
       {user && <div className="sheet">
         <h2 id="accountTitle">Your account</h2>
         <p className="lead">{user.name ? <><b>{user.name}</b> · </> : null}{user.email}{user.google ? " · Google" : ""}</p>
-        <div className="localbox"><h3>⟳ Sync <span className="offline-badge">{syncLine(u.sync) || "On"}</span></h3>
+        <div className="localbox accent"><h3>⟳ Sync <span className="offline-badge">{syncLine(u.sync) || "On"}</span></h3>
           <p className="lead" style={{ margin: "4px 0" }}>Chats, skills and appearance sync to every device you sign in on. Your plan key, local-AI settings and files over 1 MB stay on this device.</p>
           <div className="row" style={{ gap: 8 }}><button type="button" className="btn" disabled={u.sync.state === "syncing"} onClick={syncNowManual}>Sync now</button></div></div>
         <InviteFriends />
