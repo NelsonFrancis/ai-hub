@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { PALETTES, SECTORS, MODES } from "../data";
+import { SECTORS, MODES } from "../data";
 import { useStore, ui, emit, chat, store } from "../lib/state";
 import { resolve, MODELS, MODEL_MAP, LOCAL, LABS, labOf, newestOf, modeOf, sectorOf } from "../lib/catalog";
 import { pickPopular } from "../lib/popular";
@@ -145,7 +145,6 @@ export function SettingsDialog() {
         <button type="button" className="btn primary" id="openGuide" style={{ marginTop: 8 }} onClick={() => { ui.dlg.guide = true; emit(); }}>📋 Step-by-step setup guide — space &amp; requirements</button>
       </div>
       <button type="button" className="settings-appearance" id="shareApp" onClick={A.shareApp}><span aria-hidden="true" style={{ fontSize: 18 }}>💬</span><span>Share Perri on WhatsApp</span><span aria-hidden="true">↗</span></button>
-      <button type="button" className="settings-appearance" id="settingsAppearance" onClick={() => { ui.dlg.appearance = true; emit(); }}><span className="colour-orbit" aria-hidden="true" /><span>Colours &amp; appearance</span><span aria-hidden="true">↗</span></button>
       <div className="f"><label htmlFor="voiceLang">Voice typing language</label><select id="voiceLang" value={voice} onChange={e => setVoice(e.target.value)}><option value="en-IN">English (India)</option><option value="hi-IN">Hindi</option><option value="en-US">English (US)</option><option value="mr-IN">Marathi</option></select></div>
       <div className="f"><label htmlFor="sysExtra">Instructions for every AI (optional)</label><textarea id="sysExtra" rows={3} placeholder="e.g. Be concise. Use Indian number formats. Reply in English unless I write in Hindi." value={sys} onChange={e => setSys(e.target.value)} /></div>
       <div className="row" style={{ marginBottom: 12 }}>
@@ -153,27 +152,6 @@ export function SettingsDialog() {
         <label className="btn" style={{ cursor: "pointer" }}>Restore backup<input type="file" id="restoreIn" ref={restoreRef} accept=".json" hidden onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; if (f) A.restore(f); }} /></label>
         <button className="btn danger" id="wipeBtn" onClick={A.wipe}>Delete all data</button></div>
       <div className="row"><span style={{ flex: 1 }} /><button className="btn" data-close onClick={closeAll("settings")}>Cancel</button><button className="btn primary" id="saveSet" onClick={() => A.saveSettings(sys, voice)}>Save settings</button></div>
-    </div></Dialog>);
-}
-
-/* ---------------- appearance ---------------- */
-export function AppearanceDialog() {
-  const { S, ui: u } = useStore(); const mode = (document.documentElement.dataset.theme || "light") as "light" | "dark";
-  const [status, setStatus] = useState("Your choice saves automatically.");
-  return (
-    <Dialog id="appearanceDlg" open={!!u.dlg.appearance} onClose={closeAll("appearance")} labelledBy="appearanceTitle"><div className="sheet appearance-sheet">
-      <div className="dialog-heading"><div><h2 id="appearanceTitle">Make yourself at home.</h2><p className="lead">A colour for your mood. A workspace that feels like you.</p></div><button className="tbtn" data-close aria-label="Close appearance" onClick={closeAll("appearance")}>✕</button></div>
-      <div className="appearance-section"><span><b>Appearance</b><small>Follow your device or choose a mode.</small></span>
-        <div className="seg" id="themeSeg" role="group" aria-label="Appearance mode">{(["system", "light", "dark"] as const).map(t => <button key={t} data-theme={t} aria-pressed={S.theme === t} onClick={() => A.setTheme(t)}>{t[0].toUpperCase() + t.slice(1)}</button>)}</div></div>
-      <div className="theme-grid" id="themeGrid" role="group" aria-label="Colour palette">
-        {PALETTES.map(p => { const [bg, side, line, panel, accent] = p[mode]; return (
-          <button key={p.id} className="theme-card" data-palette-choice={p.id} aria-pressed={S.palette === p.id} style={{ ["--preview-bg" as string]: bg, ["--preview-side" as string]: side, ["--preview-line" as string]: line, ["--preview-panel" as string]: panel, ["--preview-accent" as string]: accent }}
-            onClick={() => { A.selectPalette(p.id); setStatus(`${p.name} saved. Your choice applies everywhere.`); }}>
-            <span className="mini-preview" aria-hidden="true"><span className="mini-side"><i /><i /><i /><i /></span><span className="mini-main"><b /><i /><span className="mini-boxes"><i /><i /><i /></span><span className="mini-compose" /></span></span>
-            <span className="name">{p.name}<span className="check">{S.palette === p.id ? "✓" : ""}</span></span><span className="desc">{p.desc}</span></button>); })}
-        <div className="selection-note"><b>Our pick: Perri Blue</b><span>The Perri logo blue, for a clear, focused workspace. Prefer a pastel? Try Mint Sage.</span></div>
-      </div>
-      <div className="appearance-foot"><span id="appearanceStatus" role="status">{status}</span><button className="btn primary" data-close onClick={closeAll("appearance")}>Done</button></div>
     </div></Dialog>);
 }
 
@@ -188,7 +166,7 @@ export function CommandPalette() {
     const actions: [string, string, () => void][] = [["New chat", "＋", () => A.newChat()], ["Explore models", "🧭", () => A.goView("explore")], ["Plans and credits", "◈", () => A.goView("plans")],
       ["Compare models", "⚖", () => { ui.view = "chat"; A.openPicker("compare"); }],
       ["Settings", "⚙", A.openSettings], ["Set up offline AI — Llama, Qwen, Gemma", "🦙", () => { ui.dlg.guide = true; emit(); }], ["Share Perri on WhatsApp", "💬", A.shareApp],
-      [`Switch to ${dark ? "light" : "dark"} mode`, "◐", () => A.setTheme(dark ? "light" : "dark")]];
+      [`Switch to ${dark ? "light" : "dark"} mode`, "◐", A.toggleTheme]];
     actions.filter(a => !q || a[0].toLowerCase().includes(q)).forEach(a => items.push({ g: "Actions", ic: <span className="ic">{a[1]}</span>, t: a[0], fn: a[2] }));
     if (q) [...MODES.map(m => modeOf(m.id)), ...S.skills.map(k => modeOf(k.id))].filter(m => (m.name + " " + m.desc + " " + (m.sector === "mine" ? "" : sectorOf(m.sector)[1])).toLowerCase().includes(q)).slice(0, 6)
       .forEach(m => items.push({ g: "Skills", ic: <span className="ic">{m.icon}</span>, t: m.name, sub: m.sector === "mine" ? "Your skill" : sectorOf(m.sector)[1], fn: () => { ui.view = "chat"; A.setMode(m.id); } }));

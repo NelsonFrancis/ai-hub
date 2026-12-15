@@ -53,10 +53,11 @@ test("/pricing shows the real prices from pricing.ts and leaves out plans that a
   assert.match(t, /Starter/); assert.match(t, /\$8/); assert.match(t, /₹499/);
   assert.match(t, /Creator/); assert.match(t, /\$19/); assert.match(t, /₹1,499/);
   assert.match(t, /300,000 credits/); assert.match(t, /1,000,000 credits/);
+  assert.match(t, /Video Pro/); assert.match(t, /₹1,999/); assert.match(t, /₹4,999/);
   assert.doesNotMatch(t, /Studio|Basic/); // coming soon / retired
   const app = ldBlocks(h)[0]["@graph"].find((g: { "@type": string }) => g["@type"] === "WebApplication");
   assert.deepEqual(app.offers.map((o: { price: string; priceCurrency: string }) => o.price + o.priceCurrency).sort(),
-    [`${TIERS.creator.prices.INR}INR`, `${TIERS.creator.prices.USD}USD`, `${TIERS.starter.prices.INR}INR`, `${TIERS.starter.prices.USD}USD`].sort());
+    (["starter", "creator", "video", "videopro"] as const).flatMap(id => [`${TIERS[id].prices.INR}INR`, `${TIERS[id].prices.USD}USD`]).sort());
 });
 
 test("homepage block and JSON-LD carry the key facts; llms.txt summarises Perri", () => {
@@ -66,14 +67,14 @@ test("homepage block and JSON-LD carry the key facts; llms.txt summarises Perri"
   assert.doesNotMatch(h, /class="l-btn[^"]*" href="\/pricing"|class="l-card" href/); // no pricing button, plain feature cards
   for (const p of seoPages()) assert.ok(h.includes(`href="${p.path}"`), `landing links to ${p.path} (FAQ answers)`);
   assert.ok(ldBlocks(homeLd())[0]["@graph"].find((g: { "@type": string }) => g["@type"] === "FAQPage").mainEntity.every((q: { acceptedAnswer: { text: string } }) => !q.acceptedAnswer.text.includes("<")), "FAQ structured data stays plain text");
-  assert.match(t, /Pro — coming soon/); assert.doesNotMatch(t, /\$59|\$229/); // coming-soon plans show no price
+  assert.doesNotMatch(t, /coming soon/); assert.doesNotMatch(t, /\$229|Studio/); // hidden plans (Pro, Studio) are left out
   assert.match(LANDING_HEAD, /no-landing/);
   const band = h.slice(h.indexOf('<div class="l-cta2">'), h.indexOf("</footer>"));
   assert.match(band, /Bring every AI model <em>into one chat<\/em>/); assert.match(band, /Pay with UPI or card/); assert.match(band, /Start free · 10 chats on us/);
   assert.doesNotMatch(band, /SSO|Slides|Website Builder|24\/7/); // only what Perri really has
   const at = (s: string) => h.indexOf(s);
   assert.ok(at("l-shot-sec") < at('id="features"') && at('id="features"') < at('<div class="l-cta2">') && at('<div class="l-cta2">') < at('l-kicker">How it works') && at('id="pricing"') < at('l-kicker">Questions'), "order: screenshot → features → panel → how it works → pricing → questions");
-  for (const [id, name] of [["starter", "Starter"], ["creator", "Creator"]]) assert.ok(h.includes(`data-start data-plan="${id}">Get ${name} plan</a>`), `${name} card button`);
+  for (const [id, name] of [["starter", "Starter"], ["creator", "Creator"], ["video", "Video"], ["videopro", "Video Pro"]]) assert.ok(h.includes(`data-start data-plan="${id}">Get ${name} plan</a>`), `${name} card button`);
   assert.match(h, /<header class="l-top">[\s\S]*?data-start>Login<\/a><\/div><\/header>/); // top bar: Login
   assert.match(h, /data-start>Start free · 10 chats on us <span class="l-arr"/); // hero call to action
   assert.match(h, /<p class="l-trial">[\s\S]*?ChatGPT \+ Claude \+ Gemini separately<\/span> <s class="l-old"[^>]*>₹6,000\/mo<\/s> <span class="l-arrow">→<\/span> <b class="l-new"[^>]*>₹499\/mo on Perri<\/b>/); // hero deal, readable without JavaScript

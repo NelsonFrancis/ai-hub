@@ -16,19 +16,22 @@ import { appVisible } from "./gate";
 import { wantsWeb, sourcesIn, mergeSources, WEB_BRIEF } from "./web";
 import { loadAccount, rememberRef } from "./account";
 import { ask, confirmAsk } from "./ask";
+import { startReveal } from "./reveal";
 
 const S = () => store.S;
 
 /* ================= theme ================= */
 export function applyTheme() {
   const dark = S().theme === "dark" || (S().theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
-  const p = PALETTES.find(x => x.id === S().palette) || PALETTES[0];
+  // One theme only: Perri Blue, in light or dark. Older saves that picked another palette move to it.
+  const p = PALETTES[0]; if (S().palette !== p.id) S().palette = p.id;
   document.documentElement.dataset.theme = dark ? "dark" : "light";
   document.documentElement.dataset.palette = p.id;
   const meta = document.getElementById("themeColor") as HTMLMetaElement | null; if (meta) meta.content = p[dark ? "dark" : "light"][0];
 }
-export function selectPalette(id: string) { if (!PALETTES.some(p => p.id === id)) return; S().palette = id; applyTheme(); save(); emit(); }
-export function setTheme(t: "system" | "light" | "dark") { S().theme = t; applyTheme(); save(); emit(); }
+export const isDark = () => document.documentElement.dataset.theme === "dark";
+/** The sun / moon button: flip between light and dark (until the first click, the device's setting is followed). */
+export function toggleTheme() { S().theme = isDark() ? "light" : "dark"; applyTheme(); save(); emit(); }
 
 /* ================= navigation & chats ================= */
 export function navigationReady() { if (!ui.busy) return true; toast("Wait for the reply, or press Stop first."); return false; }
@@ -544,6 +547,7 @@ export async function refreshCatalog() {
 }
 export function flushState() { captureDraft(); kvSet("state", S()); }
 export async function boot() {
+  startReveal();
   const saved = await kvGet<AppState>("state");
   if (saved && Array.isArray(saved.chats)) {
     store.S = Object.assign(blank(), saved);
@@ -555,7 +559,8 @@ export async function boot() {
   if (!chat()) { const first = S().chats[0]; if (first) S().current = first.id; else newChat(); }
   restoreDraft();
   const q = new URLSearchParams(location.search), ref = (q.get("ref") || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
-  if (q.has("plans")) ui.view = "plans"; // link from a reminder email
+  // Perri is video-first: the app opens on Video (a reminder email's link opens Plans)
+  if (q.has("plans")) ui.view = "plans"; else { ui.view = "create"; S().createTab = "video"; }
   if (ref) rememberRef(ref); // invite link: counted when they sign up
   if (q.has("plans") || q.has("ref") || q.has("start")) history.replaceState(null, "", location.pathname + location.hash);
   if ((ref || q.has("start")) && !appVisible()) ui.dlg.login = {}; // invite or "Open Perri" link while signed out: straight to sign-in (the window mentions the invite)

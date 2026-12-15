@@ -1,31 +1,94 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type FormEvent } from "react";
-import { PALETTES } from "../data";
-import { useStore, ui, emit, chat, isMac } from "../lib/state";
+import { useStore, ui, emit, chat, isMac, type View } from "../lib/state";
+import * as C from "../lib/create";
+import * as Acc from "../lib/account";
+import { videoSeconds } from "../../server/pricing";
 import { resolve, MODEL_MAP, LOCAL, modeOf, sectorOf } from "../lib/catalog";
 import * as A from "../lib/actions";
-import { Avatar, Icon, ModeIcon } from "./ui";
+import { Avatar, Icon, ModeIcon, type IconName } from "./ui";
 import { planLine } from "./billing";
 import { Logo } from "./logo";
-import { AccountButton } from "./account";
 
-/* ---------------- sidebar ---------------- */
+/* ---------------- top navigation (every page) ---------------- */
+type NavTab = { id: string; label: string; view: View; tab?: "image" | "video" | "episode"; ic: IconName };
+const NAV: NavTab[] = [
+  { id: "video", label: "Video", view: "create", tab: "video", ic: "film" }, { id: "image", label: "Image", view: "create", tab: "image", ic: "image" }, { id: "chat", label: "Chat", view: "chat", ic: "chat" },
+  { id: "audio", label: "Audio", view: "audio", ic: "mic" }, { id: "episodes", label: "Episodes", view: "create", tab: "episode", ic: "layers" }, { id: "workflows", label: "Workflows", view: "workflows", ic: "flow" },
+  { id: "connect", label: "Connect", view: "connect", ic: "plug" }, { id: "explore", label: "Explore", view: "explore", ic: "compass" }, { id: "plans", label: "Plans", view: "plans", ic: "card" },
+];
+function goTab(t: NavTab) {
+  if (!A.navigationReady()) return;
+  if (t.tab && C.tab() !== t.tab) C.setTab(t.tab);
+  A.goView(t.view);
+}
+export function Topnav() {
+  const { S, ui: u } = useStore(); const dark = A.isDark(); const ctab = C.tab();
+  const active = (t: NavTab) => u.view === t.view && (!t.tab || t.tab === ctab);
+  const page = NAV.find(active), c = chat();
+  // the glowing pill slides to the active tab
+  const tabs = useRef<HTMLElement>(null), ind = useRef<HTMLSpanElement>(null), shown = useRef("");
+  useLayoutEffect(() => {
+    const place = () => { const n = tabs.current, i = ind.current; if (!n || !i) return; const b = n.querySelector<HTMLElement>("[aria-current=page]");
+      if (!b) { i.style.opacity = "0"; return; } i.style.opacity = "1"; i.style.width = b.offsetWidth + "px"; i.style.height = b.offsetHeight + "px"; i.style.transform = `translate(${b.offsetLeft}px, ${b.offsetTop}px)`;
+      if (shown.current !== b.id && n.scrollWidth > n.clientWidth) n.scrollTo({ left: b.offsetLeft - (n.clientWidth - b.offsetWidth) / 2, behavior: "smooth" }); shown.current = b.id; };
+    place(); addEventListener("resize", place); return () => removeEventListener("resize", place);
+  });
+  useEffect(() => { document.title = (u.view === "chat" ? (c?.title && c.messages.length ? c.title : "Your creative workspace") : page?.label || "Perri") + " · Perri"; });
+  return (
+    <header className="topnav" id="topnav">
+      <button type="button" className="tn-brand" aria-label="Perri — video" onClick={() => goTab(NAV[0])}><Logo size={30} /><span>Perri</span></button>
+      <nav className="tn-tabs" aria-label="Main" ref={tabs}>
+        <span className="tn-ind" ref={ind} aria-hidden="true" />
+        {NAV.map(t => <button key={t.id} type="button" id={"tab-" + t.id} aria-current={active(t) ? "page" : undefined} onClick={() => goTab(t)}><Icon n={t.ic} />{t.label}</button>)}
+      </nav>
+      <span className="spacer" />
+      <button type="button" className="tbtn" id="goSearch" aria-label="Search" title={`Search (${isMac ? "⌘K" : "Ctrl K"})`} onClick={() => { ui.dlg.palette = { q: "", idx: 0 }; emit(); }}><Icon n="search" /></button>
+      {S.plan && u.credits && <button type="button" className="tn-credits" id="creditsPill" title={`≈ ${videoSeconds(u.credits.left)} s of 720p video left · Plans & credits`} onClick={() => A.goView("plans")}><Icon n="bolt" />{u.credits.left.toLocaleString("en-IN")}<span className="tn-hide"> credits</span></button>}
+      <button type="button" className="tn-topup" id="topUp" onClick={() => A.goView("plans")}>{S.plan ? "Top up" : "Get a plan"}</button>
+      <button type="button" className="tbtn" id="themeBtn" aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} title={dark ? "Light mode" : "Dark mode"} onClick={A.toggleTheme}><Icon n={dark ? "sun" : "moon"} /></button>
+      <ProfileMenu />
+    </header>);
+}
+
+/** The round profile button and its menu: account, settings, plan, sign in / out. */
+function ProfileMenu() {
+  const { S, ui: u } = useStore(); const [open, setOpen] = useState(false); const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: Event) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: globalThis.KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("pointerdown", away); document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  const user = u.account.user, auth = u.billing?.auth;
+  const canSignIn = u.account.checked && !user && !!(auth?.google || auth?.email || u.billing?.unreachable);
+  const go = (fn: () => void) => () => { setOpen(false); fn(); };
+  const initial = (user?.name || user?.email || "").trim()[0]?.toUpperCase();
+  return (
+    <div className="tn-profile" ref={ref}>
+      <button type="button" className="tn-avatar" id="profileBtn" aria-label="Profile" aria-haspopup="menu" aria-expanded={open} title={user?.email || "Profile"} onClick={() => setOpen(!open)}>
+        {initial || <Icon n="user" />}{u.sync.state === "error" && <i className="tn-dot" aria-hidden="true" />}</button>
+      {open && <div className="tn-menu" role="menu" id="profileMenu">
+        <div className="tn-who">{user ? <><b>{user.name || user.email}</b>{user.name && <small>{user.email}</small>}</> : <><b>Not signed in</b><small>Your chats stay in this browser</small></>}</div>
+        {S.plan && <div className="tn-plan">{planLine(S, u.credits)}</div>}
+        {user && <button type="button" role="menuitem" id="goAccount" onClick={go(() => { ui.dlg.account = true; emit(); })}><Icon n="user" />Your account{u.sync.state === "error" ? " · sync problem" : ""}</button>}
+        {canSignIn && <button type="button" role="menuitem" id="goLogin" onClick={go(() => { ui.dlg.login = {}; emit(); })}><Icon n="user" />Sign in to sync</button>}
+        <button type="button" role="menuitem" id="goSettings" onClick={go(A.openSettings)}><Icon n="gear" />Settings</button>
+        <button type="button" role="menuitem" id="goPlans" onClick={go(() => A.goView("plans"))}><Icon n="card" />Plans &amp; credits</button>
+        {user && <button type="button" role="menuitem" id="signOut" onClick={go(() => void Acc.logoutAccount())}><Icon n="logout" />Sign out</button>}
+      </div>}
+    </div>);
+}
+
+/* ---------------- chat sidebar (Chat page only) ---------------- */
 export function Sidebar() {
-  const { S, ui: u } = useStore();
-  const palette = PALETTES.find(p => p.id === S.palette)?.name || "Perri Blue";
+  const { ui: u } = useStore();
   const mobile = typeof matchMedia !== "undefined" && matchMedia("(max-width:860px)").matches;
   return (
-    <aside id="side" aria-label="Sidebar" className={u.sideOpen ? "open" : ""} {...(mobile && !u.sideOpen ? { inert: "" as unknown as boolean } : {})}>
-      <div className="brand"><span className="logo" aria-hidden="true"><Logo size={40} /></span><span>Perri<small>YOUR CREATIVE WORKSPACE</small></span><button id="closeSide" className="side-close" aria-label="Close sidebar" onClick={A.closeSide}>×</button></div>
-      <button className="newchat" id="newChat" title={`New chat (${isMac ? "⌘+Shift+O" : "Ctrl+Shift+O"})`} onClick={() => A.newChat()}><Icon n="plus" />New chat</button>
-      <button className="navlink" id="goSearch" onClick={() => { A.closeSide(); ui.dlg.palette = { q: "", idx: 0 }; emit(); }}><Icon n="search" />Search<span className="count" id="kbdPal">{isMac ? "⌘K" : "Ctrl K"}</span></button>
-      <button className="navlink" id="goExplore" aria-current={u.view === "explore" ? "page" : "false"} onClick={() => A.goView("explore")}><Icon n="compass" />Explore models</button>
-      <button className="navlink" id="goCreate" aria-current={u.view === "create" ? "page" : "false"} onClick={() => A.goView("create")}><Icon n="film" />Create images &amp; videos</button>
-      <button className="navlink" id="goPlans" aria-current={u.view === "plans" ? "page" : "false"} onClick={() => A.goView("plans")}><Icon n="card" />Plans &amp; credits</button>
+    <aside id="side" aria-label="Chats" className={u.sideOpen ? "open" : ""} {...(mobile && !u.sideOpen ? { inert: "" as unknown as boolean } : {})}>
+      <div className="side-top"><button className="newchat" id="newChat" title={`New chat (${isMac ? "⌘+Shift+O" : "Ctrl+Shift+O"})`} onClick={() => A.newChat()}><Icon n="plus" />New chat</button>
+        <button id="closeSide" className="side-close" aria-label="Close chats" onClick={A.closeSide}>×</button></div>
       <ChatHistory />
-      <div className="sidefoot"><button className="appearance-link" id="sideAppearance" onClick={() => { ui.dlg.appearance = true; A.closeSide(); }}><span className="colour-orbit" aria-hidden="true" /><span>Appearance<small id="currentPalette">{palette}</small></span><span aria-hidden="true">↗</span></button>
-        <AccountButton />
-        <button className="navlink" id="goSettings" onClick={() => A.openSettings()}><Icon n="gear" />Settings</button>
-        <div className="spendline" id="spendLine">{S.plan ? planLine(S, u.credits) : ""}</div></div>
     </aside>);
 }
 
@@ -61,17 +124,15 @@ function ChatHistory() {
 /* ---------------- top bar & notices ---------------- */
 export function Topbar() {
   const { S, ui: u } = useStore(); const c = chat();
-  const title = u.view === "plans" ? "Plans & credits" : u.view === "explore" ? "Explore" : u.view === "create" ? "Create" : c?.title || "New chat";
-  useEffect(() => { document.title = (u.view === "chat" && !c?.title ? "Your creative workspace" : title) + " · Perri"; });
+  const title = c?.title || "New chat";
   const online = navigator.onLine !== false;
   const label = S.plan ? (S.plan.status === "active" ? `${S.plan.packageName} plan` : S.plan.status === "completed" ? "Plan ended — renew" : "Plan not active") : S.offline ? (LOCAL.length ? "Offline · local AI" : "Offline · no local AI") : !online ? (LOCAL.length ? "Offline · local AI ready" : "Offline") : LOCAL.length ? "Local AI ready" : "Get started";
   return (
     <div className="topbar">
-      <button className="menubtn" id="menuBtn" aria-label="Open sidebar" aria-controls="side" aria-expanded={u.sideOpen} onClick={() => { ui.sideOpen = true; emit(); }}><Icon n="menu" /></button>
-      <div className="breadcrumb"><span>Workspace</span><span className="crumb-slash" aria-hidden="true">/</span><strong id="pageTitle">{title}</strong></div>
+      <button className="menubtn" id="menuBtn" aria-label="Open chats" aria-controls="side" aria-expanded={u.sideOpen} onClick={() => { ui.sideOpen = true; emit(); }}><Icon n="menu" /></button>
+      <div className="breadcrumb"><span>Chat</span><span className="crumb-slash" aria-hidden="true">/</span><strong id="pageTitle">{title}</strong></div>
       <span className="spacer" />
       <button className={`connection ${(S.apiKey || LOCAL.length) && online ? "has-key" : ""}`} id="connectionBtn" title={S.plan ? "Your plan and AI settings" : LOCAL.length ? "Local AI settings" : "Choose a plan or set up free local AI"} onClick={() => (S.plan || LOCAL.length ? A.openSettings() : A.goView("plans"))}><span className="status-dot" aria-hidden="true" /><span id="connectionLabel">{label}</span></button>
-      <button className="tbtn" id="appearanceBtn" aria-label="Change colours and appearance" title="Colours & appearance" onClick={() => { ui.dlg.appearance = true; emit(); }}><Icon n="theme" /></button>
       {u.view === "chat" && <button className="tbtn" id="compareTop" aria-label="Compare models" title="Compare models" aria-pressed={u.compareSet.length > 0} onClick={A.toggleCompare}><Icon n="compare" /></button>}
       <button className="tbtn" id="newTop" aria-label="New chat" title="New chat" onClick={() => A.newChat()}><Icon n="pen" /></button>
     </div>);

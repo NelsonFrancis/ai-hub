@@ -189,7 +189,7 @@ export async function handleSubscribe(d: Deps, body: unknown, ip = "", userId?: 
   const b = (body || {}) as Record<string, unknown>;
   const packageId = b.packageId, currency = b.currency ?? "INR", name = clean(b.name, 80), email = (accountEmail || clean(b.email, 254)).toLowerCase(), phone = clean(b.phone, 16).replace(/[\s-]/g, "");
   if (!isTier(packageId) || tier(packageId).hidden) throw new HttpError(400, "Choose a package.");
-  if (tier(packageId).comingSoon) throw new HttpError(400, "This plan is coming soon — choose Starter or Creator for now.");
+  if (tier(packageId).comingSoon) throw new HttpError(400, "This plan is coming soon — choose another plan for now.");
   if (!isCurrency(currency)) throw new HttpError(400, "That currency isn't supported. Choose another currency on the Plans page.");
   if (!name || !EMAIL.test(email)) throw new HttpError(400, "Enter your name and a valid email.");
   if (!PHONE.test(phone)) throw new HttpError(400, "Enter a valid mobile number.");

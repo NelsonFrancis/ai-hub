@@ -2,7 +2,8 @@
    bottom (reference and style tiles, the prompt with Generate, and the settings row). Logic lives in lib/create.ts. */
 import { useEffect, useRef, useState } from "react";
 import type { Creation, RefElement } from "../types";
-import { useStore, emit, ago } from "../lib/state";
+import { useStore, emit, ago, toast } from "../lib/state";
+import { videoSeconds } from "../../server/pricing";
 import * as C from "../lib/create";
 import { shrinkImage } from "../lib/actions";
 import { getImage, getVideo } from "../lib/videostore";
@@ -178,50 +179,98 @@ function GoButton({ busy, credits, busyText = "Starting…" }: { busy: boolean; 
   );
 }
 
-function VideoComposer() {
-  const d = C.draft, m = C.currentVideoModel();
+/* ---------- Video studio: settings on the left, your videos (or how it works) on the right ---------- */
+function Seg<T extends string>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
+  return <div className="vs-seg" role="tablist" aria-label={label}>{options.map(([v, l]) =>
+    <button key={v} type="button" role="tab" aria-selected={value === v} onClick={() => onChange(v)}>{l}</button>)}</div>;
+}
+const STEPS = [
+  { t: "Add references", d: "Add characters, places and props, then tag them in your prompt with @.", ic: "plus" as const },
+  { t: "Prompt and adjust", d: "Describe the scene, then set length, shape and quality — or let Perri pick the model.", ic: "wand" as const },
+  { t: "Generate and export", d: "Download the best take, or tweak it and run it again.", ic: "film" as const },
+];
+function VideoStudio({ mine }: { mine: Creation[] }) {
+  const { ui: u } = useStore();
+  const d = C.draft, m = C.currentVideoModel(), pick = d.auto ? C.autoPick() : null;
   const refs = C.elementsOf(d.elements);
-  const total = d.multi ? C.videoPrompt().seconds : d.duration;
-  const [refsOpen, setRefsOpen] = useState(false), [at, setAt] = useState(0);
-  const atClick = () => { if (!refs.length) setRefsOpen(true); else setAt(n => n + 1); };
+  const [mode, setMode] = useState<"create" | "edit" | "fx">("create"), [src, setSrc] = useState<"refs" | "extend">("refs");
+  const [panel, setPanel] = useState<"mine" | "how">(mine.length ? "mine" : "how"), [at, setAt] = useState(0);
+  useEffect(() => { if (mine.length) setPanel("mine"); }, [mine.length]);
+  useEffect(() => { C.syncAuto(); }, [d.prompt, d.elements.length, C.videoModels.state]); // eslint-disable-line react-hooks/exhaustive-deps
+  const credits = C.videoCredits(), total = d.multi ? C.videoPrompt().seconds : d.duration;
+  const left = u.credits?.left;
+  const lenIdx = m ? Math.max(0, m.durations.indexOf(d.duration)) : 0;
   return (
-    <div className="cr-dock">
-      {d.multi && <div className="cr-shots" aria-label="Shots">
-        {d.shots.map((s, i) => (
-          <div key={i} className="cr-shot" style={{ ["--sc" as string]: SHOT_COLORS[i % SHOT_COLORS.length] }}>
-            <div className="cr-shot-top"><span>Shot {i + 1}</span>
-              <Pick label={`Shot ${i + 1} length`} value={s.seconds} options={[1, 2, 3, 4, 5, 6, 8, 10] as const} fmt={n => `${n}s`} onChange={v => { s.seconds = v; emit(); }} />
-              {d.shots.length > 1 && <button type="button" className="cr-x" aria-label={`Remove shot ${i + 1}`} onClick={() => { d.shots.splice(i, 1); emit(); }}>✕</button>}</div>
-            <textarea aria-label={`Shot ${i + 1} details`} rows={2} placeholder={`Shot ${i + 1} details`} value={s.text} onChange={e => { s.text = e.target.value; emit(); }} />
-          </div>))}
-        {d.shots.length < MAX_SHOTS && <button type="button" className="cr-shot-add" aria-label="Add a shot" onClick={() => { d.shots.push({ text: "", seconds: 3 }); emit(); }}>+</button>}
-      </div>}
-      <div className="cr-box">
-        <RefsPop target="video" open={refsOpen} setOpen={setRefsOpen} />
-        <div className="ct-strip"><RefsTile target="video" open={refsOpen} setOpen={setRefsOpen} /><StyleTiles kind="video" /></div>
-        <div className="cr-row">
-          {d.multi
-            ? <p className="cr-note">Each shot above becomes part of one {total}-second video, with a hard cut between shots.</p>
-            : <PromptBox id="crVideoPrompt" at={at} value={d.prompt} onChange={v => { d.prompt = v; emit(); }} refs={refs} placeholder="Describe your scene — use @ to add characters, locations and props" />}
-          <GoButton busy={d.busy} credits={C.videoCredits()} />
+    <div className="vs">
+      <div className="vs-side" role="region" aria-label="Video settings">
+        <Seg label="What to do" value={mode} onChange={setMode} options={[["create", "Create video"], ["edit", "Edit video"], ["fx", "Effects"]]} />
+        {mode !== "create" ? <div className="vs-card vs-soon"><b>{mode === "edit" ? "Edit video" : "Effects"} is coming soon</b>
+          <span>{mode === "edit" ? "Change part of a clip — swap an object, restyle a scene or fix a moment — without starting again." : "One-tap looks and camera moves for clips you've made."}</span>
+          <button type="button" className="btn" onClick={() => setMode("create")}>Create a video</button></div> : <>
+        <div className="vs-card vs-model">
+          <div className="vs-model-top"><div className="vs-model-name" id="vsModelName">{d.auto ? "Perri picks" : m?.name || "Video model"}</div>
+            <div className="vs-model-why">{!m ? (C.videoModels.state === "error" ? "Couldn't load video models" : "Loading models…") : d.auto && pick ? `Using ${m.name} — ${pick.why}` : m.blurb || m.provider}</div></div>
+          {m && <div className="vs-model-pick"><Menu label="Video model" value={d.auto ? "auto" : m.id} display={d.auto ? "Perri picks" : m.name} wide icon={<Icon n="spark" />}
+            items={[{ value: "auto", label: "Perri picks", group: "Smart", sub: "Matches your prompt to the right model, at good value", chips: ["SMART"] }, ...videoModelItems(C.videoModels.list)]}
+            onChange={id => id === "auto" ? C.setAuto() : C.pickVideoModel(id)} /></div>}
         </div>
-        <div className="cr-bar">
-          <AddRef target="video" />
-          <button type="button" className="cr-pick cr-at-btn" aria-label="Mention a reference" title="Mention a reference (@)" disabled={d.multi} onClick={atClick}>@</button>
-          <button type="button" className="cr-pick" aria-pressed={d.multi} title={d.multi ? "Multi Shot: several shots in one video" : "Single Shot"} aria-label="Multi Shot"
-            onClick={() => { d.multi = !d.multi; if (d.multi && d.prompt.trim() && !d.shots.some(s => s.text.trim())) d.shots[0].text = d.prompt.trim(); emit(); }}><Icon n="film" /><span className="cr-hide-sm">{d.multi ? "Multi Shot" : "Single Shot"}</span></button>
+        <Seg label="Starting point" value={src} onChange={setSrc} options={[["refs", "References"], ["extend", "Extend video"]]} />
+        {src === "extend" ? <div className="vs-card vs-soon"><b>Extend video is coming soon</b><span>Continue a clip you've made from its last moment.</span></div>
+          : <div className={"vs-drop" + (refs.length ? " has" : "")}>
+            <span className="vs-opt">Optional</span>
+            {!refs.length && <div className="vs-drop-head" aria-hidden="true"><span><Icon n="user" /></span><span><Icon n="image" /></span><span><Icon n="film" /></span></div>}
+            {!refs.length && <><b>References</b><small>Characters, places and props — tag them with @</small></>}
+            <RefRow target="video" />
+          </div>}
+        <div className="vs-card vs-prompt">
+          <div className="vs-prompt-top"><label htmlFor="crVideoPrompt">Prompt</label>
+            <button type="button" className="vs-mini" aria-pressed={d.multi} onClick={() => { d.multi = !d.multi; if (d.multi && d.prompt.trim() && !d.shots.some(s => s.text.trim())) d.shots[0].text = d.prompt.trim(); emit(); }}>{d.multi ? "Multi shot" : "Single shot"}</button></div>
+          {d.multi ? <div className="vs-shots">{d.shots.map((s, i) => (
+            <div key={i} className="cr-shot" style={{ ["--sc" as string]: SHOT_COLORS[i % SHOT_COLORS.length] }}>
+              <div className="cr-shot-top"><span>Shot {i + 1}</span>
+                <Pick label={`Shot ${i + 1} length`} value={s.seconds} options={[1, 2, 3, 4, 5, 6, 8, 10] as const} fmt={n => `${n}s`} onChange={v => { s.seconds = v; emit(); }} />
+                {d.shots.length > 1 && <button type="button" className="cr-x" aria-label={`Remove shot ${i + 1}`} onClick={() => { d.shots.splice(i, 1); emit(); }}>✕</button>}</div>
+              <textarea aria-label={`Shot ${i + 1} details`} rows={2} placeholder={`Shot ${i + 1} details`} value={s.text} onChange={e => { s.text = e.target.value; emit(); }} />
+            </div>))}
+            {d.shots.length < MAX_SHOTS && <button type="button" className="vs-mini" onClick={() => { d.shots.push({ text: "", seconds: 3 }); emit(); }}>+ Add a shot</button>}</div>
+            : <PromptBox id="crVideoPrompt" at={at} value={d.prompt} onChange={v => { d.prompt = v; emit(); }} refs={refs} placeholder="Describe the scene in plain words. Mention a reference using @" />}
+          <div className="vs-prompt-tools">
+            <button type="button" className="vs-mini" disabled={d.enhancing || d.multi} onClick={() => void C.enhance()}><Icon n="wand" />{d.enhancing ? "Enhancing…" : "Enhance with a skill"}</button>
+            {refs.length > 0 && !d.multi && <button type="button" className="vs-mini" onClick={() => setAt(n => n + 1)}>@ Tag reference</button>}
+          </div>
+          <div className="vs-styles"><StyleTiles kind="video" /></div>
+        </div>
+        <div className="vs-card vs-set">
           {m ? <>
-            <Menu label="Model" value={m.id} items={videoModelItems(C.videoModels.list)} onChange={id => C.pickVideoModel(id)} icon={<Icon n="spark" />} wide />
-            <Pick label="Quality" value={d.resolution} options={m.resolutions} onChange={v => { d.resolution = v; emit(); }} />
-            <Pick label="Shape" value={d.aspect} options={m.aspects} onChange={v => { d.aspect = v; emit(); }} shapes />
-            {d.multi ? <span className="cr-pick ro" title="Length: the shots' total, rounded to what the model makes"><Icon n="clock" />{total}s</span>
-              : <Pick label="Length" value={d.duration} options={m.durations} fmt={n => `${n}s`} onChange={v => { d.duration = v; emit(); }} icon={<Icon n="clock" />} />}
-            {m.audio && <button type="button" className="cr-pick" aria-pressed={d.audio} aria-label="Sound" title={d.audio ? "Sound on" : "Sound off"} onClick={() => { d.audio = !d.audio; emit(); }}><Icon n={d.audio ? "speak" : "mute"} />{d.audio ? "On" : "Off"}</button>}
+            <div className="vs-set-row">
+              <span className="vs-len" title="Length"><Icon n="clock" /><b>{total}s</b></span>
+              <Pick label="Shape" value={d.aspect} options={m.aspects} onChange={v => { d.aspect = v; emit(); }} shapes />
+              <Pick label="Quality" value={d.resolution} options={m.resolutions} onChange={v => { d.resolution = v; emit(); }} />
+              {m.audio && <button type="button" className="cr-pick" aria-pressed={d.audio} aria-label="Sound" onClick={() => { d.audio = !d.audio; emit(); }}><Icon n={d.audio ? "speak" : "mute"} />Sound {d.audio ? "on" : "off"}</button>}
+            </div>
+            {!d.multi && m.durations.length > 1 && <div className="vs-slider"><input type="range" aria-label="Length in seconds" min={0} max={m.durations.length - 1} step={1} value={lenIdx}
+              onChange={e => { d.duration = m.durations[+e.target.value]; emit(); }} /><div className="vs-ticks" aria-hidden="true"><span>{m.durations[0]}s</span><span>{m.durations[m.durations.length - 1]}s</span></div></div>}
+            <div className="vs-batch"><span>Batch size</span><Stepper label="Videos per Generate" value={d.count} set={n => { d.count = n; emit(); }} /></div>
           </> : <span className="cr-pick ro">{C.videoModels.state === "error" ? "Couldn't load video models" : "Loading models…"}</span>}
-          <button type="button" className="cr-pick cr-wand" title="Enhance: turn your idea into a detailed shot prompt" aria-label="Enhance prompt" disabled={d.enhancing} onClick={() => void C.enhance()}><Icon n="wand" />{d.enhancing ? "Enhancing…" : ""}</button>
-          <Stepper label="Videos per Generate" value={d.count} set={n => { d.count = n; emit(); }} />
         </div>
+        <button type="button" className="vs-go" id="crGenerate" disabled={d.busy || !m} onClick={() => void C.generate()} title="Generate (Ctrl+Enter)">
+          {d.busy ? "Starting…" : <>Generate {credits != null && <span className="vs-go-cost"><Icon n="spark" />{credits.toLocaleString("en-IN")}</span>}</>}</button>
+        <p className="vs-uses">{credits != null && left != null ? <>Uses {credits.toLocaleString("en-IN")} of your {left.toLocaleString("en-IN")} credits · ≈ {videoSeconds(left)} s of 720p video left</>
+          : credits != null ? <>About {credits.toLocaleString("en-IN")} credits</> : null}</p>
+        </>}
       </div>
+      <section className="vs-main" aria-label="Your videos">
+        <div className="vs-tabs"><Seg label="Panel" value={panel} onChange={setPanel} options={[["mine", "My generations"], ["how", "How it works"]]} /></div>
+        {panel === "mine" ? (mine.length
+          ? <div className="vs-grid"><p className="cr-kept">Kept in this browser</p><div className="cr-grid">{mine.map(c => <Item key={c.id} c={c} />)}</div></div>
+          : <div className="cr-empty"><span className="cr-empty-ico"><Icon n="folder" /></span><strong>Nothing here yet</strong><span>Describe a scene on the left and press “Generate”</span></div>)
+          : <div className="vs-how">
+            <h1>Make a video in three steps</h1><p>From references to a finished clip</p>
+            <ol>{STEPS.map((s, i) => <li key={s.t}><div className="vs-how-art" aria-hidden="true"><Icon n={s.ic} /></div><span className="vs-num">{i + 1}</span><b>{s.t}</b><span>{s.d}</span></li>)}</ol>
+          </div>}
+        <div className="vs-foot"><div><b>Not sure which model fits?</b><span>Perri reads your prompt and picks the right video model for the job.</span></div>
+          <button type="button" className="btn" disabled={d.auto} onClick={() => { C.setAuto(); toast("Perri picks is on"); }}>{d.auto ? "Perri picks is on" : "Use Perri picks"}</button></div>
+      </section>
     </div>
   );
 }
@@ -257,7 +306,7 @@ function Item({ c, n = 0 }: { c: Creation; n?: number }) {
   const src = useMedia(c, n);
   const name = c.kind === "video" ? `perri-video-${c.id}.mp4` : `perri-image-${c.id}-${n + 1}.png`;
   return (
-    <article className={"cr-item " + c.status} data-kind={c.kind}>
+    <article className={"cr-item " + c.status} data-kind={c.kind} data-aos="zoom-in">
       <div className="cr-media" style={{ aspectRatio: (c.aspectRatio || "16:9").replace(":", " / ") }}>
         {c.status === "completed" ? <Media c={c} n={n} controls />
           : c.status === "failed" ? <div className="cr-ph err">{c.error || "Failed"}</div>
@@ -282,20 +331,15 @@ export function Create() {
   const mine = (S.creations || []).filter(c => c.kind === t);
   return (
     <div className="create" id="createPage">
-      <nav className="cr-rail" aria-label="What to create">
-        <button type="button" aria-pressed={t === "image"} onClick={() => C.setTab("image")}><Icon n="image" />Image</button>
-        <button type="button" aria-pressed={t === "video"} onClick={() => C.setTab("video")}><Icon n="film" />Video</button>
-        <button type="button" aria-pressed={t === "episode"} onClick={() => C.setTab("episode")}><Icon n="compare" />Episode</button>
-      </nav>
       <RefDialog />
-      {t === "episode" ? <div className="cr-main"><EpisodeTab /></div> : <div className="cr-main docked">
-        <h1 className="sr">Create {t === "video" ? "videos" : "images"}</h1>
-        <section className={"cr-list" + (mine.length ? "" : " empty")} aria-label={`Your ${t === "video" ? "videos" : "images"}`}>
-          {mine.length ? <><h2>Your {t === "video" ? "videos" : "images"} <span className="cr-kept">kept in this browser</span></h2>
+      {t === "episode" ? <div className="cr-main"><EpisodeTab /></div> : t === "video" ? <VideoStudio mine={mine} /> : <div className="cr-main docked">
+        <h1 className="sr">Create images</h1>
+        <section className={"cr-list" + (mine.length ? "" : " empty")} aria-label="Your images">
+          {mine.length ? <><h2>Your images <span className="cr-kept">kept in this browser</span></h2>
             <div className="cr-grid">{mine.flatMap(c => c.kind === "image" && c.status === "completed" ? Array.from({ length: c.count || 1 }, (_, n) => <Item key={c.id + n} c={c} n={n} />) : [<Item key={c.id} c={c} />])}</div></>
-            : <div className="cr-empty"><span className="cr-empty-ico"><Icon n="folder" /></span><strong>Nothing here yet</strong><span>Start by describing a {t === "video" ? "scene" : "picture"} and pressing “Generate”</span></div>}
+            : <div className="cr-empty"><span className="cr-empty-ico"><Icon n="folder" /></span><strong>Nothing here yet</strong><span>Start by describing a picture and pressing “Generate”</span></div>}
         </section>
-        {t === "video" ? <VideoComposer /> : <ImageComposer />}
+        <ImageComposer />
       </div>}
     </div>
   );

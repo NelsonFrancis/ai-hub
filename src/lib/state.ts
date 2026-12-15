@@ -10,7 +10,7 @@ export const blank = (): AppState => ({
   localOn: false, localUrl: "http://localhost:11434", offline: false, plan: null, currency: "",
 });
 
-export type View = "chat" | "explore" | "plans" | "create";
+export type View = "chat" | "explore" | "plans" | "create" | "audio" | "workflows" | "connect";
 export type PickMode = "switch" | "compare" | "retry";
 export interface ToastAction { label: string; fn: () => void }
 export interface RouteRec { model: string; mode: string; alt?: string; why: string }
@@ -29,7 +29,7 @@ export interface UiState {
     pick?: { mode: PickMode; sel: string[]; retry: number | null; q: string };
     mode?: { q: string; sector: string };
     skill?: { id: string | null };
-    settings?: boolean; appearance?: boolean; guide?: boolean;
+    settings?: boolean; guide?: boolean;
     palette?: { q: string; idx: number }; pkg?: string; buy?: { packageId: string; /** switching: the subscription this purchase replaces */ replaces?: string }; restore?: boolean;
     /** then: continue buying this package after sign-in · resume: send the message that was waiting */
     login?: { then?: string; resume?: "send" | "create"; error?: string }; account?: boolean;

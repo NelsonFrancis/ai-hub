@@ -1,14 +1,17 @@
 import { useEffect, useLayoutEffect } from "react";
 import { useStore, ui, emit } from "./lib/state";
 import * as A from "./lib/actions";
-import { Sidebar, Topbar, CatalogNotice, Composer, Toast, ChatMenu, ToBottom } from "./components/shell";
+import { Topnav, Sidebar, Topbar, CatalogNotice, Composer, Toast, ChatMenu, ToBottom } from "./components/shell";
 import { Home, HomeRecent, Thread, Explore, Plans } from "./components/views";
-import { PickerDialog, ModeDialog, SkillDialog, SettingsDialog, AppearanceDialog, CommandPalette, PackageDialog } from "./components/dialogs";
+import { PickerDialog, ModeDialog, SkillDialog, SettingsDialog, CommandPalette, PackageDialog } from "./components/dialogs";
 import { GuideDialog } from "./components/guide";
 import { BuyDialog, RestoreDialog } from "./components/billing";
 import { LoginDialog, AccountDialog } from "./components/account";
 import { AskDialog } from "./components/ask";
 import { Create } from "./components/create";
+import { AudioPage } from "./components/audio";
+import { Workflows } from "./components/workflows";
+import { Connect } from "./components/connect";
 import { chat } from "./lib/state";
 import { appVisible } from "./lib/gate";
 
@@ -63,14 +66,14 @@ export default function App() {
   const isHome = u.view === "chat" && (!c || !c.messages.length); // empty chat: chat box sits right under the hero
   return (
     <>
-      <div className="app">
-        <Sidebar />
-        <div className={`scrim ${u.sideOpen ? "on" : ""}`} id="scrim" onClick={A.closeSide} />
+      <div className={`app ${u.view === "chat" ? "with-side" : ""}`}>
+        <Topnav />
+        {u.view === "chat" && <><Sidebar /><div className={`scrim ${u.sideOpen ? "on" : ""}`} id="scrim" onClick={A.closeSide} /></>}
         <main className={`main ${isHome ? "home-mode" : ""}`} id="mainContent">
-          <Topbar />
+          {u.view === "chat" && <Topbar />}
           <CatalogNotice />
-          <div className="scroller" id="scroller"><div id="view">
-            {u.view === "plans" ? <Plans /> : u.view === "explore" ? <Explore /> : u.view === "create" ? <Create /> : isHome ? <Home /> : <Thread />}
+          <div className="scroller" id="scroller"><div id="view" key={u.view} className="view-in">
+            {u.view === "plans" ? <Plans /> : u.view === "explore" ? <Explore /> : u.view === "create" ? <Create /> : u.view === "audio" ? <AudioPage /> : u.view === "workflows" ? <Workflows /> : u.view === "connect" ? <Connect /> : isHome ? <Home /> : <Thread />}
           </div></div>
           <ToBottom />
           <Composer />
@@ -78,7 +81,7 @@ export default function App() {
         </main>
       </div>
       <Toast />
-      <PickerDialog /><SkillDialog /><ModeDialog /><CommandPalette /><PackageDialog /><SettingsDialog /><AppearanceDialog /><GuideDialog /><BuyDialog /><RestoreDialog /><LoginDialog /><AccountDialog /><AskDialog />
+      <PickerDialog /><SkillDialog /><ModeDialog /><CommandPalette /><PackageDialog /><SettingsDialog /><GuideDialog /><BuyDialog /><RestoreDialog /><LoginDialog /><AccountDialog /><AskDialog />
       <ChatMenu />
     </>
   );

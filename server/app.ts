@@ -12,6 +12,7 @@ import { handleTopupOrder, handleTopupVerify } from "./topups";
 import { handleCreateVideo, handleVideoStatus, videoContent, videoModelsForApp } from "./videos";
 import { adminRequest, adminAction } from "./admin";
 import { startTrial, useTrial } from "./trial";
+import * as mcp from "./mcp";
 import type { AppDeps, User } from "./auth";
 
 export interface AppOptions {
@@ -116,6 +117,9 @@ export function createApp(d: AppDeps, o: AppOptions) {
     "POST /api/auth/logout": async c => { signOutCookies(c); return auth.logout(deps, sessionToken(c.req)); },
     "DELETE /api/account": async c => { const r = await auth.deleteAccount(deps, await userLimited(c, "delete-account", 5, 3600)); signOutCookies(c); return r; },
     // sync
+    "GET /api/mcp/link": async c => mcp.linkCount(deps, (await userLimited(c, "mcp-link", 60, 60)).id),
+    "POST /api/mcp/link": async c => mcp.makeLink(deps, (await userLimited(c, "mcp-link", 20, 60)).id),
+    "DELETE /api/mcp/link": async c => mcp.revokeLinks(deps, (await userLimited(c, "mcp-link", 20, 60)).id),
     "POST /api/sync": async c => handleSync(deps, (await userLimited(c, "sync", 240, 60)).id, await c.body()),
   };
 
@@ -149,6 +153,33 @@ export function createApp(d: AppDeps, o: AppOptions) {
       `<link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png"><link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/legal.css"></head><body><div class="wrap">` +
       `<header class="top"><a class="brand" href="/"><img src="/logo.png" alt="" width="38" height="38">Perri</a><a class="btn" href="/">← Back to Perri</a></header>` +
       `<section class="hero"><div class="kicker">Email preferences</div></section><main class="card">${msg}</main></div></body></html>`);
+  }
+
+  /** Connect (server/mcp.ts): the private link is the sign-in, so these answer any origin (no cookies are used). */
+  async function mcpRoute(req: IncomingMessage, res: ServerResponse, method: string, token: string, videoId?: string) {
+    const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, GET, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, Accept, Mcp-Protocol-Version, Mcp-Session-Id, Authorization", "Cache-Control": "no-store", "X-Robots-Tag": "noindex" };
+    const json = (status: number, body: unknown) => { res.writeHead(status, { ...SECURITY_HEADERS, ...cors, "Content-Type": "application/json" }); res.end(JSON.stringify(body)); };
+    if (method === "OPTIONS") { res.writeHead(204, { ...SECURITY_HEADERS, ...cors }); res.end(); return; }
+    try {
+      const userId = await mcp.userOfToken(deps, token);
+      if (!userId) return json(401, { error: "This Perri link isn't valid any more — make a new one on the Connect page." });
+      if (videoId) {
+        if (method !== "GET") return json(405, { error: "Use GET." });
+        let file: Response | null = null;
+        const r = await core.respond(async () => { file = await mcp.videoContent(deps, userId, videoId); return null; });
+        return send(res, file && r.ok ? file : r, cors);
+      }
+      if (method !== "POST") { res.writeHead(405, { ...SECURITY_HEADERS, ...cors, Allow: "POST, OPTIONS" }); res.end(); return; }
+      const body = parseJson(await readBody(req, BODY_LIMIT));
+      const base = (o.secureCookies ? "https://" : "http://") + (req.headers.host || "perri.in");
+      const out = await mcp.handleMcp(deps, userId, body, { video: id => `${base}/api/mcp/${token}/video/${encodeURIComponent(id)}` });
+      if (out == null) { res.writeHead(202, { ...SECURITY_HEADERS, ...cors }); res.end(); return; }
+      return json(200, out);
+    } catch (e) {
+      const status = e instanceof core.HttpError ? e.status : 500;
+      if (status === 500) console.error("[perri] MCP error:", (e as Error).message);
+      return json(status, { jsonrpc: "2.0", id: null, error: { code: -32603, message: status === 500 ? "Something went wrong." : (e as Error).message } });
+    }
   }
 
   return async function handle(req: IncomingMessage, res: ServerResponse) {
@@ -187,6 +218,8 @@ export function createApp(d: AppDeps, o: AppOptions) {
       if (file && r.ok) { res.writeHead(200, { ...SECURITY_HEADERS, "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${file.name}"`, "Cache-Control": "no-store" }); res.end("﻿" + file.body); return; }
       return send(res, r, { "X-Robots-Tag": "noindex" });
     }
+    const link = url.pathname.match(/^\/api\/mcp\/(prr_[A-Za-z0-9_-]{30,60})(?:\/video\/([A-Za-z0-9_-]{4,80}))?$/);
+    if (link) return mcpRoute(req, res, method, link[1], link[2]);
     const extra = o.extraRoutes?.[url.pathname];
     const vm = routes[`${method} ${url.pathname}`] ? null : url.pathname.match(/^\/api\/video\/([A-Za-z0-9_-]{4,80})(\/content)?$/); // exact routes (/api/video/models) first
     const fn = routes[vm ? `${method} /api/video/:id${vm[2] ? "/content" : ""}` : `${method} ${url.pathname}`];

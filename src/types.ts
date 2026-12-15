@@ -71,11 +71,15 @@ export interface AppState {
   /** Create page: the open tab, and what was made there (files live in videostore, not here) */
   createTab?: "image" | "video" | "episode";
   creations?: Creation[];
+  /** Audio page: voice-overs made (MP3s live in videostore) */
+  audios?: AudioItem[];
   /** Seamless Episode workflow (lib/episode.ts) */
   episodes?: Episode[];
   /** Create page reference library: named characters, locations and props (pictures live in videostore) */
   elements?: RefElement[];
 }
+/** A voice-over made on the Audio page. */
+export interface AudioItem { id: string; mode: "tts" | "change" | "translate"; text: string; model: string; voice: string; lang?: string; status: "busy" | "ready" | "failed"; error?: string; createdAt: number }
 /** A reusable reference. images: keys of its pictures in the media store ("el:<id>:<n>"). */
 export interface RefElement { id: string; kind: "character" | "location" | "prop"; name: string; desc: string; images: string[]; createdAt: number }
 /** One render of an episode clip. */

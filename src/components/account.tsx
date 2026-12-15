@@ -3,7 +3,7 @@ import { useStore, ui, emit, ago, toast } from "../lib/state";
 import * as Acc from "../lib/account";
 import * as B from "../lib/billing";
 import { syncNowManual } from "../lib/sync";
-import { Dialog, Icon } from "./ui";
+import { Dialog } from "./ui";
 import { appVisible } from "../lib/gate";
 
 /* ---------------- sign in ---------------- */
@@ -112,14 +112,4 @@ export function AccountDialog() {
         <div className="row" style={{ marginTop: 12 }}><span style={{ flex: 1 }} /><button type="button" className="btn" data-close onClick={close}>Close</button></div>
       </div>}
     </Dialog>);
-}
-
-/** Sidebar entry: "Sign in to sync" or the signed-in user with their sync status. Hidden when the app runs without a server. */
-export function AccountButton() {
-  const { ui: u } = useStore(); const auth = u.billing?.auth;
-  if (!u.account.checked || (!u.account.user && !auth?.google && !auth?.email && !u.billing?.unreachable)) return null;
-  const user = u.account.user;
-  return user
-    ? <button className="navlink" id="goAccount" title={user.email} onClick={() => { ui.dlg.account = true; ui.sideOpen = false; emit(); }}><Icon n="user" /><span className="acct-name">{user.name || user.email}</span><span className="count">{u.sync.state === "error" ? "!" : u.sync.state === "syncing" ? "…" : ""}</span></button>
-    : <button className="navlink" id="goLogin" onClick={() => { ui.dlg.login = {}; ui.sideOpen = false; emit(); }}><Icon n="user" />Sign in to sync</button>;
 }

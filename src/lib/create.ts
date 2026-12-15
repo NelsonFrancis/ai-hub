@@ -20,6 +20,7 @@ export interface VideoModel { id: string; name: string; provider: string; blurb:
 export const draft = {
   prompt: "", multi: false, shots: [{ text: "", seconds: 3 }, { text: "", seconds: 3 }] as Shot[],
   model: "", duration: 5, resolution: "", aspect: "16:9", audio: true,
+  /** Perri picks: the model follows the prompt and references (see autoPick) until the user chooses one */ auto: true,
   /** references on the current video / picture (ids in the library) */
   elements: [] as string[], imgElements: [] as string[],
   imgPrompt: "", imgModel: "", imgAspect: "1:1", imgCount: 1,
@@ -36,15 +37,32 @@ export const videoModels: { list: VideoModel[]; state: "idle" | "loading" | "rea
 export async function loadVideoModels() {
   if (videoModels.state === "loading" || videoModels.state === "ready") return;
   videoModels.state = "loading"; emit();
-  try { videoModels.list = (await api<{ models: VideoModel[] }>("/api/video/models")).models; videoModels.state = "ready"; pickVideoModel(draft.model || videoModels.list[0]?.id); }
+  try { videoModels.list = (await api<{ models: VideoModel[] }>("/api/video/models")).models; videoModels.state = "ready"; if (draft.auto) { draft.resolution ||= "720p"; pickVideoModel(autoPick()?.model.id, true); } else pickVideoModel(draft.model || videoModels.list[0]?.id); }
   catch { videoModels.state = "error"; }
   emit();
 }
+/** USD a second at 720p (or the model's cheapest rate) — for choosing good-value models. */
+const valueRate = (m: VideoModel) => { const r = m.rates || {}; return r["720p|16:9|1"] ?? r["720p|16:9|0"] ?? (Object.values(r).length ? Math.min(...Object.values(r)) : Infinity); };
+const cheapest = (ms: VideoModel[]) => [...ms].sort((a, b) => valueRate(a) - valueRate(b))[0];
+const SPEECH = /\b(says?|said|saying|speaks?|speaking|talks?|talking|dialogue|dialog|voice|narrat\w*|sings?|singing|song|music|sound|whispers?|shouts?)\b|["“]/i;
+/** Perri picks: plain rules, no extra AI call. References → a model that sees pictures; speech or sound → a model with
+    audio (Veo 3.1 Fast first); otherwise the cheaper of Seedance 2.5 Flash and Wan 3.0. */
+export function autoPick(prompt = draft.prompt, refs = draft.elements.length): { model: VideoModel; why: string } | null {
+  const list = videoModels.list; if (!list.length) return null;
+  const by = (id: string) => list.find(m => m.id === id);
+  if (refs) { const m = cheapest(list.filter(x => x.references)); if (m) return { model: m, why: "sees your reference pictures" }; }
+  if (SPEECH.test(prompt)) { const m = by("google/veo-3.1-fast") || cheapest(list.filter(x => x.audio)); if (m) return { model: m, why: "speech and sound in one take" }; }
+  const m = cheapest([by("bytedance/seedance-2.5-flash"), by("alibaba/wan-3.0")].filter((x): x is VideoModel => !!x)) || list[0];
+  return { model: m, why: "best value for everyday clips" };
+}
+/** Keep the chosen model in step with Perri picks (call after the prompt or references change). */
+export function syncAuto() { if (!draft.auto) return; const p = autoPick(); if (p && p.model.id !== draft.model) pickVideoModel(p.model.id, true); }
+export function setAuto() { draft.auto = true; syncAuto(); emit(); }
 export const currentVideoModel = () => videoModels.list.find(m => m.id === draft.model) || videoModels.list[0];
 /** Switch model and keep every setting valid for it (nearest length, same quality and shape when it has them). */
-export function pickVideoModel(id?: string) {
+export function pickVideoModel(id?: string, auto = false) {
   const m = videoModels.list.find(x => x.id === id) || videoModels.list[0]; if (!m) return;
-  draft.model = m.id;
+  draft.model = m.id; draft.auto = auto;
   draft.duration = nearestLength(m.durations, draft.duration);
   if (!m.resolutions.includes(draft.resolution)) draft.resolution = m.resolutions.includes("720p") ? "720p" : m.resolutions[0];
   if (!m.aspects.includes(draft.aspect)) draft.aspect = m.aspects[0];
@@ -145,8 +163,8 @@ export function ready(): boolean {
   if (!S().apiKey) { ui.view = "plans"; emit(); toast("Images and videos come with a plan — pick one to start creating."); return false; }
   return true;
 }
-const orError = async (r: Response) => { try { const j = await r.json(); return j.error?.message || (typeof j.error === "string" ? j.error : ""); } catch { return ""; } };
-const friendly = (status: number, msg: string) => status === 402 ? "Not enough credits left this month — top up on Plans & credits." : msg || `Something went wrong (${status}). Please try again.`;
+export const orError = async (r: Response) => { try { const j = await r.json(); return j.error?.message || (typeof j.error === "string" ? j.error : ""); } catch { return ""; } };
+export const friendly = (status: number, msg: string) => status === 402 ? "Not enough credits left this month — top up on Plans & credits." : msg || `Something went wrong (${status}). Please try again.`;
 
 type Part = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
 /** One answer from Claude (Sonnet) on the plan key: enhancing a prompt, planning an episode, describing a reference. */

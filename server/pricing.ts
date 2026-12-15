@@ -25,13 +25,18 @@ export interface Tier {
 }
 
 export const TIERS = {
-  starter: { name: "Starter", credits: 300_000, description: "For everyday questions and occasional creative work.",
+  starter: { name: "Starter", credits: 300_000, description: "Chat with every AI, plus a few short test videos.",
     prices: { INR: 499, USD: 8, EUR: 8, GBP: 7, AED: 29, SGD: 11, AUD: 12, CAD: 11 } },
-  creator: { name: "Creator", credits: 1_000_000, description: "For regular writing, scripts and production prompts.", featured: true,
+  creator: { name: "Creator", credits: 1_000_000, description: "For regular writing, scripts and production prompts, with some video.",
     prices: { INR: 1499, USD: 19, EUR: 18, GBP: 16, AED: 69, SGD: 25, AUD: 29, CAD: 26 } },
-  pro: { name: "Pro", credits: 3_000_000, description: "For daily heavy use across premium models.", comingSoon: true,
+  video: { name: "Video", credits: 2_600_000, description: "Made for video: about 2 minutes of 720p clips a month, plus chat.", featured: true,
+    prices: { INR: 1999, USD: 24, EUR: 22, GBP: 19, AED: 89, SGD: 32, AUD: 37, CAD: 33 } },
+  videopro: { name: "Video Pro", credits: 6_850_000, description: "For regular creators: about 5 minutes of 720p clips a month, or fewer on premium models.",
     prices: { INR: 4999, USD: 59, EUR: 55, GBP: 49, AED: 219, SGD: 79, AUD: 89, CAD: 79 } },
-  studio: { name: "Studio", credits: 12_000_000, description: "For all-day professional use: long documents and many comparisons.", comingSoon: true,
+  // not sold (never launched; kept hidden so nothing that names them breaks)
+  pro: { name: "Pro", credits: 3_000_000, description: "For daily heavy use across premium models.", hidden: true,
+    prices: { INR: 4999, USD: 59, EUR: 55, GBP: 49, AED: 219, SGD: 79, AUD: 89, CAD: 79 } },
+  studio: { name: "Studio", credits: 12_000_000, description: "For all-day professional use: long documents and many comparisons.", hidden: true,
     prices: { INR: 19999, USD: 229, EUR: 215, GBP: 189, AED: 849, SGD: 299, AUD: 349, CAD: 309 } },
   // legacy (pre-launch test plan)
   basic: { name: "Basic", credits: Math.round(2 / (1.4 / 300_000)), description: "", hidden: true,
@@ -42,6 +47,8 @@ export type TierId = keyof typeof TIERS;
 export const isTier = (x: unknown): x is TierId => typeof x === "string" && Object.prototype.hasOwnProperty.call(TIERS, x);
 /** Monthly OpenRouter spending cap in USD, rounded to cents. */
 export const tierUsd = (id: TierId) => Math.round(TIERS[id].credits * USD_PER_CREDIT * 100) / 100;
+/** Seconds of video these credits buy at a given price per second (default: 720p on a value model, $0.10 a second). */
+export const videoSeconds = (credits: number, usdPerSecond = 0.1) => Math.floor((credits * USD_PER_CREDIT) / usdPerSecond + 1e-9);
 export const visibleTiers = () => (Object.keys(TIERS) as TierId[]).filter(id => !(TIERS[id] as Tier).hidden);
 
 /** One-time credit top-ups for customers with an active plan: added to the current month, expire at the next renewal. */

@@ -15,6 +15,8 @@
 ## Pricing
 - Starter: 300,000 credits a month — $8 / ₹499 (also priced in EUR, GBP, AED, SGD, AUD, CAD)
 - Creator: 1,000,000 credits a month — $19 / ₹1,499 (also priced in EUR, GBP, AED, SGD, AUD, CAD)
+- Video: 2,600,000 credits a month — $24 / ₹1,999 (also priced in EUR, GBP, AED, SGD, AUD, CAD)
+- Video Pro: 6,850,000 credits a month — $59 / ₹4,999 (also priced in EUR, GBP, AED, SGD, AUD, CAD)
 - One credit is roughly one token on typical models. Top-ups from $3 add credits to the current month. Cancel any time.
 
 ## Pages

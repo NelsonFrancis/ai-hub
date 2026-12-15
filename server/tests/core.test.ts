@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { handleSubscribe, handleActivate, handleWebhook, handleRestore, handleStatus, handleConfig, handleCancel, hmacHex, planForUser, type Deps, type SubRecord, HttpError } from "../core";
 import { memoryStore } from "../memory";
-import { tierUsd } from "../pricing";
+import { tierUsd, videoSeconds, TIERS } from "../pricing";
 
 /* ---------- fakes: in-memory storage, OpenRouter and Razorpay ---------- */
 const fakeStore = () => memoryStore();
@@ -43,7 +43,7 @@ const rejects = async (p: Promise<unknown>, status: number) => { await assert.re
 test("config: purchases enabled only when every secret is set", () => {
   assert.equal(handleConfig({}).enabled, false);
   const w = fakeWorld(); const c = handleConfig(w.env);
-  assert.equal(c.enabled, true); assert.equal(c.keyId, "rzp_test_abc"); assert.deepEqual(c.packages.map(p => p.id), ["starter", "creator", "pro", "studio"]);
+  assert.equal(c.enabled, true); assert.equal(c.keyId, "rzp_test_abc"); assert.deepEqual(c.packages.map(p => p.id), ["starter", "creator", "video", "videopro"]);
   assert.equal(c.packages[0].prices.INR, 499); assert.equal(c.packages[0].prices.USD, 8); assert.equal(c.packages[0].credits, 300_000);
 });
 
@@ -58,13 +58,20 @@ test("subscribe: validates input and creates a Razorpay subscription on the righ
   assert.equal(rec?.email, "rahul@example.com"); assert.equal(rec?.phone, "+919876543210"); assert.equal(rec?.status, "created");
 });
 
-test("coming soon: Pro and Studio are listed but can't be bought; Starter and Creator can", async () => {
+test("plans: Video and Video Pro are on sale; the never-launched Pro and Studio are hidden and can't be bought", async () => {
   const w = fakeWorld(); const c = handleConfig(w.env);
-  assert.deepEqual(c.packages.filter(p => p.comingSoon).map(p => p.id), ["pro", "studio"]);
+  assert.deepEqual(c.packages.filter(p => p.comingSoon).map(p => p.id), []);
+  assert.equal(c.packages.find(p => p.featured)?.id, "video");
   await rejects(handleSubscribe(w.deps, { ...buyer, packageId: "pro" }), 400);
   await rejects(handleSubscribe(w.deps, { ...buyer, packageId: "studio" }), 400);
-  assert.equal(w.subs.length, 0, "no Razorpay subscription for a coming-soon plan");
-  assert.match((await handleSubscribe(w.deps, { ...buyer, packageId: "creator" })).subscriptionId, /^sub_TEST/);
+  assert.equal(w.subs.length, 0, "no Razorpay subscription for a hidden plan");
+  assert.match((await handleSubscribe(w.deps, { ...buyer, packageId: "video" })).subscriptionId, /^sub_TEST/);
+  assert.match((await handleSubscribe(w.deps, { ...buyer, packageId: "videopro", email: "b@example.com" })).subscriptionId, /^sub_TEST/);
+});
+
+test("plans: video seconds per plan at 720p on a value model ($0.10 a second)", () => {
+  assert.deepEqual((["starter", "creator", "video", "videopro"] as const).map(id => videoSeconds(TIERS[id].credits)), [14, 46, 121, 319]);
+  assert.equal(videoSeconds(TIERS.video.credits, 0.2), 60);
 });
 
 test("activate: rejects forged or unknown payments", async () => {
@@ -292,7 +299,7 @@ test("lock: a failed key creation doesn't block the customer from activating lat
 });
 
 test("tiers: each plan's monthly key cap matches its credits (fee excluded)", () => {
-  assert.deepEqual((["starter", "creator", "pro", "studio"] as const).map(tierUsd), [1.4, 4.67, 14, 56]);
+  assert.deepEqual((["starter", "creator", "video", "videopro", "pro", "studio"] as const).map(tierUsd), [1.4, 4.67, 12.13, 31.97, 14, 56]);
 });
 
 test("plans: each tier + currency gets its own Razorpay plan, created once and reused — even when buyers race", async () => {

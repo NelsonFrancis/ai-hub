@@ -106,7 +106,7 @@ export function applyPlan(r: ActivateResult, message?: string) {
 /** replaces: switching plans — that subscription stops renewing only once this payment succeeds (the server does it). */
 export async function buy(packageId: string, name: string, email: string, phone: string, currency: Currency = currentCurrency(), replaces?: string) {
   const cfg = ui.billing; if (!cfg?.enabled) { toast("Purchases aren't available yet."); return; }
-  if (isComingSoon(packageId)) { ui.dlg.buy = undefined; emit(); toast("This plan is coming soon — choose Starter or Creator for now."); return; }
+  if (isComingSoon(packageId)) { ui.dlg.buy = undefined; emit(); toast("This plan is coming soon — choose another plan for now."); return; }
   if (!ui.account.user) { ui.dlg.buy = undefined; ui.dlg.login = { then: packageId }; emit(); return; }
   if (planRenews() && !replaces) { ui.dlg.buy = undefined; emit(); toast(ONE_PLAN); return; }
   const from = replaces ? store.S.plan?.packageName : undefined;

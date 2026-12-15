@@ -6,9 +6,9 @@ import { mdRender } from "../lib/content";
 import * as A from "../lib/actions";
 import { Avatar, Icon } from "./ui";
 import { planLine } from "./billing";
-import { Logo } from "./logo";
+import { PageHero } from "./hero";
 import * as B from "../lib/billing";
-import { USD_PER_CREDIT } from "../../server/pricing";
+import { USD_PER_CREDIT, videoSeconds } from "../../server/pricing";
 import { VIDEO_LENGTHS, VIDEO_QUALITIES, VIDEO_SHAPES, VIDEO_USD_PER_SECOND, VIDEO_RENDERER_NAME, VIDEO_WRITER } from "../lib/media";
 import { getVideo } from "../lib/videostore";
 
@@ -18,11 +18,8 @@ const greeting = () => { const h = new Date().getHours(); return h < 5 ? "Workin
 export function Home() {
   return (
     <div className="home">
-      <div className="hero-row"><div>
-        <div className="eyebrow"><span className="tiny-spark" aria-hidden="true">✳</span> {greeting().toUpperCase()} · YOUR SPACE TO CREATE</div>
-        <h1 className="greet">What are we<br /><em>making today?</em></h1>
-        <p className="intro">Write a scene, untangle an idea, or get a second opinion. Your next thought starts here.</p>
-      </div><div className="hero-art" aria-hidden="true"><Logo size={112} className="hero-logo" /><i>✦</i></div></div>
+      <PageHero eyebrow={<><span className="tiny-spark" aria-hidden="true">✳</span> {greeting().toUpperCase()} · YOUR SPACE TO CREATE</>} before="What are we" hl="making today?"
+        sub="Write a scene, untangle an idea, or get a second opinion. Your next thought starts here." />
     </div>
   );
 }
@@ -156,7 +153,7 @@ export function Thread() {
 function Card({ refId }: { refId: string }) {
   const r = resolve(refId), m = MODEL_MAP.get(r.model);
   return (
-    <div className="card" style={{ ["--c" as string]: r.color }}>
+    <div className="card" data-aos="fade-up" style={{ ["--c" as string]: r.color }}>
       <button className="card-main" data-start={refId} onClick={() => { A.touchRecent(refId); A.newChat(refId); }}>
         <span className="top"><Avatar r={r} size="md" /><span style={{ minWidth: 0, paddingRight: 20 }}><b>{r.name}</b><small>{refId}</small></span></span>
         <span className="card-description">{m?.desc || r.sub}</span>
@@ -183,8 +180,7 @@ export function Explore() {
     content = <div className="sec"><div className="grid">{list.map(m => <Card key={m.id} refId={m.id} />)}</div></div>;
   }
   return (
-    <div className="explore"><div className="eyebrow">YOUR AI TOOLKIT</div><h1>Find your next collaborator.</h1>
-      <p className="lead">Find the right AI for the task.</p>
+    <div className="explore"><PageHero eyebrow="YOUR AI TOOLKIT" before="Find your next" hl="collaborator." sub="Find the right AI for the task — every model, one plan." />
       <input className="ex-search" id="exSearch" type="search" aria-label="Search models" placeholder={`Search ${MODELS.length || ""} models`} value={u.exQuery} onChange={e => { ui.exQuery = e.target.value; emit(); }} />
       <div className="tabs">{tabs.map(([k, l]) => <button key={k} className="tab" aria-pressed={tab === k} data-extab={k} onClick={() => { ui.exTab = k; ui.exQuery = ""; emit(); }}>{l}</button>)}</div>
       {content}
@@ -201,9 +197,8 @@ export function Plans() {
   const cur = B.currentCurrency(), pkgs = B.packages(), pay = cur === "INR" ? "UPI or card" : "card";
   return (
     <section className="plans-page" aria-labelledby="plansTitle">
-      <div className="plans-kicker">Plans &amp; credits{live ? "" : " · Coming soon"}</div>
-      <h1 id="plansTitle" tabIndex={-1}>More room for<br /><em>your next idea.</em></h1>
-      <p className="plans-intro">One monthly credit allowance across your cloud models. Pick the package that fits how often you create.</p>
+      <PageHero titleId="plansTitle" eyebrow={<>Plans &amp; credits{live ? "" : " · Coming soon"}</>} before="More room for your next" hl="idea."
+        sub="One monthly credit allowance for video, images, audio and chat. Pick the package that fits how often you create." />
       {S.plan ? <div className="plans-status" id="planStatus"><div><strong>{active ? (S.plan.cancelAtEnd ? `Your ${S.plan.packageName} plan ends on ${B.fmtDate(S.plan.endsAt)}` : `Your ${S.plan.packageName} plan is active`) : S.plan.status === "completed" ? `Your ${S.plan.packageName} plan has ended` : `Your ${S.plan.packageName} plan isn't active`}</strong>
           <p>{planLine(S, u.credits)}</p><p>{active ? (S.plan.cancelAtEnd ? "It won't renew. You can keep using it until then, or pick any plan below to start a new one now."
             : S.plan.monthsLeft !== undefined && S.plan.monthsLeft <= 1 ? "Your plan's 12 months end after this month — renew below to keep chatting."
@@ -219,16 +214,16 @@ export function Plans() {
         <label className="currency-pick"><span>Currency</span><select id="currencySel" value={cur} onChange={e => B.setCurrency(e.target.value)}>{B.CURRENCIES.map(c => <option key={c} value={c}>{c}</option>)}</select></label></div>
       <p className="package-badge plans-badge">{live ? `Pay by ${pay} · cancel any time` : "Preview · Purchases not available"}</p>
       <div className="packages-grid">{pkgs.map(p => { const price = B.fmtPrice(p.prices[cur], cur), mine = active && S.plan?.packageId === p.id; return (
-        <article key={p.id} className={`package-card ${p.featured ? "featured" : ""} ${p.comingSoon ? "soon" : ""}`} aria-labelledby={`plan-${p.id}`}>
+        <article key={p.id} data-aos="fade-up" className={`package-card ${p.featured ? "featured" : ""} ${p.comingSoon ? "soon" : ""}`} aria-labelledby={`plan-${p.id}`}>
           <div className="package-top"><h3 id={`plan-${p.id}`}>{p.name}</h3>{p.comingSoon ? <span className="package-badge soon-badge">Coming soon</span> : p.featured && <span className="package-badge">Most popular</span>}</div>
           {p.comingSoon ? <div className="soon-body">
             <span className="soon-icon" aria-hidden="true">✦</span>
             <strong>Launching soon</strong>
             <p>{SOON_TEASER[p.id] || "A bigger plan is on its way."}</p>
-            <span className="soon-hint">Start with Starter or Creator today — you can switch any time.</span>
+            <span className="soon-hint">Start with another plan today — you can switch any time.</span>
           </div> : <>
           <p className="package-for">{p.description}</p><div className="package-price" data-price={p.id}>{price} <small>/ month</small></div>
-          <p className="package-credit">{fmt(p.credits)} credits each month</p><p className="package-tax">≈ {fmt(p.credits)} tokens on typical models · taxes included</p>
+          <p className="package-video">🎬 ≈ {videoSeconds(p.credits)} seconds of 720p video a month</p><p className="package-credit">{fmt(p.credits)} credits each month</p><p className="package-tax">≈ {fmt(p.credits)} tokens on typical models · taxes included</p>
           <ul className="package-features"><li>Use credits across all cloud models</li><li>Compare up to 3 model replies</li><li>Chats sync across your devices</li><li>Image, PDF &amp; file attachments</li></ul></>}
           {p.comingSoon ? <button className="btn" data-soon={p.id} disabled>Coming soon</button>
             : live && u.billing!.packages.some(x => x.id === p.id)
@@ -241,15 +236,16 @@ export function Plans() {
         <h2 id="topupsTitle">Need more credits this month?</h2>
         <p className="topups-note">Top up your {S.plan!.packageName} plan with a one-time pack. Added to this month's credits — expires at your next renewal.</p>
         <div className="topup-grid">{B.topupPacks().map(t => (
-          <div key={t.id} className="topup-card"><b>{fmt(t.credits)}</b><span>credits</span><strong>{B.fmtPrice(t.prices[cur], cur)}</strong>
+          <div key={t.id} className="topup-card" data-aos="fade-up"><b>{fmt(t.credits)}</b><span>credits · ≈ {videoSeconds(t.credits)} s of video</span><strong>{B.fmtPrice(t.prices[cur], cur)}</strong>
             <button type="button" className="btn primary" data-topup={t.id} disabled={!!u.topupBusy} onClick={() => B.buyTopup(t.id, cur)}>{u.topupBusy === t.id ? "Opening…" : "Add"}</button></div>))}</div>
       </section>}
       {u.account.user && live && <p className="invite-cta"><button type="button" className="linkish" id="plansInvite" onClick={() => { ui.dlg.account = true; emit(); }}>🎁 Invite friends — you both get 10,000 bonus credits</button></p>}
       <p className="packages-caption">Each package is for one person. Prices include applicable taxes. Paying in a currency other than INR works with international cards. Offline AI on your own computer is always free.</p>
-      <section className="credit-guide" aria-labelledby="creditGuideTitle"><h2 id="creditGuideTitle">How credits work</h2>
+      <section className="credit-guide" data-aos="fade-up" aria-labelledby="creditGuideTitle"><h2 id="creditGuideTitle">How credits work</h2>
         <p>One credit is about one token on typical models such as Claude Sonnet or GPT. Fast models (Gemini Flash, GPT mini) use far fewer credits per token; premium models use several. What you see in the model picker is the real price per token.</p>
         <div className="credit-examples"><div className="credit-example"><b>≈ 300 credits</b><span>Quick question, fast model</span></div><div className="credit-example"><b>≈ 2,000 credits</b><span>Typical reply, Claude Sonnet</span></div><div className="credit-example"><b>≈ 13,000 credits</b><span>Summarise a 30-page PDF</span></div></div>
         <p style={{ fontSize: 11, marginTop: 12 }}>Illustrative estimates, not fixed message prices. Your plan can never cost more than its price: when the month's credits run out, they refresh at your next renewal. Credits have no cash value.</p></section>
+      <details className="plans-faq"><summary>How much video does a plan make?</summary><p>The seconds on each plan are for 720p clips on good-value models (about $0.10 of AI cost a second), which is what Perri picks uses by default. 1080p and premium models such as Veo 3.1 cost more per second, so you get fewer seconds; the Video page always shows the cost before you press Generate. The free trial is for chat only — videos need a plan.</p></details>
       <details className="plans-faq"><summary>What happens to unused monthly credits?</summary><p>Your allowance renews each billing cycle, with no rollover.</p></details>
       <details className="plans-faq"><summary>Does comparing models use more credits?</summary><p>Yes. Each model generates a separate reply, so usage adds up across the models you select. A longer conversation can also cost more because previous messages are included.</p></details>
       <details className="plans-faq"><summary>Can I use Perri without a plan?</summary><p>Yes, with free local AI: open-source models such as Llama, Qwen or Gemma running on your own computer through Ollama or LM Studio. Cloud models (ChatGPT, Claude, Gemini…) need a plan.</p></details>
