@@ -18,7 +18,7 @@ export type Mode = AudioItem["mode"];
 /** What's being written on the page — kept while switching tabs, not saved. */
 export const draft = {
   mode: "tts" as Mode, text: "", notes: "", model: "auto", voice: "", lang: "hi" as Lang, count: 1,
-  file: null as File | null, busy: false,
+  file: null as File | null, busy: false, spoken: "auto" as "auto" | Lang,
 };
 
 /* ---------- voice models: voices from /audio/speech/models, prices from /models ---------- */
@@ -56,12 +56,27 @@ export function voiceLabel(v: string) {
   if (m) return `${m[2]} · ${m[1]}`;
   return cap(v.replace(/[_-]+/g, " "));
 }
+/** Sound-effect models make noises, not voices: kept out of the voice list. */
+export const isSfx = (m: { id: string; name: string }) => /\bsfx\b|sound[\s_-]*effect|mirelo/i.test(m.id + " " + m.name);
+const FEATURED = [/seed[\s_-]*audio[\s_-]*1\.5/i, /seed[\s_-]*audio[\s_-]*1(\.0)?\b(?!\.5)/i, /eleven\w*[\s_-]*v4(?![\s_-]*turbo)/i, /eleven\w*[\s_-]*v4[\s_-]*turbo/i, /eleven\w*[\s_-]*v3/i,
+  /qwen[\s\w.-]*(audio|tts)/i, /minimax[\s\w.-]*speech[\s_-]*2\.8[\s_-]*hd/i, /seed[\s_-]*speech/i];
+/** The model list for the picker: the well-known ones first (in a set order), then the rest, cheapest first. */
+export function featured() {
+  const list = voiceModels.list.filter(m => !isSfx(m)), rank = (m: VoiceModel) => { const i = FEATURED.findIndex(re => re.test(m.id + " " + m.name)); return i < 0 ? 99 : i; };
+  return { featured: list.filter(m => rank(m) < 99).sort((a, b) => rank(a) - rank(b)), rest: list.filter(m => rank(m) === 99) };
+}
+/** A voice's own colour, the same every time. */
+export function voiceGradient(v: string) {
+  let h = 0; for (const ch of v) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const a = h % 360, b = (a + 40) % 360;
+  return `linear-gradient(135deg,hsl(${a} 85% 62%),hsl(${b} 80% 42%))`;
+}
 const cap = (s: string) => s.replace(/^\w/, c => c.toUpperCase());
 
 /* ---------- Perri picks: plain rules by language ---------- */
 const SCRIPTS: [RegExp, Lang][] = [[/[஀-௿]/, "ta"], [/[ఀ-౿]/, "te"], [/[ঀ-৿]/, "bn"], [/[぀-ヿ]/, "ja"], [/[ऀ-ॿ]/, "hi"]];
 /** The language of the words that will be read: the chosen one when translating, else guessed from the script. */
-export function spokenLang(text = draft.text): Lang { if (draft.mode === "translate") return draft.lang; return SCRIPTS.find(([re]) => re.test(text))?.[1] || "en"; }
+export function spokenLang(text = draft.text): Lang { if (draft.mode === "translate") return draft.lang; if (draft.spoken !== "auto") return draft.spoken; return SCRIPTS.find(([re]) => re.test(text))?.[1] || "en"; }
 /** English → Kokoro (very low cost); Hindi and Spanish → MAI Voice (native voices); Marathi, Tamil, Telugu, Bengali and
     Japanese → Eleven v3 (speaks them well); anything missing → the cheapest model. */
 export function autoPick(lang: Lang = spokenLang()): { model: VoiceModel; voice: string; why: string } | null {
@@ -164,6 +179,7 @@ export async function generate() {
     toast((e as Error).message);
   } finally { d.busy = false; save(); emit(); refreshCredits(); }
 }
+export function toggleLike(a: AudioItem) { a.liked = !a.liked; save(); emit(); }
 export function removeAudio(id: string) { const l = audios(), i = l.findIndex(a => a.id === id); if (i >= 0) l.splice(i, 1); void delAudio(id); save(); emit(); }
 /** Put a past voice-over's words and voice back on the page. */
 export function reuse(a: AudioItem) { draft.mode = "tts"; draft.text = a.text; draft.model = a.model; draft.voice = a.voice; emit(); }

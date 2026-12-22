@@ -302,6 +302,16 @@ async function generateImages() {
   finally { draft.busy = false; save(); emit(); }
 }
 
+/** One picture from a prompt with the current image model (used by Story design sheets). Returns a data URL or null. */
+export async function makeImage(prompt: string, aspect: string): Promise<string | null> {
+  const m = currentImageModel(); if (!m) throw new Error("No image models are available right now.");
+  const r = await fetch(API + "/chat/completions", { method: "POST", headers: { Authorization: "Bearer " + S().apiKey, "Content-Type": "application/json", "X-Title": "Perri" },
+    body: JSON.stringify({ model: m.id, modalities: ["image", "text"], image_config: { aspect_ratio: aspect }, messages: [{ role: "user", content: prompt }] }) });
+  if (!r.ok) throw new Error(friendly(r.status, await orError(r)));
+  refreshCredits();
+  return imagesIn(await r.json())[0] || null;
+}
+
 /* ---------- the list ---------- */
 export function removeCreation(id: string) { S().creations = creations().filter(c => c.id !== id); save(); emit(); }
 /** Reuse: put a creation's prompt and settings back in the composer. */

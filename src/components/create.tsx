@@ -12,7 +12,8 @@ import { STYLES, STYLE_KEYS, presetOf } from "../lib/styles";
 import { Icon, Dialog } from "./ui";
 import { Menu, Pick, videoModelItems } from "./menu";
 import { LABS, labOf } from "../lib/catalog";
-import { EpisodeTab } from "./episode";
+import { StoryEditor } from "./story";
+import { VideoHow } from "./howitworks";
 
 const SHOT_COLORS = ["#3B82F6", "#22C55E", "#F97316", "#A855F7", "#EC4899", "#14B8A6"];
 
@@ -184,11 +185,6 @@ function Seg<T extends string>({ value, options, onChange, label }: { value: T; 
   return <div className="vs-seg" role="tablist" aria-label={label}>{options.map(([v, l]) =>
     <button key={v} type="button" role="tab" aria-selected={value === v} onClick={() => onChange(v)}>{l}</button>)}</div>;
 }
-const STEPS = [
-  { t: "Add references", d: "Add characters, places and props, then tag them in your prompt with @.", ic: "plus" as const },
-  { t: "Prompt and adjust", d: "Describe the scene, then set length, shape and quality — or let Perri pick the model.", ic: "wand" as const },
-  { t: "Generate and export", d: "Download the best take, or tweak it and run it again.", ic: "film" as const },
-];
 function VideoStudio({ mine }: { mine: Creation[] }) {
   const { ui: u } = useStore();
   const d = C.draft, m = C.currentVideoModel(), pick = d.auto ? C.autoPick() : null;
@@ -264,10 +260,7 @@ function VideoStudio({ mine }: { mine: Creation[] }) {
         {panel === "mine" ? (mine.length
           ? <div className="vs-grid"><p className="cr-kept">Kept in this browser</p><div className="cr-grid">{mine.map(c => <Item key={c.id} c={c} />)}</div></div>
           : <div className="cr-empty"><span className="cr-empty-ico"><Icon n="folder" /></span><strong>Nothing here yet</strong><span>Describe a scene on the left and press “Generate”</span></div>)
-          : <div className="vs-how">
-            <h1>Make a video in three steps</h1><p>From references to a finished clip</p>
-            <ol>{STEPS.map((s, i) => <li key={s.t}><div className="vs-how-art" aria-hidden="true"><Icon n={s.ic} /></div><span className="vs-num">{i + 1}</span><b>{s.t}</b><span>{s.d}</span></li>)}</ol>
-          </div>}
+          : <VideoHow />}
         <div className="vs-foot"><div><b>Not sure which model fits?</b><span>Perri reads your prompt and picks the right video model for the job.</span></div>
           <button type="button" className="btn" disabled={d.auto} onClick={() => { C.setAuto(); toast("Perri picks is on"); }}>{d.auto ? "Perri picks is on" : "Use Perri picks"}</button></div>
       </section>
@@ -332,7 +325,7 @@ export function Create() {
   return (
     <div className="create" id="createPage">
       <RefDialog />
-      {t === "episode" ? <div className="cr-main"><EpisodeTab /></div> : t === "video" ? <VideoStudio mine={mine} /> : <div className="cr-main docked">
+      {t === "episode" ? <StoryEditor /> : t === "video" ? <VideoStudio mine={mine} /> : <div className="cr-main docked">
         <h1 className="sr">Create images</h1>
         <section className={"cr-list" + (mine.length ? "" : " empty")} aria-label="Your images">
           {mine.length ? <><h2>Your images <span className="cr-kept">kept in this browser</span></h2>

@@ -13,7 +13,7 @@ import { Logo } from "./logo";
 type NavTab = { id: string; label: string; view: View; tab?: "image" | "video" | "episode"; ic: IconName };
 const NAV: NavTab[] = [
   { id: "video", label: "Video", view: "create", tab: "video", ic: "film" }, { id: "image", label: "Image", view: "create", tab: "image", ic: "image" }, { id: "chat", label: "Chat", view: "chat", ic: "chat" },
-  { id: "audio", label: "Audio", view: "audio", ic: "mic" }, { id: "episodes", label: "Episodes", view: "create", tab: "episode", ic: "layers" }, { id: "workflows", label: "Workflows", view: "workflows", ic: "flow" },
+  { id: "audio", label: "Audio", view: "audio", ic: "mic" }, { id: "story", label: "Story", view: "create", tab: "episode", ic: "layers" }, { id: "workflows", label: "Workflows", view: "workflows", ic: "flow" },
   { id: "connect", label: "Connect", view: "connect", ic: "plug" }, { id: "explore", label: "Explore", view: "explore", ic: "compass" }, { id: "plans", label: "Plans", view: "plans", ic: "card" },
 ];
 function goTab(t: NavTab) {

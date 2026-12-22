@@ -3,25 +3,28 @@
 import { useStore, emit } from "../lib/state";
 import * as A from "../lib/actions";
 import * as C from "../lib/create";
-import * as E from "../lib/episode";
+import * as St from "../lib/story";
 import * as Au from "../lib/audio";
 import { Icon } from "./ui";
 import { PageHero } from "./hero";
 
-const COLOR: Record<string, string> = { Episodes: "blue", Video: "purple", Audio: "teal", Image: "amber", Export: "pink" };
+const COLOR: Record<string, string> = { Story: "blue", Video: "purple", Audio: "teal", Image: "amber", Export: "pink" };
 
 type Flow = { id: string; group: string; name: string; line: string; steps: string[]; run?: () => void; flagship?: boolean };
 const focus = (id: string) => setTimeout(() => document.getElementById(id)?.focus(), 60);
 const STORYBOARD = "A storyboard sheet: a 2×2 grid of four panels, one per story beat, clean pencil-and-ink style with soft grey shading, panel numbers in the corners. Story: ";
 
+/** Open the Story editor on a new story, at the Script panel. */
+const newStory = () => { C.setTab("episode"); A.goView("create"); St.st.detail = false; St.newStory(); St.st.panel = "script"; emit(); focus("stScript"); };
 const FLOWS: Flow[] = [
-  { id: "conductor", group: "Episodes", name: "Episode Conductor", flagship: true,
+  { id: "assets", group: "Story", name: "Script to assets", flagship: true,
+    line: "Paste a script and get everything production needs in one go: every character and look, location, vehicle, prop, item and creature — with the names the script uses and the episodes that need each one.",
+    steps: ["Script", "Break down", "Sheets", "Approve"], run: newStory },
+  { id: "conductor", group: "Story", name: "Episode Conductor",
     line: "One script, end to end: Perri plans the clips, chains each from the last frame of the one before, and checks every seam.",
-    steps: ["Script", "Plan clips", "Render the chain", "Review seams"],
-    run: () => { C.setTab("episode"); A.goView("create"); E.newEpisode(); focus("epScript"); } },
-  { id: "motion", group: "Episodes", name: "Script to motion", line: "Paste a script and get video clips timed to it, one per beat.",
-    steps: ["Script", "Clips", "Download"],
-    run: () => { C.setTab("episode"); A.goView("create"); E.newEpisode(); focus("epScript"); } },
+    steps: ["Script", "Plan clips", "Render the chain", "Review seams"], run: newStory },
+  { id: "motion", group: "Story", name: "Script to motion", line: "Paste a script and get video clips timed to it, one per beat.",
+    steps: ["Script", "Clips", "Download"], run: newStory },
   { id: "refs", group: "Video", name: "Reference sheets", line: "Characters, locations and props saved once, then tagged with @ in any prompt so they look the same every time.",
     steps: ["Pictures", "Name and describe", "Tag with @"],
     run: () => { C.setTab("video"); A.goView("create"); void C.openRef("video", "character"); } },

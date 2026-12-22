@@ -1,129 +1,250 @@
-/* Audio page: settings on the left (like the Video studio), your voice-overs (or how it works) on the right.
-   Logic lives in lib/audio.ts. */
-import { useEffect, useRef, useState } from "react";
+/* Audio page: settings on the left (what to do, the recording, the script, model and voice, batch, voice details),
+   your voice-overs on the right — grouped by day, each with its waveform — or how it works. Logic lives in lib/audio.ts. */
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AudioItem } from "../types";
-import { useStore, emit, ago, toast } from "../lib/state";
+import { useStore, emit, toast } from "../lib/state";
 import * as Au from "../lib/audio";
 import * as A from "../lib/actions";
-import * as C from "../lib/create";
 import { getAudio } from "../lib/videostore";
 import { Icon } from "./ui";
-import { Menu } from "./menu";
+import { AudioHow } from "./howitworks";
 
-function Seg<T extends string>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
-  return <div className="vs-seg" role="tablist" aria-label={label}>{options.map(([v, l]) =>
-    <button key={v} type="button" role="tab" aria-selected={value === v} onClick={() => onChange(v)}>{l}</button>)}</div>;
-}
 const MODES: [Au.Mode, string][] = [["tts", "Text to Speech"], ["change", "Voice Change"], ["translate", "Translate"]];
 const MODE_NAME: Record<Au.Mode, string> = { tts: "Text to speech", change: "Voice change", translate: "Translate" };
-const STEPS = [
-  { t: "Write or upload", d: "Type the exact words to read, or add a recording to re-voice or translate.", ic: "pen" as const },
-  { t: "Pick a voice", d: "Let Perri pick the right voice for the language, or choose your own and describe how it should sound.", ic: "mic" as const },
-  { t: "Generate and download", d: "Play it here, download the MP3, or use it as narration for your videos.", ic: "speak" as const },
-];
+const n = (x: number) => x.toLocaleString("en-IN");
 
-function Player({ a }: { a: AudioItem }) {
-  const [src, setSrc] = useState<string | null>(null);
+/** A small panel that closes on a click outside it (or Esc). Its button carries data-pop-anchor. */
+function Pop({ open, onClose, children, className = "" }: { open: boolean; onClose: () => void; children: ReactNode; className?: string }) {
+  const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    let url: string | null = null, live = true;
-    if (a.status === "ready") void getAudio(a.id).then(b => { if (live && b) { url = URL.createObjectURL(b); setSrc(url); } });
-    return () => { live = false; if (url) URL.revokeObjectURL(url); };
-  }, [a.id, a.status]);
+    if (!open) return;
+    const away = (e: PointerEvent) => { const t = e.target as HTMLElement; if (!box.current?.contains(t) && !t.closest?.("[data-pop-anchor]")) onClose(); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("pointerdown", away, true); document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("pointerdown", away, true); document.removeEventListener("keydown", key); };
+  }, [open, onClose]);
+  return open ? <div ref={box} className={"ap-pop " + className} role="dialog">{children}</div> : null;
+}
+
+function ModelPicker() {
+  useStore();
+  const d = Au.draft, cur = Au.current(), pick = d.model === "auto" ? Au.autoPick() : null;
+  const [open, setOpen] = useState(false), [q, setQ] = useState("");
+  const { featured, rest } = Au.featured(), match = (m: Au.VoiceModel) => !q.trim() || (m.name + " " + m.id).toLowerCase().includes(q.trim().toLowerCase());
+  const close = () => { setOpen(false); setQ(""); };
+  const choose = (id: string) => { if (id === "auto") { d.model = "auto"; emit(); } else Au.pickModel(id); close(); };
+  const row = (m: Au.VoiceModel) => (
+    <button key={m.id} type="button" role="option" aria-selected={d.model === m.id} className="ap-opt" onClick={() => choose(m.id)}>
+      <span className="ap-ico"><Icon n="bars" /></span>
+      <span className="ap-txt"><b>{m.name}</b><small>≈ {n(Au.perThousand(m))} credits per 1K characters · {m.voices.length} voices{m.instructions ? " · voice details" : ""}</small></span>
+      {d.model === m.id && <span className="ap-tick">✓</span>}
+    </button>);
+  const f = featured.filter(match), r = rest.filter(match), showAuto = !q.trim() || "perri picks".includes(q.trim().toLowerCase());
   return (
-    <article className={"au-item " + a.status} data-aos="zoom-in">
-      <div className="au-top"><span className="au-badge">{MODE_NAME[a.mode]}{a.lang ? ` → ${Au.langName(a.lang)}` : ""}</span><span className="au-when">{ago(a.createdAt)}</span></div>
-      <p className="au-text" title={a.text}>{a.text}</p>
-      {a.status === "ready" ? (src ? <audio controls src={src} preload="metadata" /> : <p className="au-note">Not saved in this browser</p>)
-        : a.status === "failed" ? <p className="au-note err">{a.error || "Failed"}</p>
-        : <p className="au-note"><span className="cr-spin" aria-hidden="true" />Making it…</p>}
-      <div className="au-meta">{Au.voiceLabel(a.voice)} · {Au.voiceModels.list.find(m => m.id === a.model)?.name || a.model.split("/").pop()}</div>
-      <div className="cr-acts">
-        {src && <a className="btn" href={src} download={`perri-voice-${a.id}.mp3`}>Download</a>}
-        {a.status !== "busy" && <button type="button" className="btn" onClick={() => Au.reuse(a)}>Reuse</button>}
-        {a.status !== "busy" && <button type="button" className="btn ghost" aria-label="Delete this voice-over" onClick={() => Au.removeAudio(a.id)}>✕</button>}
+    <div className="ap-wrap">
+      <button type="button" className="ap-row" id="auModel" data-pop-anchor aria-expanded={open} onClick={() => setOpen(o => !o)} disabled={Au.voiceModels.state !== "ready"}>
+        <span className="ap-row-txt"><small>Model</small>
+          <b id="auModelName">{Au.voiceModels.state === "error" ? "Couldn't load models" : !cur ? "Loading models…" : d.model === "auto" ? "Perri picks" : cur.model.name} <span className="ap-eq"><Icon n="bars" /></span></b>
+          {pick && <span className="ap-why">Using {pick.model.name} — {pick.why}</span>}</span>
+        <Icon n="chevron" />
+      </button>
+      <Pop open={open} onClose={close} className="ap-models">
+        <label className="ap-search"><Icon n="search" /><input autoFocus placeholder="Search…" value={q} onChange={e => setQ(e.target.value)} aria-label="Search models" /></label>
+        <div className="ap-list" role="listbox" aria-label="Voice models">
+          {showAuto && <button type="button" role="option" aria-selected={d.model === "auto"} className="ap-opt" onClick={() => choose("auto")}>
+            <span className="ap-ico smart"><Icon n="spark" /></span><span className="ap-txt"><b>Perri picks <em className="ap-new">SMART</em></b><small>The right voice for the language, at good value</small></span>
+            {d.model === "auto" && <span className="ap-tick">✓</span>}</button>}
+          {f.length > 0 && <><div className="ap-group"><Icon n="spark" />Featured models</div>{f.map(row)}</>}
+          {r.length > 0 && <><div className="ap-group">All models</div>{r.map(row)}</>}
+          {!f.length && !r.length && !showAuto && <p className="ap-empty">No model matches “{q}”.</p>}
+        </div>
+      </Pop>
+    </div>
+  );
+}
+function VoicePicker() {
+  useStore();
+  const cur = Au.current(), [open, setOpen] = useState(false), [q, setQ] = useState("");
+  if (!cur) return null;
+  const close = () => { setOpen(false); setQ(""); };
+  const shown = cur.model.voices.filter(v => !q.trim() || Au.voiceLabel(v).toLowerCase().includes(q.trim().toLowerCase()));
+  return (
+    <div className="ap-wrap">
+      <button type="button" className="ap-row" id="auVoice" data-pop-anchor aria-expanded={open} onClick={() => setOpen(o => !o)}>
+        <span className="ap-row-txt"><small>Voice</small><b><span className="ap-face" style={{ background: Au.voiceGradient(cur.voice) }} />{Au.voiceLabel(cur.voice)}</b></span><Icon n="chevron" />
+      </button>
+      <Pop open={open} onClose={close} className="ap-models">
+        <label className="ap-search"><Icon n="search" /><input autoFocus placeholder="Search voices…" value={q} onChange={e => setQ(e.target.value)} aria-label="Search voices" /></label>
+        <div className="ap-list" role="listbox" aria-label="Voices">
+          {shown.map(v => <button key={v} type="button" role="option" aria-selected={cur.voice === v} className="ap-opt" onClick={() => { Au.pickVoice(v); close(); }}>
+            <span className="ap-face lg" style={{ background: Au.voiceGradient(v) }} /><span className="ap-txt"><b>{Au.voiceLabel(v)}</b></span>{cur.voice === v && <span className="ap-tick">✓</span>}</button>)}
+          {!shown.length && <p className="ap-empty">No voice matches “{q}”.</p>}
+        </div>
+      </Pop>
+    </div>
+  );
+}
+function takeFile(f: File) { if (f.size > Au.MAX_UPLOAD) { toast("That recording is over 25 MB — try a shorter one."); return; } Au.draft.file = f; emit(); }
+function Drop() {
+  useStore();
+  const d = Au.draft, input = useRef<HTMLInputElement>(null), change = d.mode === "change";
+  return (
+    <div className={"ap-drop" + (d.file ? " has" : "")} role="button" tabIndex={0} onClick={() => !d.file && input.current?.click()}
+      onKeyDown={e => { if ((e.key === "Enter" || e.key === " ") && !d.file) { e.preventDefault(); input.current?.click(); } }}
+      onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); const f = e.dataTransfer.files?.[0]; if (f) takeFile(f); }}>
+      <span className="ap-tag">{change ? "Required" : "Optional"}</span>
+      {d.file ? <>
+        <span className="ap-file"><Icon n="wave" /><b>{d.file.name}</b><small>{(d.file.size / 1048576).toFixed(1)} MB</small></span>
+        <span className="ap-file-acts">
+          <button type="button" className="ap-mini" onClick={e => { e.stopPropagation(); input.current?.click(); }}>Change</button>
+          <button type="button" className="ap-mini" onClick={e => { e.stopPropagation(); d.file = null; emit(); }}>Remove</button></span>
+      </> : <>
+        <span className="ap-icons" aria-hidden="true"><span><Icon n="wave" /></span><span><Icon n="music" /></span><span><Icon n="film" /></span></span>
+        <b>{change ? "Add the recording to re-voice" : "Upload media"}</b>
+        <small>{change ? "Perri keeps the words and reads them in the new voice" : d.mode === "translate" ? "A recording to translate — or write the text below" : "A recording whose words to read — or write the script below"}</small>
+        <small className="ap-fine">MP3, WAV, M4A, WebM or MP4 · up to 25 MB</small>
+      </>}
+      <input ref={input} type="file" accept="audio/*,video/mp4,video/webm" hidden aria-label="Recording" onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; if (f) takeFile(f); }} />
+    </div>
+  );
+}
+function Side() {
+  const { S, ui: u } = useStore();
+  const d = Au.draft, cur = Au.current(), credits = Au.credits(), [adv, setAdv] = useState(false);
+  return (
+    <aside className="ap-side" aria-label="Audio settings">
+      <div className="ap-tabs" role="tablist" aria-label="What to do">{MODES.map(([m, l]) =>
+        <button key={m} type="button" role="tab" aria-selected={d.mode === m} onClick={() => { d.mode = m; emit(); }}>{l}</button>)}</div>
+      <Drop />
+      {d.mode !== "change" && <div className="ap-card ap-script">
+        <div className="ap-card-top"><label htmlFor="auText">{d.mode === "translate" ? "Text to translate" : "Script"}</label>
+          <span className="ap-count">{d.text.length ? `${n(d.text.length)} characters` : ""}</span>
+          <span className="ap-info" title={d.mode === "translate" ? "Perri translates this, then reads it in the new language." : "Write exactly what the voice will read out loud."}><Icon n="info" /></span></div>
+        <textarea id="auText" rows={5} value={d.text} placeholder={d.mode === "translate" ? "Paste the text to translate — or upload a recording above" : "Write exactly what the voice will read out loud."}
+          onChange={e => { d.text = e.target.value; emit(); }} />
+      </div>}
+      {d.mode === "translate" && <div className="ap-card ap-inline"><label htmlFor="auLang">Translate into</label>
+        <select id="auLang" value={d.lang} onChange={e => { d.lang = e.target.value as Au.Lang; emit(); }}>{Au.LANGS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>}
+      <div className="ap-card ap-pickers"><ModelPicker /><VoicePicker /></div>
+      {d.mode === "tts" && <div className="ap-card ap-inline"><span>Batch size</span>
+        <span className="ap-step" role="group" aria-label="Voice-overs per Generate">
+          <button type="button" aria-label="Fewer" disabled={d.count <= 1} onClick={() => { d.count--; emit(); }}>−</button>
+          <span aria-live="polite"><b>{d.count}</b>/4</span>
+          <button type="button" aria-label="More" disabled={d.count >= 4} onClick={() => { d.count++; emit(); }}>+</button></span></div>}
+      <div className="ap-card ap-script">
+        <div className="ap-card-top"><label htmlFor="auNotes">Voice details</label><span className="ap-tag in">Optional</span></div>
+        <textarea id="auNotes" rows={2} value={d.notes} disabled={!!cur && !cur.model.instructions}
+          placeholder={cur && !cur.model.instructions ? `${cur.model.name} doesn't follow voice details — pick another model to use them` : "e.g. Young female voice with a British accent, soft and warm. Excited, giggling"}
+          onChange={e => { d.notes = e.target.value; emit(); }} />
       </div>
-    </article>
+      <button type="button" className="ap-adv" aria-expanded={adv} onClick={() => setAdv(a => !a)}><Icon n="sliders" />Advanced settings<Icon n="chevron" /></button>
+      {adv && <div className="ap-card ap-inline"><label htmlFor="auSpoken">Script language</label>
+        <select id="auSpoken" value={d.spoken} disabled={d.mode === "translate"} onChange={e => { d.spoken = e.target.value as typeof d.spoken; emit(); }}>
+          <option value="auto">Detect from the script</option>{Au.LANGS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>}
+      <span className="ap-grow" />
+      {S.apiKey ? <>
+        <button type="button" className="vs-go ap-go" id="auGenerate" disabled={d.busy || !cur} onClick={() => void Au.generate()}>
+          {d.busy ? "Making…" : <>Generate {credits != null && <span className="vs-go-cost" title={`${n(credits)} credits`}><Icon n="spark" />{n(credits)}</span>}</>}</button>
+        <p className="ap-uses">{credits != null && u.credits?.left != null ? <>Uses {n(credits)} of your {n(u.credits.left)} credits{d.mode === "translate" ? ", plus a little to translate" : ""}</>
+          : d.mode === "change" ? "Priced by the words heard in the recording" : null}</p>
+      </> : <div className="ap-card ap-plan"><b>Audio needs a plan</b><span>Voice-overs use credits from a monthly plan.</span>
+        <button type="button" className="vs-go ap-go" id="auPlans" onClick={() => A.goView("plans")}>See plans</button></div>}
+    </aside>
   );
 }
 
-export function AudioPage() {
-  const { S, ui: u } = useStore();
-  useEffect(() => { Au.settle(); void Au.loadVoiceModels(); }, []);
-  const d = Au.draft, list = S.audios || [];
-  const [panel, setPanel] = useState<"mine" | "how">(list.length ? "mine" : "how"), [clone, setClone] = useState(false);
-  useEffect(() => { if (list.length) setPanel("mine"); }, [list.length]);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const cur = Au.current(), pick = d.model === "auto" ? Au.autoPick() : null, credits = Au.credits();
-  const hasPlan = !!S.apiKey;
-  const needsFile = d.mode === "change";
-  const ready = Au.voiceModels.state === "ready";
+/** Bar heights for the waveform: real peaks once the MP3 is decoded, a steady made-up shape until then. */
+function useWave(blob: Blob | null, seed: string, bars = 96) {
+  const fake = useMemo(() => { let h = 0; for (const ch of seed) h = (h * 33 + ch.charCodeAt(0)) >>> 0;
+    return Array.from({ length: bars }, (_, i) => { h = (h * 1103515245 + 12345) >>> 0; return 0.15 + 0.85 * Math.abs(Math.sin(i / 5 + (h % 100) / 30)) * ((h >>> 8) % 100) / 100; }); }, [seed, bars]);
+  const [real, setReal] = useState<number[] | null>(null);
+  useEffect(() => {
+    let live = true; if (!blob) return;
+    void (async () => {
+      try {
+        const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        const ctx = new AC(), buf = await ctx.decodeAudioData(await blob.arrayBuffer()); void ctx.close();
+        const data = buf.getChannelData(0), step = Math.floor(data.length / bars) || 1, peaks: number[] = [];
+        for (let b = 0; b < bars; b++) { let mx = 0; for (let i = b * step; i < Math.min(data.length, (b + 1) * step); i += 16) mx = Math.max(mx, Math.abs(data[i])); peaks.push(mx); }
+        const top = Math.max(...peaks, 0.01); if (live) setReal(peaks.map(p => Math.max(0.06, p / top)));
+      } catch { /* keep the made-up shape */ }
+    })();
+    return () => { live = false; };
+  }, [blob, bars]);
+  return real || fake;
+}
+function Item({ a }: { a: AudioItem }) {
+  const [blob, setBlob] = useState<Blob | null>(null), [src, setSrc] = useState<string | null>(null), [at, setAt] = useState(0), [playing, setPlaying] = useState(false), [more, setMore] = useState(false);
+  const el = useRef<HTMLAudioElement>(null);
+  useEffect(() => {
+    let url: string | null = null, live = true;
+    if (a.status === "ready") void getAudio(a.id).then(b => { if (live && b) { setBlob(b); url = URL.createObjectURL(b); setSrc(url); } });
+    return () => { live = false; if (url) URL.revokeObjectURL(url); };
+  }, [a.id, a.status]);
+  const wave = useWave(blob, a.id), who = Au.voiceLabel(a.voice).split(" · ")[0];
+  const model = Au.voiceModels.list.find(m => m.id === a.model)?.name || a.model.split("/").pop();
+  const toggle = () => { const v = el.current; if (v) { if (v.paused) void v.play().catch(() => {}); else v.pause(); } };
+  const seek = (e: React.MouseEvent<HTMLDivElement>) => { const v = el.current; if (!v || !v.duration) return; const r = e.currentTarget.getBoundingClientRect(); v.currentTime = (e.clientX - r.left) / r.width * v.duration; if (v.paused) void v.play().catch(() => {}); };
   return (
-    <div className="create" id="audioPage"><div className="vs">
-      <div className="vs-side" role="region" aria-label="Audio settings">
-        <Seg label="What to do" value={d.mode} onChange={m => { d.mode = m; emit(); }} options={MODES} />
-        <div className="vs-card vs-model">
-          <div className="vs-model-top"><div className="vs-model-name" id="auModelName">{d.model === "auto" ? "Perri picks" : cur?.model.name || "Voice model"}</div>
-            <div className="vs-model-why">{!cur ? (Au.voiceModels.state === "error" ? "Couldn't load voices" : "Loading voices…") : pick ? `Using ${pick.model.name} — ${pick.why}` : `≈ ${Au.perThousand(cur.model).toLocaleString("en-IN")} credits per 1,000 characters`}</div></div>
-          {ready && cur && <div className="vs-model-pick au-picks">
-            <Menu label="Voice model" value={d.model} display={d.model === "auto" ? "Perri picks" : cur.model.name} wide icon={<Icon n="spark" />}
-              items={[{ value: "auto", label: "Perri picks", group: "Smart", sub: "The right voice for the language, at good value", chips: ["SMART"] },
-                ...Au.voiceModels.list.map(m => ({ value: m.id, label: m.name, group: m.id.split("/")[0], sub: `${m.voices.length} voices${m.instructions ? " · follows voice details" : ""}` }))]}
-              onChange={id => id === "auto" ? (d.model = "auto", emit()) : Au.pickModel(id)} />
-            <Menu label="Voice" value={cur.voice} display={Au.voiceLabel(cur.voice)} wide icon={<Icon n="mic" />}
-              items={cur.model.voices.map(v => ({ value: v, label: Au.voiceLabel(v) }))} onChange={Au.pickVoice} />
-          </div>}
-        </div>
-        {d.mode === "translate" && <div className="vs-card au-lang"><label htmlFor="auLang">Translate into</label>
-          <select id="auLang" value={d.lang} onChange={e => { d.lang = e.target.value as Au.Lang; emit(); }}>{Au.LANGS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>}
-        {d.mode !== "tts" && <div className={"vs-drop" + (d.file ? " has" : "")}>
-          <span className="vs-opt">{needsFile ? "Required" : "Or a recording"}</span>
-          <b>{d.file ? d.file.name : "Add a recording"}</b>
-          <small>{d.file ? `${(d.file.size / 1048576).toFixed(1)} MB` : "MP3, WAV, M4A or WebM, up to 25 MB"}</small>
-          <div className="au-file">
-            <button type="button" className="vs-mini" onClick={() => fileRef.current?.click()}><Icon n="plus" />{d.file ? "Change" : "Choose file"}</button>
-            {d.file && <button type="button" className="vs-mini" onClick={() => { d.file = null; emit(); }}>Remove</button>}
-          </div>
-          <input ref={fileRef} type="file" accept="audio/*,video/mp4,video/webm" hidden aria-label="Recording" onChange={e => {
-            const f = e.target.files?.[0]; e.target.value = ""; if (!f) return;
-            if (f.size > Au.MAX_UPLOAD) { toast("That recording is over 25 MB — try a shorter one."); return; }
-            d.file = f; emit(); }} />
-          {d.mode === "change" && <small className="au-hint">Perri keeps the words and reads them in the new voice — the timing and feeling of the original aren't kept.</small>}
-        </div>}
-        {!needsFile && <div className="vs-card vs-prompt">
-          <div className="vs-prompt-top"><label htmlFor="auText">{d.mode === "translate" ? "Text to translate" : "Script"}</label><span className="au-count">{d.text.length.toLocaleString("en-IN")} characters</span></div>
-          <textarea id="auText" className="au-text-in" rows={6} value={d.text} placeholder={d.mode === "translate" ? "Paste the text — or add a recording above" : "Write exactly what the voice should read"}
-            onChange={e => { d.text = e.target.value; emit(); }} />
-        </div>}
-        <div className="vs-card">
-          <label htmlFor="auNotes" className="au-lbl">Voice details <small>{cur && !cur.model.instructions ? "(this model doesn't follow them — try Perri picks or another model)" : "optional"}</small></label>
-          <input id="auNotes" className="au-notes" value={d.notes} disabled={!!cur && !cur.model.instructions} placeholder="e.g. warm, slow, like a bedtime story" onChange={e => { d.notes = e.target.value; emit(); }} />
-          {d.mode === "tts" && <div className="vs-batch"><span>Batch size</span>
-            <span className="cr-step" role="group" aria-label="Voice-overs per Generate">
-              <button type="button" aria-label="Fewer" disabled={d.count <= 1} onClick={() => { d.count--; emit(); }}>−</button>
-              <span aria-live="polite"><b>{d.count}</b>/4</span>
-              <button type="button" aria-label="More" disabled={d.count >= 4} onClick={() => { d.count++; emit(); }}>+</button></span></div>}
-        </div>
-        {hasPlan ? <>
-          <button type="button" className="vs-go" id="auGenerate" disabled={d.busy || !cur} onClick={() => void Au.generate()}>
-            {d.busy ? "Making…" : <>Generate {credits != null && <span className="vs-go-cost"><Icon n="spark" />{credits.toLocaleString("en-IN")}</span>}</>}</button>
-          <p className="vs-uses">{credits != null && u.credits?.left != null ? <>Uses {credits.toLocaleString("en-IN")} of your {u.credits.left.toLocaleString("en-IN")} credits{d.mode === "translate" ? ", plus a little to translate" : ""}</>
-            : d.mode === "change" ? "Priced by the words heard in the recording" : null}</p>
-        </> : <div className="vs-card au-plan"><b>Audio needs a plan</b><span>Voice-overs use credits from a monthly plan.</span>
-          <button type="button" className="vs-go" id="auPlans" onClick={() => A.goView("plans")}>See plans</button></div>}
-        <button type="button" className="au-clone" aria-expanded={clone} onClick={() => setClone(c => !c)}>Clone a voice <span className="au-soon">Coming soon</span></button>
-        {clone && <p className="au-hint">Attach a 10–60 second sample and Perri will read in that voice. It arrives once a voice-cloning model is available.</p>}
+    <article className={"ap-item " + a.status + (playing ? " playing" : "")}>
+      <button type="button" className="ap-av" style={{ background: Au.voiceGradient(a.voice) }} aria-label={playing ? "Pause" : "Play"} disabled={!src} onClick={toggle}>
+        <span className="ap-av-ico">{a.status === "busy" ? <span className="cr-spin" /> : playing ? "❚❚" : <Icon n="play" />}</span></button>
+      <div className="ap-who"><b>{who}</b><span title={a.text}>{a.status === "failed" ? <em className="ap-err">{a.error || "Failed"}</em> : a.text}</span></div>
+      <div className={"ap-wave" + (src ? "" : " off")} onClick={seek} aria-hidden="true">{wave.map((h, i) => <i key={i} className={i / wave.length < at ? "on" : ""} style={{ height: `${Math.round(h * 100)}%` }} />)}</div>
+      <span className="ap-model"><Icon n="bars" />{model}{a.mode !== "tts" && <small>{MODE_NAME[a.mode]}{a.lang ? ` → ${Au.langName(a.lang)}` : ""}</small>}</span>
+      <div className="ap-acts">
+        <button type="button" className={a.liked ? "on" : ""} aria-label={a.liked ? "Unlike" : "Like"} aria-pressed={!!a.liked} onClick={() => Au.toggleLike(a)}><Icon n="heart" /></button>
+        <button type="button" aria-label="Use these settings again" title="Use again" disabled={a.status === "busy"} onClick={() => Au.reuse(a)}><Icon n="copy" /></button>
+        {src ? <a href={src} download={`perri-${who.replace(/\W+/g, "-").toLowerCase()}-${a.id}.mp3`} aria-label="Download MP3" title="Download"><Icon n="download" /></a>
+          : <button type="button" disabled aria-label="Download"><Icon n="download" /></button>}
+        <span className="ap-more">
+          <button type="button" aria-label="More" data-pop-anchor aria-expanded={more} onClick={() => setMore(m => !m)}><Icon n="dots" /></button>
+          <Pop open={more} onClose={() => setMore(false)} className="ap-menu">
+            <button type="button" onClick={() => { void navigator.clipboard?.writeText(a.text).then(() => toast("Script copied"), () => {}); setMore(false); }}>Copy script</button>
+            <button type="button" className="danger" disabled={a.status === "busy"} onClick={() => { setMore(false); Au.removeAudio(a.id); }}>Delete</button>
+          </Pop>
+        </span>
       </div>
-      <section className="vs-main" aria-label="Your voice-overs">
-        <div className="vs-tabs"><Seg label="Panel" value={panel} onChange={setPanel} options={[["mine", "My audio"], ["how", "How it works"]]} /></div>
-        {panel === "mine" ? (list.length
-          ? <div className="vs-grid"><p className="cr-kept">Kept in this browser</p><div className="au-grid">{list.map(a => <Player key={a.id} a={a} />)}</div></div>
-          : <div className="cr-empty"><span className="cr-empty-ico"><Icon n="mic" /></span><strong>Nothing here yet</strong><span>Write a script on the left and press “Generate”</span></div>)
-          : <div className="vs-how">
-            <h1>Make a voice-over in three steps</h1><p>Lifelike speech in English, Hindi and more</p>
-            <ol>{STEPS.map((s, i) => <li key={s.t}><div className="vs-how-art" aria-hidden="true"><Icon n={s.ic} /></div><span className="vs-num">{i + 1}</span><b>{s.t}</b><span>{s.d}</span></li>)}</ol>
-          </div>}
-        <div className="vs-foot"><div><b>Narration for your videos</b><span>Make the voice-over here, then build the clips on the Video page.</span></div>
-          <button type="button" className="btn" onClick={() => { C.setTab("video"); A.goView("create"); }}>Open Video</button></div>
+      {src && <audio ref={el} src={src} preload="metadata" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => { setPlaying(false); setAt(0); }}
+        onTimeUpdate={e => { const v = e.currentTarget; if (v.duration) setAt(v.currentTime / v.duration); }} />}
+    </article>
+  );
+}
+const FILTERS: [string, string][] = [["all", "All"], ["liked", "Liked"], ["tts", "Text to speech"], ["change", "Voice change"], ["translate", "Translate"]];
+const day = (t: number) => new Date(t).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+function History({ list }: { list: AudioItem[] }) {
+  const [f, setF] = useState("all"), [open, setOpen] = useState(false);
+  const shown = list.filter(a => f === "all" || (f === "liked" ? a.liked : a.mode === f));
+  const days: [string, AudioItem[]][] = [];
+  for (const a of shown) { const k = day(a.createdAt), g = days.find(x => x[0] === k); if (g) g[1].push(a); else days.push([k, [a]]); }
+  return <>
+    <span className="ap-filter">
+      <button type="button" id="auFilter" data-pop-anchor aria-expanded={open} className={f !== "all" ? "on" : ""} onClick={() => setOpen(o => !o)}><Icon n="filter" />{f === "all" ? "Filters" : FILTERS.find(x => x[0] === f)![1]}</button>
+      <Pop open={open} onClose={() => setOpen(false)} className="ap-menu right">{FILTERS.map(([k, l]) =>
+        <button key={k} type="button" aria-pressed={f === k} onClick={() => { setF(k); setOpen(false); }}>{l}{f === k ? " ✓" : ""}</button>)}</Pop>
+    </span>
+    {days.length ? days.map(([k, items]) => <section key={k} className="ap-day"><h2>{k}</h2>{items.map(a => <Item key={a.id} a={a} />)}</section>)
+      : <div className="cr-empty"><span className="cr-empty-ico"><Icon n="mic" /></span><strong>{list.length ? "Nothing matches this filter" : "Nothing here yet"}</strong>
+        <span>{list.length ? "Try another filter." : "Write a script on the left and press “Generate”"}</span></div>}
+    {list.length > 0 && <p className="cr-kept ap-kept">Kept in this browser</p>}
+  </>;
+}
+
+export function AudioPage() {
+  const { S } = useStore();
+  useEffect(() => { Au.settle(); void Au.loadVoiceModels(); }, []);
+  const list = S.audios || [];
+  const [panel, setPanel] = useState<"history" | "how">(list.length ? "history" : "how");
+  useEffect(() => { if (list.length) setPanel("history"); }, [list.length]);
+  return (
+    <div className="create" id="audioPage"><div className="ap">
+      <Side />
+      <section className="ap-main" aria-label="Your voice-overs">
+        <div className="ap-top"><div className="ap-seg" role="tablist" aria-label="Panel">
+          <button type="button" role="tab" aria-selected={panel === "history"} onClick={() => setPanel("history")}><Icon n="folder" />History</button>
+          <button type="button" role="tab" aria-selected={panel === "how"} onClick={() => setPanel("how")}><Icon n="bulb" />How it works</button>
+        </div></div>
+        {panel === "history" ? <History list={list} /> : <AudioHow />}
       </section>
     </div></div>
   );

@@ -75,11 +75,13 @@ export interface AppState {
   audios?: AudioItem[];
   /** Seamless Episode workflow (lib/episode.ts) */
   episodes?: Episode[];
+  /** Story editor: your own workflows (the ready-made ones live in code) */
+  storyWorkflows?: StoryWorkflow[];
   /** Create page reference library: named characters, locations and props (pictures live in videostore) */
   elements?: RefElement[];
 }
 /** A voice-over made on the Audio page. */
-export interface AudioItem { id: string; mode: "tts" | "change" | "translate"; text: string; model: string; voice: string; lang?: string; status: "busy" | "ready" | "failed"; error?: string; createdAt: number }
+export interface AudioItem { id: string; mode: "tts" | "change" | "translate"; text: string; model: string; voice: string; lang?: string; status: "busy" | "ready" | "failed"; error?: string; createdAt: number; liked?: boolean }
 /** A reusable reference. images: keys of its pictures in the media store ("el:<id>:<n>"). */
 export interface RefElement { id: string; kind: "character" | "location" | "prop"; name: string; desc: string; images: string[]; createdAt: number }
 /** One render of an episode clip. */
@@ -109,7 +111,18 @@ export interface ContinuityRule { id: string; text: string; scope: "show" | "sce
 export interface Episode {
   id: string; title: string; script: string; model: string; resolution: string; aspect: string; seconds: number; clips: EpisodeClip[]; createdAt: number;
   cast?: CastMember[]; locations?: EpisodeLocation[]; rules?: ContinuityRule[];
+  /** Story editor: the script's breakdown — one design sheet per character, look, location, vehicle, prop, item or creature */
+  sheets?: StorySheet[];
 }
+export type SheetKind = "character" | "creature" | "location" | "vehicle" | "prop" | "item";
+/** A design sheet from the script breakdown. Approved ones join the reference library (refId). images: media keys. */
+export interface StorySheet {
+  id: string; kind: SheetKind; name: string; desc: string; status: "draft" | "approved" | "rejected"; images: string[]; createdAt: number;
+  refId?: string; lookOf?: string; aliases?: string[]; eps?: { ep: number; on: boolean; why: string }[];
+  scale?: string; scaleEstimated?: boolean; check?: string; mentionedOnly?: boolean;
+}
+export type WorkflowStepKind = "extract" | "sheets" | "approve" | "plan" | "render";
+export interface StoryWorkflow { id: string; name: string; desc: string; builtIn?: boolean; steps: { id: string; kind: WorkflowStepKind; note: string }[] }
 /** Something made on the Create page: a video job, or a set of pictures. */
 export interface Creation {
   id: string; kind: "video" | "image"; prompt: string; model: string; createdAt: number;
