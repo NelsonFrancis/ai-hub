@@ -7,7 +7,7 @@ import type { Creation, Episode, EpisodeClip, RefElement, StorySheet, StoryWorkf
 import { S, emit, save, toast, uid } from "./state";
 import { refreshCredits } from "./billing";
 import { SEAM_CHECKS } from "./media";
-import { putImage, putVideo } from "./videostore";
+import { putImage, putVideo, forgetUnused } from "./videostore";
 import { confirmAsk } from "./ask";
 import * as E from "./episode";
 import { askClaude, currentImageModel, library, makePicture, ready } from "./create";
@@ -46,7 +46,7 @@ export function addSheet(e: Episode, kind: StorySheet["kind"], name = "", desc =
   const s: StorySheet = { id: uid(), kind, name: name || `${KIND_LABEL[kind]} ${sheetsOf(e).filter(x => x.kind === kind).length + 1}`, desc, status: "draft", images: [], createdAt: Date.now() };
   sheetsOf(e).push(s); done(); return s;
 }
-export function removeSheet(e: Episode, s: StorySheet) { unlink(s); e.sheets = sheetsOf(e).filter(x => x.id !== s.id); if (view.source?.type === "sheet" && view.source.id === s.id) view.source = null; done(); }
+export function removeSheet(e: Episode, s: StorySheet) { unlink(s); e.sheets = sheetsOf(e).filter(x => x.id !== s.id); if (view.source?.type === "sheet" && view.source.id === s.id) view.source = null; done(); void forgetUnused(s.images || []); }
 /** The library entry for an approved sheet (creatures count as characters there). */
 function link(s: StorySheet) {
   const kind: RefElement["kind"] = s.kind === "creature" ? "character" : s.kind === "vehicle" || s.kind === "item" ? "prop" : s.kind;

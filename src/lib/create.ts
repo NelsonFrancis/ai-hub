@@ -2,12 +2,12 @@
    Videos go through our server (POST /api/video, the customer's plan key stays there); pictures go straight to OpenRouter
    with the plan key, like a chat reply from an image model. What was made is listed in S().creations; the files themselves
    stay in this browser (videostore). */
-import type { Creation, RefElement } from "../types";
+import type { AppState, Creation, RefElement } from "../types";
 import { S, ui, emit, save, toast, uid } from "./state";
 import { API, MODELS, newestOf } from "./catalog";
 import { api, refreshCredits } from "./billing";
 import { imagesIn, multiShotPrompt, nearestLength, pickReferences, referencesBrief, stripMentions, MAX_REFERENCES, VIDEO_WRITER, type Shot } from "./media";
-import { putVideo, putImage, getImage } from "./videostore";
+import { putVideo, putImage, getImage, mediaKeys, forgetUnused } from "./videostore";
 import { CINEMATIC_PROMPT } from "../skills/cinematic-prompt";
 import { styleLines, withStyle, type StylePicks } from "./styles";
 import { userMessage } from "../../server/errors";
@@ -100,7 +100,8 @@ export async function saveRef() {
 export function addRef(target: "video" | "image", id: string) { const ids = onDraft(target); if (!ids.includes(id)) { ids.push(id); emit(); } }
 export function dropRef(target: "video" | "image", id: string) { const ids = onDraft(target); const k = ids.indexOf(id); if (k >= 0) { ids.splice(k, 1); emit(); } }
 export function deleteRef(id: string) {
-  S().elements = library().filter(e => e.id !== id); dropRef("video", id); dropRef("image", id);
+  const gone = library().find(e => e.id === id)?.images || [];
+  S().elements = library().filter(e => e.id !== id); dropRef("video", id); dropRef("image", id); void forgetUnused(gone);
   refDlg.open = false; save(); emit();
 }
 /** Describe with AI: one short look at the pictures, so models that can't take pictures still get it right. */
@@ -372,7 +373,10 @@ async function generateImages() {
 }
 
 /* ---------- the list ---------- */
-export function removeCreation(id: string) { S().creations = creations().filter(c => c.id !== id); save(); emit(); }
+export function removeCreation(id: string) {
+  const gone = mediaKeys({ creations: creations().filter(c => c.id === id) } as AppState);
+  S().creations = creations().filter(c => c.id !== id); save(); emit(); void forgetUnused(gone);
+}
 /** Reuse: put a creation's prompt and settings back in the composer. */
 export function reuse(c: Creation) {
   setTab(c.kind);

@@ -89,6 +89,20 @@ Use the **Starter** instance (about $7/month) for real customers. Free instances
    - `subscription.resumed`
    - `order.paid` (under Orders — for one-time credit top-ups)
 
+## 7b. Cloudflare R2: saving customers' pictures and videos (10 min)
+Without this, pictures, videos and voice-overs stay only in the browser that made them, and they're gone after signing out. With it, they're saved to the customer's account: Starter 5 GB, Creator 15 GB, Pro 40 GB, Studio 100 GB. After a plan ends, files stay readable for 30 days and are then deleted.
+1. https://dash.cloudflare.com → **R2 Object Storage → Create bucket**. Name it `perri-media` and leave public access **off**.
+2. **R2 → Manage API tokens → Create API token**:
+   - Permission: **Object Read & Write**, applied to `perri-media` only.
+   - Copy the **Access Key ID** and **Secret Access Key** (the secret is shown once), and your **Account ID** (on the R2 overview page).
+3. Bucket `perri-media` → **Settings → CORS policy → Add**:
+   ```json
+   [{ "AllowedOrigins": ["https://perri.in", "https://www.perri.in", "http://localhost:5173"],
+      "AllowedMethods": ["GET", "PUT", "HEAD"], "AllowedHeaders": ["content-type"], "MaxAgeSeconds": 3600 }]
+   ```
+4. Render → **Environment**: add `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_BUCKET` (= `perri-media`), then redeploy. Add the same four lines to your local `.env`.
+5. Check: make a picture while signed in with a plan. In R2 it appears under `u/<user id>/`, and the profile menu shows "Storage … of 5 GB".
+
 ## 8. Test the whole flow (Test Mode)
 1. Open the site → **Sign in to sync** → Continue with Google, or use an email code.
 2. Start a chat. Open the site on your phone, sign in, and check the chat appears within a minute.

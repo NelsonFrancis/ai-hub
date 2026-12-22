@@ -7,6 +7,7 @@ import { join, extname, normalize, sep } from "node:path";
 import * as core from "./core";
 import * as auth from "./auth";
 import { handleSync } from "./sync";
+import { handleMediaUpload, handleMediaDone, handleMediaFile, handleMediaDelete, handleMediaUsage } from "./media";
 import { validUnsubscribe } from "./nudges";
 import { handleReferralStatus } from "./referrals";
 import { handleTopupOrder, handleTopupVerify } from "./topups";
@@ -150,6 +151,12 @@ export function createApp(d: AppDeps, o: AppOptions) {
     "POST /api/mcp/link": async c => mcp.makeLink(deps, (await userLimited(c, "mcp-link", 20, 60)).id),
     "DELETE /api/mcp/link": async c => mcp.revokeLinks(deps, (await userLimited(c, "mcp-link", 20, 60)).id),
     "POST /api/sync": async c => handleSync(deps, (await userLimited(c, "sync", 240, 60)).id, await c.body()),
+    // saved pictures, videos and voice-overs (server/media.ts: Cloudflare R2)
+    "POST /api/media/upload": async c => handleMediaUpload(deps, (await userLimited(c, "media", 600, 60)).id, await c.body()),
+    "POST /api/media/done": async c => handleMediaDone(deps, (await userLimited(c, "media", 600, 60)).id, await c.body()),
+    "POST /api/media/file": async c => handleMediaFile(deps, (await userLimited(c, "media-read", 1200, 60)).id, await c.body()),
+    "POST /api/media/delete": async c => handleMediaDelete(deps, (await userLimited(c, "media", 600, 60)).id, await c.body()),
+    "GET /api/media/usage": async c => handleMediaUsage(deps, (await userLimited(c, "media-read", 1200, 60)).id),
   };
 
   async function serveStatic(res: ServerResponse, pathname: string) {

@@ -4,7 +4,7 @@ import { confirmAsk } from "./ask";
 import type { Plan } from "../types";
 import { TIERS, CURRENCIES, USD_PER_CREDIT, isCurrency, visibleTiers, type Currency, type Tier } from "../../server/pricing";
 
-export interface PackageInfo { id: string; name: string; credits: number; description: string; featured: boolean; comingSoon?: boolean; prices: Record<Currency, number> }
+export interface PackageInfo { id: string; name: string; credits: number; storageGb?: number; description: string; featured: boolean; comingSoon?: boolean; prices: Record<Currency, number> }
 export interface TopupInfo { id: string; credits: number; prices: Record<Currency, number> }
 export interface BillingConfig { enabled: boolean; keyId?: string; packages: PackageInfo[]; topups?: TopupInfo[]; auth?: { google: string | null; email: boolean }; unreachable?: boolean; attempts?: number }
 
@@ -12,7 +12,7 @@ export interface BillingConfig { enabled: boolean; keyId?: string; packages: Pac
 /** The server's list when it has one, otherwise the built-in price list (so the Plans page works offline too). */
 export function packages(): PackageInfo[] {
   if (ui.billing?.packages?.length) return ui.billing.packages;
-  return visibleTiers().map(id => { const t = TIERS[id] as Tier; return { id, name: t.name, credits: t.credits, description: t.description, featured: !!t.featured, comingSoon: !!t.comingSoon, prices: t.prices }; });
+  return visibleTiers().map(id => { const t = TIERS[id] as Tier; return { id, name: t.name, credits: t.credits, storageGb: t.storageGb ?? 5, description: t.description, featured: !!t.featured, comingSoon: !!t.comingSoon, prices: t.prices }; });
 }
 export const isComingSoon = (id: string) => !!packages().find(p => p.id === id)?.comingSoon;
 export { CURRENCIES };

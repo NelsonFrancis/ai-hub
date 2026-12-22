@@ -84,6 +84,23 @@ function ProfileMenu() {
 
 /** Credits left this month as a dot meter, with top-up and upgrade shortcuts (or the free trial's messages). */
 const DOTS = 30;
+interface Usage { enabled: boolean; bytes: number; limitBytes: number; readOnly?: boolean; deleteAt?: number }
+const size = (b: number) => { const g = b / 1024 ** 3; return g >= 0.1 ? `${+g.toFixed(g >= 10 ? 0 : 1)} GB` : `${Math.round(b / 1024 ** 2)} MB`; };
+/** Storage used by saved pictures, videos and voice-overs, against what the plan allows. */
+function StorageLine() {
+  const [use, setUse] = useState<Usage | null>(null);
+  useEffect(() => { if (ui.account.user) void B.api<Usage>("/api/media/usage").then(setUse, () => {}); }, []);
+  if (!use?.enabled || (!use.limitBytes && !use.bytes)) return null;
+  const pct = use.limitBytes ? Math.min(100, (use.bytes / use.limitBytes) * 100) : 100;
+  const day = use.deleteAt ? new Date(use.deleteAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "";
+  return (
+    <div className="tn-storage" title="Your pictures, videos and voice-overs saved to your account">
+      <div className="tn-storage-top"><span>Storage</span><span>{use.limitBytes ? `${size(use.bytes)} of ${size(use.limitBytes)}` : size(use.bytes)}</span></div>
+      <div className={"tn-storage-bar" + (pct >= 90 ? " low" : "")}><i style={{ width: pct + "%" }} /></div>
+      {use.readOnly && <small className="tn-cred-cap tn-cred-note">{day ? `No active plan · saved files are deleted on ${day}` : "No active plan · new files aren't saved to your account"}</small>}
+    </div>);
+}
+
 function CreditsCard({ go }: { go: (fn: () => void) => () => void }) {
   const { S, ui: u } = useStore();
   useEffect(() => { if (S.plan) void B.refreshCredits(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -116,6 +133,7 @@ function CreditsCard({ go }: { go: (fn: () => void) => () => void }) {
       </div>
       <small className="tn-cred-cap">{caption}</small>
       {note && <small className="tn-cred-cap tn-cred-note">{note}</small>}
+      <StorageLine />
       <div className="tn-cred-rows">
         {active && B.topupPacks().length > 0 && <div className="tn-cred-row"><Icon n="bolt" /><span>Top-up credits</span><button type="button" className="tn-pill" onClick={topups}>Get</button></div>}
         <div className="tn-cred-row"><Icon n="card" /><span>{p ? (active ? "Upgrade plan" : "Renew plan") : "Choose a plan"}</span><button type="button" className="tn-pill" onClick={plans}>{p ? (active ? "Upgrade" : "Renew") : "See plans"}</button></div>

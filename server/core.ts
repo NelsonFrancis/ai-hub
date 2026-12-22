@@ -202,7 +202,7 @@ const customerView = (d: Deps, s: SubRecord) => ({
 export function handleConfig(env: Partial<Env>) {
   const enabled = !!(env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET && env.OPENROUTER_MANAGEMENT_KEY && env.KEY_ENCRYPTION_SECRET);
   return { enabled, keyId: enabled ? env.RAZORPAY_KEY_ID : undefined,
-    packages: visibleTiers().map(id => { const t = tier(id); return { id, name: t.name, credits: t.credits, description: t.description, featured: !!t.featured, comingSoon: !!t.comingSoon, prices: t.prices }; }),
+    packages: visibleTiers().map(id => { const t = tier(id); return { id, name: t.name, credits: t.credits, storageGb: t.storageGb ?? 5, description: t.description, featured: !!t.featured, comingSoon: !!t.comingSoon, prices: t.prices }; }),
     topups: Object.entries(TOPUPS).map(([id, t]) => ({ id, credits: t.credits, prices: t.prices })) };
 }
 

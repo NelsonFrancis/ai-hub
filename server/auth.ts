@@ -7,8 +7,9 @@ import type { SignIn } from "./records";
 import { signInCodeEmail, welcomeEmail, siteUrl } from "./emails";
 import { attachReferral } from "./referrals";
 import { removeSyncedData, type SyncDeps } from "./sync";
+import { removeMedia, type MediaEnv } from "./media";
 
-export interface AppEnv extends Env { SESSION_SECRET: string; GOOGLE_CLIENT_ID?: string; RESEND_API_KEY?: string; EMAIL_FROM?: string; /** links in emails; default https://perri.in */ APP_URL?: string }
+export interface AppEnv extends Env, MediaEnv { SESSION_SECRET: string; GOOGLE_CLIENT_ID?: string; RESEND_API_KEY?: string; EMAIL_FROM?: string; /** links in emails; default https://perri.in */ APP_URL?: string }
 export interface GoogleProfile { sub: string; email: string; emailVerified: boolean; name: string }
 export interface AppDeps extends SyncDeps {
   env: AppEnv;
@@ -137,6 +138,7 @@ export async function deleteAccount(d: AppDeps, user: User) {
   const plan = await planForUser(d, user.id);
   if (plan?.status === "active") throw new HttpError(409, "Cancel your plan first (use the link in your Razorpay email), then delete your account.");
   await removeSyncedData(d, user.id);
+  await removeMedia(d, user.id); // saved pictures and videos
   await d.store.del(K.email(user.email));
   if (user.googleSub) await d.store.del(K.google(user.googleSub));
   await d.store.del(K.user(user.id));

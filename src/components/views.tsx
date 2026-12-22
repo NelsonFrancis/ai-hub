@@ -226,7 +226,7 @@ export function Plans() {
             <span className="soon-hint">Start with another plan today — you can switch any time.</span>
           </div> : <>
           <p className="package-for">{p.description}</p><div className="package-price" data-price={p.id}>{price} <small>/ month</small></div>
-          <p className="package-credit">{fmt(p.credits)} credits each month</p><p className="package-tax">≈ {fmt(Math.floor(p.credits / 1000))} short Seedance clips or {fmt(Math.floor(p.credits / 330) * 10)} pictures · taxes included</p>
+          <p className="package-credit">{fmt(p.credits)} credits each month · {p.storageGb ?? 5} GB storage</p><p className="package-tax">≈ {fmt(Math.floor(p.credits / 1000))} short Seedance clips or {fmt(Math.floor(p.credits / 330) * 10)} pictures · taxes included</p>
           <ul className="package-features"><li>Use credits across all cloud models</li><li>Compare up to 3 model replies</li><li>Chats sync across your devices</li><li>Image, PDF &amp; file attachments</li></ul></>}
           {p.comingSoon ? <button className="btn" data-soon={p.id} disabled>Coming soon</button>
             : live && u.billing!.packages.some(x => x.id === p.id)

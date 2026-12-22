@@ -5,6 +5,7 @@
    through GET /api/video/:id/content. */
 import { HttpError, decrypt, orGetKey, activeSubOf, loadSub, rateLimit, record, type Deps, type SubRecord } from "./core";
 import { isCreditsError, isServiceBalance, userMessage } from "./errors";
+import { mediaEnabled, saveVideoFile } from "./media";
 import { USD_PER_CREDIT } from "./pricing";
 import { MAX_REFERENCES } from "../src/lib/media";
 
@@ -170,7 +171,8 @@ export async function videoModelsForApp(d: Deps) {
 
 type Status = "pending" | "in_progress" | "completed" | "failed" | "cancelled" | "expired";
 interface VideoJob { id: string; userId: string; subscriptionId: string; model?: string; prompt: string; duration: number; resolution: string; aspectRatio: string; estUsd?: number;
-  status: Status; createdAt: number; updatedAt: number; cost?: number; error?: string; contentUrl?: string; recorded?: boolean }
+  status: Status; createdAt: number; updatedAt: number; cost?: number; error?: string; contentUrl?: string; recorded?: boolean;
+  /** copied into the account's saved files (media.ts); tries counts failed attempts */ saved?: boolean; saveTries?: number }
 const K = { job: (id: string) => "video:" + id };
 const now = (d: Deps) => (d.now ? d.now() : Date.now());
 const JOB_ID = /^[A-Za-z0-9_-]{4,80}$/;
@@ -270,6 +272,12 @@ export async function handleVideoStatus(d: Deps, userId: string, id: string) {
       job.recorded = true;
       await record(d, r => r.videoMade(userId, { seconds: job.duration, costUsd: job.cost ?? job.estUsd ?? videoCostUsd(job.duration, job.resolution as VideoResolution) }));
     }
+    await d.store.set(K.job(id), job);
+  }
+  // keep the finished file in the customer's account (server side, so it's saved even if the app was closed)
+  if (job.status === "completed" && !job.saved && (job.saveTries || 0) < 3 && mediaEnabled(d)) {
+    try { const ok = await saveVideoFile(d, userId, id, await videoContent(d, userId, id)); job = ok ? { ...job, saved: true } : { ...job, saveTries: 3 }; } // no plan or no room: stop trying
+    catch (e) { job = { ...job, saveTries: (job.saveTries || 0) + 1 }; console.error(`[perri] Couldn't save video ${id}:`, (e as Error).message); }
     await d.store.set(K.job(id), job);
   }
   return { jobId: id, status: job.status, ready: job.status === "completed", cost: job.cost, error: job.error ? userMessage(0, job.error) : undefined, // also cleans errors saved before this check

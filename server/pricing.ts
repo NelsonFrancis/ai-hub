@@ -22,6 +22,8 @@ export const isCurrency = (x: unknown): x is Currency => typeof x === "string" &
 
 export interface Tier {
   name: string; credits: number; description: string;
+  /** Pictures, videos and voice-overs kept in the account (server/media.ts); 5 GB when not set. */
+  storageGb?: number;
   /** Monthly price in each currency (whole units, taxes included). */
   prices: Record<Currency, number>;
   /** No longer sold; kept so existing subscribers still renew correctly. */
@@ -32,13 +34,13 @@ export interface Tier {
 }
 
 export const TIERS = {
-  starter: { name: "Starter", credits: 5000, description: "Try every AI: about 5 short Seedance clips or 150 pictures a month, plus chat.",
+  starter: { name: "Starter", credits: 5000, storageGb: 5, description: "Try every AI: about 5 short Seedance clips or 150 pictures a month, plus chat.",
     prices: { INR: 1000, USD: 12, EUR: 11, GBP: 10, AED: 44, SGD: 16, AUD: 18, CAD: 17 } },
-  creator: { name: "Creator", credits: 13_500, description: "For regular creators: about 13 short clips or 400 pictures a month, plus chat.",
+  creator: { name: "Creator", credits: 13_500, storageGb: 15, description: "For regular creators: about 13 short clips or 400 pictures a month, plus chat.",
     prices: { INR: 2499, USD: 29, EUR: 27, GBP: 24, AED: 106, SGD: 38, AUD: 44, CAD: 40 } },
-  pro: { name: "Pro", credits: 30_000, description: "Made for video: about 30 short 720p clips a month, or fewer on premium models.", featured: true,
+  pro: { name: "Pro", credits: 30_000, storageGb: 40, description: "Made for video: about 30 short 720p clips a month, or fewer on premium models.", featured: true,
     prices: { INR: 4999, USD: 49, EUR: 46, GBP: 41, AED: 180, SGD: 65, AUD: 75, CAD: 68 } },
-  studio: { name: "Studio", credits: 80_000, description: "For studios and daily production: about 80 short clips a month.",
+  studio: { name: "Studio", credits: 80_000, storageGb: 100, description: "For studios and daily production: about 80 short clips a month.",
     prices: { INR: 12999, USD: 129, EUR: 121, GBP: 108, AED: 474, SGD: 170, AUD: 197, CAD: 178 } },
   // no longer sold (old credit scale; credits shown here are the same dollar value in new credits)
   video: { name: "Video", credits: fromLegacyCredits(2_600_000), description: "", hidden: true,

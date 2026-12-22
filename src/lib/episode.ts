@@ -3,12 +3,12 @@
    seam is then reviewed — regenerate a clip with a correction, choose between takes, accept. Clips render through
    POST /api/video like the Create page, so the plan key, credit check and per-model rules all apply.
    Phase 1: no AI checks, no single exported file, no sound pass (see the plan). */
-import type { CastState, Episode, EpisodeClip, EpisodeLocation, EpisodeTake } from "../types";
+import type { AppState, CastState, Episode, EpisodeClip, EpisodeLocation, EpisodeTake } from "../types";
 import { S, emit, save, toast, uid } from "./state";
 import { api, refreshCredits } from "./billing";
 import { chainPrompt, nearestLength, SEAM_CHECKS, MAX_CLIPS, type PlannedClip } from "./media";
 import { blockingBrief, parseEpisodePlan, stateAt, CAST_COLORS, type PlannedEpisode } from "./blocking";
-import { getVideo, putImage, getImage } from "./videostore";
+import { getVideo, putImage, getImage, mediaKeys, forgetUnused } from "./videostore";
 import { confirmAsk } from "./ask";
 import { videoModels, loadVideoModels, ready, askClaude, downloadVideo, draft as createDraft } from "./create";
 
@@ -38,7 +38,10 @@ export function newEpisode() {
   episodes().unshift(e); save(); openEpisode(e.id);
 }
 export function openEpisode(id: string | null) { view.open = id; view.seam = 0; view.tab = "seam"; view.review = false; view.correction = ""; emit(); }
-export function deleteEpisode(id: string) { S().episodes = episodes().filter(e => e.id !== id); if (view.open === id) view.open = null; save(); emit(); }
+export function deleteEpisode(id: string) {
+  const gone = mediaKeys({ episodes: episodes().filter(e => e.id === id) } as AppState);
+  S().episodes = episodes().filter(e => e.id !== id); if (view.open === id) view.open = null; save(); emit(); void forgetUnused(gone);
+}
 /** Change the episode's model and keep its settings valid for it. */
 export function setEpisodeModel(e: Episode, id: string) {
   const m = videoModels.list.find(x => x.id === id); if (!m) return;

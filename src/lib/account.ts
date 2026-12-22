@@ -3,6 +3,7 @@
 import { store, ui, emit, save, toast, type AccountUser } from "./state";
 import { api, applyPlan, hosted, onServerBack, isComingSoon, type ActivateResult } from "./billing";
 import { startSync, stopSync, flushSync } from "./sync";
+import { flushUploads } from "./videostore";
 import { send, goView, clearLocalData } from "./actions";
 import { wasSignedIn, rememberSignedIn } from "./gate";
 import { applyTrial, clearTrial, type TrialInfo } from "./trial";
@@ -118,7 +119,7 @@ function forgetOnDevice() {
 }
 export async function logoutAccount() {
   if (!(await confirmAsk({ title: "Sign out?", message: "Your chats are saved to your account and will be here when you sign in again.", ok: "Sign out" }))) return;
-  if (!(await flushSync()) && !(await confirmAsk({ title: "Some changes haven't synced", danger: true, ok: "Sign out anyway",
+  if (!((await flushSync()) && (await flushUploads())) && !(await confirmAsk({ title: "Some changes haven't synced", danger: true, ok: "Sign out anyway",
     message: "Your latest changes couldn't be saved to your account (check your connection). Signing out now removes them from this browser." }))) return;
   try { await api("/api/auth/logout", {}); } catch { /* the session is forgotten here either way */ }
   forgetOnDevice(); await clearLocalData(); toast("Signed out");

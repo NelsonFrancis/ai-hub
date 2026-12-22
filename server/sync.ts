@@ -14,11 +14,12 @@ export interface ChatStore {
 }
 export interface SyncDeps extends Deps { chats: ChatStore }
 
-export const LIMITS = { chatBytes: 2_000_000, profileBytes: 1_000_000, chatsPerRequest: 200, pageDocs: 100, pageBytes: 6_000_000,
+export const LIMITS = { chatBytes: 2_000_000, profileBytes: 1_000_000, /** creations, stories, references and voice-overs (their files are in media.ts) */ workBytes: 4_000_000, chatsPerRequest: 200, pageDocs: 100, pageBytes: 6_000_000,
   /** Per account, so one (free) sign-up can't fill the database. */
   chatsPerUser: 3000, bytesPerUser: 100_000_000 };
 const CHAT_ID = /^[a-zA-Z0-9_-]{1,64}$/;
 const profileKey = (userId: string) => "profile:" + userId;
+const workKey = (userId: string) => "work:" + userId;
 
 /* Unique, increasing stamps even when several writes land in the same millisecond. */
 let lastStamp = 0;
@@ -49,6 +50,12 @@ export async function handleSync(d: SyncDeps, userId: string, body: unknown) {
     if (b.profile.length > LIMITS.profileBytes) throw new HttpError(413, "Your bots and settings are too large to sync.");
     profile = b.profile;
   }
+  let work: string | undefined;
+  if (b.work !== undefined) {
+    if (typeof b.work !== "string" || !isJsonObject(b.work)) throw new HttpError(400, "Invalid creations list.");
+    if (b.work.length > LIMITS.workBytes) throw new HttpError(413, "Your creations and stories are too large to sync — delete some old ones.");
+    work = b.work;
+  }
 
   // 1b. stay inside the account's storage allowance (uploads that make it smaller — deleting, trimming — always go through)
   if (writes.length) {
@@ -68,6 +75,7 @@ export async function handleSync(d: SyncDeps, userId: string, body: unknown) {
   const started = stamp(d);
   for (const w of writes) await d.chats.put(userId, w.deleted ? { chatId: w.chatId, updated: stamp(d), deleted: true } : { chatId: w.chatId, updated: stamp(d), data: w.data });
   if (profile !== undefined) await d.store.set(profileKey(userId), { updated: stamp(d), data: profile });
+  if (work !== undefined) await d.store.set(workKey(userId), { updated: stamp(d), data: work });
 
   // 3. answer with everything changed since the app's last sync (paged, so a first sync of a big account stays small)
   const docs = await d.chats.page(userId, since, after, LIMITS.pageDocs);
@@ -77,10 +85,10 @@ export async function handleSync(d: SyncDeps, userId: string, body: unknown) {
   const last = out[out.length - 1];
   // when caught up, step back a few seconds: re-sending a few recent chats is harmless, missing a slow write is not
   const next = more && last ? { since: last.updated, after: last.chatId } : { since: Math.max(0, started - 5000), after: "" };
-  const p = await d.store.get<{ updated: number; data: string }>(profileKey(userId));
-  return { chats: out, more, next, profile: p && (since === 0 || p.updated > since) ? p.data : null };
+  const p = await d.store.get<{ updated: number; data: string }>(profileKey(userId)), w = await d.store.get<{ updated: number; data: string }>(workKey(userId));
+  return { chats: out, more, next, profile: p && (since === 0 || p.updated > since) ? p.data : null, work: w && (since === 0 || b.workSince === 0 || w.updated > since) ? w.data : null }; // workSince 0: this device has never had the list
 }
 
 export async function removeSyncedData(d: SyncDeps, userId: string) {
-  await d.chats.removeUser(userId); await d.store.del(profileKey(userId));
+  await d.chats.removeUser(userId); await d.store.del(profileKey(userId)); await d.store.del(workKey(userId));
 }
