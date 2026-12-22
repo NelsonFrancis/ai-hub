@@ -11,7 +11,6 @@ import { AskDialog } from "./components/ask";
 import { Create } from "./components/create";
 import { AudioPage } from "./components/audio";
 import { Workflows } from "./components/workflows";
-import { Connect } from "./components/connect";
 import { chat } from "./lib/state";
 import { appVisible } from "./lib/gate";
 
@@ -73,7 +72,7 @@ export default function App() {
           {u.view === "chat" && <Topbar />}
           <CatalogNotice />
           <div className="scroller" id="scroller"><div id="view" key={u.view} className="view-in">
-            {u.view === "plans" ? <Plans /> : u.view === "explore" ? <Explore /> : u.view === "create" ? <Create /> : u.view === "audio" ? <AudioPage /> : u.view === "workflows" ? <Workflows /> : u.view === "connect" ? <Connect /> : isHome ? <Home /> : <Thread />}
+            {u.view === "plans" ? <Plans /> : u.view === "explore" ? <Explore /> : u.view === "create" ? <Create /> : u.view === "audio" ? <AudioPage /> : u.view === "workflows" ? <Workflows /> : isHome ? <Home /> : <Thread />}
           </div></div>
           <ToBottom />
           <Composer />

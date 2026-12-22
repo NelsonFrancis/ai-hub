@@ -18,7 +18,8 @@ export type Mode = AudioItem["mode"];
 /** What's being written on the page — kept while switching tabs, not saved. */
 export const draft = {
   mode: "tts" as Mode, text: "", notes: "", model: "auto", voice: "", lang: "hi" as Lang, count: 1,
-  file: null as File | null, busy: false, spoken: "auto" as "auto" | Lang,
+  /** Advanced settings: the language the script is in ("auto" = guess from the script) */ spoken: "auto" as "auto" | Lang,
+  file: null as File | null, busy: false,
 };
 
 /* ---------- voice models: voices from /audio/speech/models, prices from /models ---------- */
@@ -33,6 +34,8 @@ export async function loadVoiceModels() {
     if (!a.ok || !b.ok) throw new Error("models");
     const speech = (await a.json() as { data: SpeechModel[] }).data, priced = (await b.json() as { data: PricedModel[] }).data;
     voiceModels.list = curate(speech, priced); voiceModels.state = voiceModels.list.length ? "ready" : "error";
+    // no automatic choice in the menu: start on the first featured model (else the first one listed)
+    if (draft.model === "auto" || !voiceModels.list.some(m => m.id === draft.model)) { const { featured, rest } = pickerModels(), m = featured[0] || rest[0]; if (m) pickModel(m.id); }
   } catch { voiceModels.state = "error"; }
   emit();
 }
@@ -44,9 +47,20 @@ export function curate(speech: SpeechModel[], priced: PricedModel[]): VoiceModel
     const out = m.output_modalities?.find(o => o.type === "speech")?.supported_parameters || {};
     const voices = out.voice?.values || [], formats = out.response_format?.values || [], p = price.get(m.id);
     const perChar = Number(p?.prompt || 0);
-    if (m.id.endsWith(":free") || !voices.length || !formats.includes("mp3") || !(perChar > 0) || Number(p?.completion || 0) > 0) return [];
+    if (isSfx({ id: m.id, name: m.name || "" }) || m.id.endsWith(":free") || !voices.length || !formats.includes("mp3") || !(perChar > 0) || Number(p?.completion || 0) > 0) return [];
     return [{ id: m.id, name: (m.name || m.id).replace(/^[^:]+:\s*/, ""), voices, perChar, instructions: !!out.instructions }];
   }).sort((a, b) => a.perChar - b.perChar);
+}
+/** Featured voice models, in this order, when OpenRouter has them (matched on id and name). Sound-effect models are
+    left out of the Audio page altogether. */
+const FEATURED: RegExp[] = [/seed[\s_-]*audio[\s_-]*1\.5/i, /seed[\s_-]*audio[\s_-]*1(\.0)?\b(?!\.5)/i, /eleven\w*[\s_-]*v4(?![\s_-]*turbo)/i, /eleven\w*[\s_-]*v4[\s_-]*turbo/i,
+  /eleven\w*[\s_-]*v3/i, /qwen[\s\w.-]*(audio|tts)/i, /minimax[\s\w.-]*speech[\s_-]*2\.8[\s_-]*hd/i, /seed[\s_-]*speech/i];
+export const isSfx = (m: { id: string; name: string }) => /\bsfx\b|sound[\s_-]*effect|mirelo/i.test(m.id + " " + m.name);
+/** The models for the picker: featured first (in FEATURED order), then the rest; no sound-effect models. */
+export function pickerModels() {
+  const list = voiceModels.list.filter(m => !isSfx(m)), rank = (m: VoiceModel) => { const i = FEATURED.findIndex(re => re.test(m.id + " " + m.name)); return i < 0 ? 99 : i; };
+  const featured = list.filter(m => rank(m) < 99).sort((a, b) => rank(a) - rank(b));
+  return { featured, rest: list.filter(m => rank(m) === 99) };
 }
 /** "af_heart" → "Heart · US", "hi-IN-Kavya:MAI-Voice-2.1" → "Kavya · hi-IN", "george" → "George". */
 export function voiceLabel(v: string) {
@@ -55,21 +69,6 @@ export function voiceLabel(v: string) {
   const m = /^([a-z]{2}-[A-Z]{2})-([^:]+)/.exec(v);
   if (m) return `${m[2]} · ${m[1]}`;
   return cap(v.replace(/[_-]+/g, " "));
-}
-/** Sound-effect models make noises, not voices: kept out of the voice list. */
-export const isSfx = (m: { id: string; name: string }) => /\bsfx\b|sound[\s_-]*effect|mirelo/i.test(m.id + " " + m.name);
-const FEATURED = [/seed[\s_-]*audio[\s_-]*1\.5/i, /seed[\s_-]*audio[\s_-]*1(\.0)?\b(?!\.5)/i, /eleven\w*[\s_-]*v4(?![\s_-]*turbo)/i, /eleven\w*[\s_-]*v4[\s_-]*turbo/i, /eleven\w*[\s_-]*v3/i,
-  /qwen[\s\w.-]*(audio|tts)/i, /minimax[\s\w.-]*speech[\s_-]*2\.8[\s_-]*hd/i, /seed[\s_-]*speech/i];
-/** The model list for the picker: the well-known ones first (in a set order), then the rest, cheapest first. */
-export function featured() {
-  const list = voiceModels.list.filter(m => !isSfx(m)), rank = (m: VoiceModel) => { const i = FEATURED.findIndex(re => re.test(m.id + " " + m.name)); return i < 0 ? 99 : i; };
-  return { featured: list.filter(m => rank(m) < 99).sort((a, b) => rank(a) - rank(b)), rest: list.filter(m => rank(m) === 99) };
-}
-/** A voice's own colour, the same every time. */
-export function voiceGradient(v: string) {
-  let h = 0; for (const ch of v) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  const a = h % 360, b = (a + 40) % 360;
-  return `linear-gradient(135deg,hsl(${a} 85% 62%),hsl(${b} 80% 42%))`;
 }
 const cap = (s: string) => s.replace(/^\w/, c => c.toUpperCase());
 
@@ -153,8 +152,8 @@ export async function generate() {
   if (draft.busy || !ready()) return;
   const d = draft, c = current();
   if (!c) { toast(voiceModels.state === "error" ? "Couldn't load voices — check your connection." : "Voices are still loading…"); return; }
-  const needsFile = d.mode === "change" || (d.mode === "translate" && !d.text.trim());
-  if (needsFile && !d.file) { toast(d.mode === "change" ? "Add a recording to change its voice." : "Write the text or add a recording to translate."); return; }
+  const needsFile = d.mode === "change" || (!d.text.trim() && !!d.file);
+  if (d.mode === "change" && !d.file) { toast("Add a recording to change its voice."); return; }
   if (!needsFile && !d.text.trim()) { toast("Write what the voice should say."); return; }
   if (d.text.length > 20000) { toast("That's over 20,000 characters — split it into parts."); return; }
   const n = d.mode === "tts" ? d.count : 1;

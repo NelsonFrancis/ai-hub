@@ -44,7 +44,7 @@ test("nudges: first a day after sign-up, then weekly", async () => {
   await w.login("new@b.co");
   w.clock.advance(23 * H); assert.equal(await quiet(w.run), 0, "not before 24 h");
   w.clock.advance(2 * H); assert.equal(await quiet(w.run), 1);
-  assert.match(w.mail[0].subject, /account is ready/); assert.match(w.mail[0].text, /https:\/\/perri\.in\/\?plans/); assert.match(w.mail[0].text, /₹499/);
+  assert.match(w.mail[0].subject, /account is ready/); assert.match(w.mail[0].text, /https:\/\/perri\.in\/\?plans/); assert.match(w.mail[0].text, /₹1,000/);
   assert.equal(await quiet(w.run), 0, "running again the same hour sends nothing");
   w.clock.advance(2 * DAY); assert.equal(await quiet(w.run), 0, "not again within a week");
   w.clock.advance(5 * DAY); assert.equal(await quiet(w.run), 1);

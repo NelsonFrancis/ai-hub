@@ -11,7 +11,7 @@ import { handleReferralStatus, referralCodeFor, REFERRAL_CREDITS } from "../refe
 import { USD_PER_CREDIT } from "../pricing";
 import { createApp } from "../app";
 
-const BONUS_USD = REFERRAL_CREDITS * USD_PER_CREDIT; // ≈ $0.0467
+const BONUS_USD = REFERRAL_CREDITS * USD_PER_CREDIT; // ≈ $0.116
 interface Key { hash: string; limit: number; usage: number; disabled: boolean }
 function world() {
   let t = 1_700_000_000_000; const clock = { now: () => t, advance: (ms: number) => { t += ms; } };
@@ -42,7 +42,7 @@ function world() {
     return { subscriptionId, paymentId, view: r };
   };
   const webhook = (event: string, subId: string, paymentId?: string) => {
-    const raw = JSON.stringify({ event, payload: { subscription: { entity: { id: subId } }, ...(paymentId ? { payment: { entity: { id: paymentId, amount: 49900, currency: "INR" } } } : {}) } });
+    const raw = JSON.stringify({ event, payload: { subscription: { entity: { id: subId } }, ...(paymentId ? { payment: { entity: { id: paymentId, amount: 100000, currency: "INR" } } } : {}) } });
     return handleWebhook(d, raw, hmacHex("wh", raw));
   };
   const keyOf = async (subId: string) => keys.get((await d.store.get<SubRecord>("sub:" + subId))!.keyHash!)!;
@@ -51,7 +51,7 @@ function world() {
 }
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 
-test("referrals: the friend buys their first plan → both get 10,000 credits on this month's allowance, and an email", async () => {
+test("referrals: the friend buys their first plan → both get 100 credits on this month's allowance, and an email", async () => {
   const w = world();
   const sharer = await w.signUp("sharer@b.co");
   const sharerPlan = await w.pay(sharer.id, "sharer@b.co");
@@ -60,15 +60,15 @@ test("referrals: the friend buys their first plan → both get 10,000 credits on
   const friend = await w.signUp("friend@b.co", code.toLowerCase()); // codes are case-insensitive
   assert.equal(w.records.users.get("friend@b.co")!.referredBy, "sharer@b.co");
   const friendPlan = await w.pay(friend.id, "friend@b.co");
-  assert.ok(near((await w.keyOf(friendPlan.subscriptionId)).limit, 1.4 + BONUS_USD), "friend's limit");
-  assert.ok(near((await w.keyOf(sharerPlan.subscriptionId)).limit, 1.4 + BONUS_USD), "sharer's limit");
+  assert.ok(near((await w.keyOf(friendPlan.subscriptionId)).limit, 5.8 + BONUS_USD), "friend's limit");
+  assert.ok(near((await w.keyOf(sharerPlan.subscriptionId)).limit, 5.8 + BONUS_USD), "sharer's limit");
   assert.equal(friendPlan.view.bonusCredits, REFERRAL_CREDITS, "the app sees the friend's bonus straight away");
   assert.equal((await planForUser(w.d, sharer.id))?.bonusCredits, REFERRAL_CREDITS);
   assert.deepEqual(w.rewardMails().map(m => m.to).sort(), ["friend@b.co", "sharer@b.co"]);
   const st = await handleReferralStatus(w.d, sharer.id);
-  assert.deepEqual({ joined: st.joined, bought: st.bought, earned: st.earned, banked: st.banked }, { joined: 1, bought: 1, earned: 10_000, banked: 0 });
+  assert.deepEqual({ joined: st.joined, bought: st.bought, earned: st.earned, banked: st.banked }, { joined: 1, bought: 1, earned: 100, banked: 0 });
   assert.equal(st.link, `https://perri.in/?ref=${code}`);
-  assert.equal(w.records.users.get("sharer@b.co")!.referralEarned, 10_000);
+  assert.equal(w.records.users.get("sharer@b.co")!.referralEarned, 100);
 });
 
 test("referrals: a sharer without a plan has the credits banked, then added when they start one", async () => {
@@ -76,14 +76,14 @@ test("referrals: a sharer without a plan has the credits banked, then added when
   const sharer = await w.signUp("sharer@b.co");
   const friend = await w.signUp("friend@b.co", await referralCodeFor(w.d, sharer.id));
   await w.pay(friend.id, "friend@b.co");
-  assert.equal((await handleReferralStatus(w.d, sharer.id)).banked, 10_000);
+  assert.equal((await handleReferralStatus(w.d, sharer.id)).banked, 100);
   assert.match(w.rewardMails().find(m => m.to === "sharer@b.co")!.text, /as soon as you start a plan/);
   const p = await w.pay(sharer.id, "sharer@b.co");
-  assert.ok(near((await w.keyOf(p.subscriptionId)).limit, 1.4 + BONUS_USD));
-  assert.equal(p.view.bonusCredits, 10_000);
+  assert.ok(near((await w.keyOf(p.subscriptionId)).limit, 5.8 + BONUS_USD));
+  assert.equal(p.view.bonusCredits, 100);
   assert.equal((await handleReferralStatus(w.d, sharer.id)).banked, 0, "the bank is emptied");
   await w.webhook("subscription.charged", p.subscriptionId, p.paymentId); // Razorpay's copy of the same payment
-  assert.ok(near((await w.keyOf(p.subscriptionId)).limit, 1.4 + BONUS_USD), "not added twice");
+  assert.ok(near((await w.keyOf(p.subscriptionId)).limit, 5.8 + BONUS_USD), "not added twice");
 });
 
 test("referrals: paid once per friend — not again for webhook retries, plan switches or renewals; bonus expires at renewal", async () => {
@@ -94,11 +94,11 @@ test("referrals: paid once per friend — not again for webhook retries, plan sw
   await w.webhook("subscription.charged", fp.subscriptionId, fp.paymentId); // retry of the first payment
   const fk = await w.keyOf(fp.subscriptionId); fk.usage = 0.5;
   await w.webhook("subscription.charged", fp.subscriptionId, "pay_RENEW0001"); // next month
-  assert.ok(near(fk.limit, 0.5 + 1.4), "renewal: usage + the plan's allowance — last month's bonus is gone");
+  assert.ok(near(fk.limit, 0.5 + 5.8), "renewal: usage + the plan's allowance — last month's bonus is gone");
   assert.equal((await w.d.store.get<SubRecord>("sub:" + fp.subscriptionId))!.bonusCredits, 0);
   const sw = await w.pay(friend.id, "friend@b.co", "creator", fp.subscriptionId); // friend switches plan
-  assert.ok(near((await w.keyOf(sw.subscriptionId)).limit, 4.67), "no second reward on a switch");
-  assert.ok(near((await w.keyOf(sp.subscriptionId)).limit, 1.4 + BONUS_USD), "sharer rewarded once");
+  assert.ok(near((await w.keyOf(sw.subscriptionId)).limit, 15.66), "no second reward on a switch");
+  assert.ok(near((await w.keyOf(sp.subscriptionId)).limit, 5.8 + BONUS_USD), "sharer rewarded once");
   assert.equal(w.rewardMails().length, 2);
   const st = await handleStatus(w.d, { subscriptionId: fp.subscriptionId, token: fp.view.token }); assert.equal(st.bonusCredits, 0);
 });
@@ -121,14 +121,14 @@ test("referrals: no reward for own code, unknown codes, existing or returning ac
   assert.ok(gone.id);
 });
 
-test("referrals: no limit — 12 friends earn 120,000", async () => {
+test("referrals: no limit — 12 friends earn 1,200", async () => {
   const w = world();
   const sharer = await w.signUp("sharer@b.co"); await w.pay(sharer.id, "sharer@b.co");
   const code = await referralCodeFor(w.d, sharer.id);
   for (let i = 0; i < 12; i++) { const f = await w.signUp(`f${i}@b.co`, code); await w.pay(f.id, `f${i}@b.co`); }
   const st = await handleReferralStatus(w.d, sharer.id);
-  assert.deepEqual([st.joined, st.bought, st.earned], [12, 12, 120_000]);
-  assert.equal((await planForUser(w.d, sharer.id))?.bonusCredits, 120_000);
+  assert.deepEqual([st.joined, st.bought, st.earned], [12, 12, 1200]);
+  assert.equal((await planForUser(w.d, sharer.id))?.bonusCredits, 1200);
 });
 
 test("referrals: Google sign-up carries the code too; /api/referral needs sign-in", async () => {
@@ -144,4 +144,14 @@ test("referrals: Google sign-up carries the code too; /api/referral needs sign-i
     const r = await fetch(base + "/api/referral", { headers: { Cookie: (login.headers.get("set-cookie") || "").split(";")[0] } });
     assert.equal(r.status, 200); assert.match((await r.json()).link, /\/\?ref=[2-9A-Z]{8}$/);
   } finally { server.close(); }
+});
+
+test("referrals: credits banked before the Dec 2026 credit scale are converted when the sharer starts a plan", async () => {
+  const w = world();
+  const sharer = await w.signUp("old@b.co");
+  await w.d.store.set("refbank:" + sharer.id, 20_000); // two old referrals, counted in old ≈ token credits
+  assert.equal((await handleReferralStatus(w.d, sharer.id)).banked, 80);
+  const p = await w.pay(sharer.id, "old@b.co");
+  assert.equal(p.view.bonusCredits, 80);
+  assert.ok(!(await w.d.store.get("refbank:" + sharer.id)), "the old bank is emptied");
 });

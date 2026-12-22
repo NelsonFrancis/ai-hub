@@ -14,13 +14,14 @@ import { USD_PER_CREDIT } from "../../server/pricing";
 
 /** A video model as GET /api/video/models describes it (server/videos.ts). */
 export interface VideoModel { id: string; name: string; provider: string; blurb: string; durations: number[]; resolutions: string[]; aspects: string[]; frames: string[]; references: boolean; audio: boolean;
-  /** USD a second by "quality|shape|sound" (1/0), and per reference picture — for the cost on Generate */ rates?: Record<string, number>; refUsd?: number }
+  /** USD a second by "quality|shape|sound" (1/0), and per reference picture — for the cost on Generate */ rates?: Record<string, number>; refUsd?: number;
+  /** when OpenRouter added it (seconds) and whether it's one of the top picks — for the NEW and TOP tags */ created?: number; top?: boolean }
 
 /** What's being written in the composer — kept while switching tabs and pages, not saved. */
 export const draft = {
   prompt: "", multi: false, shots: [{ text: "", seconds: 3 }, { text: "", seconds: 3 }] as Shot[],
   model: "", duration: 5, resolution: "", aspect: "16:9", audio: true,
-  /** Perri picks: the model follows the prompt and references (see autoPick) until the user chooses one */ auto: true,
+  /** Perri picks (off — the model menu has no automatic choice now): the model follows the prompt (see autoPick) */ auto: false,
   /** references on the current video / picture (ids in the library) */
   elements: [] as string[], imgElements: [] as string[],
   imgPrompt: "", imgModel: "", imgAspect: "1:1", imgCount: 1,
@@ -147,13 +148,68 @@ export function videoCredits(): number | null {
   return Math.ceil(usd / USD_PER_CREDIT) * draft.count;
 }
 
-/* ---------- image models ---------- */
-/** Models that draw pictures, Google's (Nano Banana) first, newest first. */
-export function imageModels() {
-  const can = MODELS.filter(m => m.imgOut && !m.id.includes(":") && !m.id.startsWith("openrouter/"));
-  return can.sort((a, b) => (+b.id.startsWith("google/") - +a.id.startsWith("google/")) || b.created - a.created);
+/* ---------- image models: OpenRouter's Image API (GET /images/models, POST /images) ---------- */
+/** An image model as GET /api/v1/images/models describes it. */
+export interface ImageModel { id: string; name: string; desc: string; created: number; aspects: string[]; resolutions: string[]; refMax: number;
+  /** USD per output image token from the chat catalogue, when it has the model (for the cost line) */ pimg?: number; pout: number;
+  /** can also take a reference picture */ img: boolean }
+interface RawImageModel { id?: string; name?: string; description?: string; created?: number; supported_parameters?: Record<string, { type?: string; values?: string[]; min?: number; max?: number } | undefined> }
+export const imageCatalog: { list: ImageModel[]; state: "idle" | "loading" | "ready" | "error" } = { list: [], state: "idle" };
+/** Menu order: the top picks first, then every other model, newest first. */
+const IMAGE_ORDER = ["meta/muse-image-2", "bytedance-seed/seedream-5-5", "openai/gpt-image-2.6-sunburst", "openai/gpt-image-2.6-flare", "google/gemini-nano-banana-3", "google/gemini-nano-banana-2.1",
+  "minimax/minimax-h3-image", "minimax/minimax-h3-image-highspeed", "bytedance-seed/seedream-5-0-lite", "bytedance-seed/seedream-5-0-flash", "bytedance-seed/seedream-4.5", "google/gemini-3-pro-image",
+  "google/gemini-3.1-flash-lite-image", "black-forest-labs/flux-3-1-image", "black-forest-labs/flux-3-image", "recraft/recraft-v4.1", "recraft/recraft-v4.1-pro", "recraft/recraft-v4.1-vector"];
+/** Not general picture models: utilities and edit-only models that need a source picture. */
+const NOT_IMAGE_GEN = /remove-background|upscal|panorama/i;
+export function parseImageModels(j: unknown): ImageModel[] {
+  const data = ((j as { data?: RawImageModel[] })?.data || []).filter(x => x && typeof x.id === "string" && !x.id.includes(":"));
+  const out = data.flatMap(x => {
+    const p = x.supported_parameters || {}, refs = p.input_references;
+    if (NOT_IMAGE_GEN.test(x.id!) || (refs?.min ?? 0) >= 1) return [];
+    const chat = MODELS.find(m => m.id === x.id);
+    return [{ id: x.id!, name: String(x.name || x.id).replace(/^[^:]+:\s*/, "").replace(/\s*\((Gemini|GPT)[^)]*\)\s*$/, ""), desc: String(x.description || "").replace(/\s+/g, " ").slice(0, 90),
+      created: x.created || 0, aspects: p.aspect_ratio?.values || [], resolutions: p.resolution?.values || [], refMax: refs?.max ?? 0, img: (refs?.max ?? 0) > 0, pimg: chat?.pimg, pout: chat?.pout || 0 }];
+  });
+  const rank = (m: ImageModel) => { const i = IMAGE_ORDER.indexOf(m.id); return i < 0 ? 999 : i; };
+  return out.sort((a, b) => rank(a) - rank(b) || b.created - a.created);
+}
+export async function loadImageModels() {
+  if (imageCatalog.state === "loading" || imageCatalog.state === "ready") return;
+  imageCatalog.state = "loading"; emit();
+  try { const r = await fetch(API + "/images/models"); if (!r.ok) throw new Error("models"); imageCatalog.list = parseImageModels(await r.json()); imageCatalog.state = imageCatalog.list.length ? "ready" : "error"; }
+  catch { imageCatalog.state = "error"; }
+  emit();
+}
+/** Output tokens a 1K picture uses (Gemini image models), to estimate the price of one picture. */
+const IMAGE_TOKENS = 1290;
+/** About how many credits one picture costs on this model (null when no price is known up front). */
+export const imageCredits = (m: { pimg?: number; pout: number }) => { const usd = (m.pimg || 0) * IMAGE_TOKENS; return usd > 0 ? Math.ceil(usd / USD_PER_CREDIT) : null; };
+/** The picture models: from the Image API, or — if it can't be read — the chat models that make pictures. */
+export function imageModels(): ImageModel[] {
+  if (imageCatalog.list.length) return imageCatalog.list;
+  return MODELS.filter(m => m.imgOut && !m.id.includes(":") && !m.id.startsWith("openrouter/"))
+    .map(m => ({ id: m.id, name: m.name.replace(/^[^:]+:\s*/, "").replace(/\s*\((Gemini|GPT)[^)]*\)\s*$/, ""), desc: "", created: m.created, aspects: [], resolutions: [], refMax: m.img ? 4 : 0, img: m.img, pimg: m.pimg, pout: m.pout }))
+    .sort((a, b) => b.created - a.created);
 }
 export const currentImageModel = () => imageModels().find(m => m.id === draft.imgModel) || imageModels()[0];
+/** One picture from a prompt on this model (the Image API when the model is on it, else chat), as a data URL. */
+export async function makePicture(m: ImageModel, prompt: string, aspect: string): Promise<string | null> {
+  const headers = { Authorization: "Bearer " + S().apiKey, "Content-Type": "application/json", "X-Title": "Perri" };
+  if (imageCatalog.list.some(x => x.id === m.id)) {
+    const r = await fetch(API + "/images", { method: "POST", headers, body: JSON.stringify({ model: m.id, prompt, ...(!m.aspects.length || m.aspects.includes(aspect) ? { aspect_ratio: aspect } : {}) }) });
+    if (!r.ok) throw new Error(friendly(r.status, await orError(r)));
+    return imagesFrom(await r.json())[0] || null;
+  }
+  const r = await fetch(API + "/chat/completions", { method: "POST", headers, body: JSON.stringify({ model: m.id, modalities: ["image", "text"], image_config: { aspect_ratio: aspect }, messages: [{ role: "user", content: prompt }] }) });
+  if (!r.ok) throw new Error(friendly(r.status, await orError(r)));
+  return imagesIn(await r.json())[0] || null;
+}
+/** Pictures in an Image API answer as data URLs (b64_json, or a URL as given). */
+function imagesFrom(j: unknown): string[] {
+  const mime = (b: string) => b.startsWith("/9j/") ? "image/jpeg" : b.startsWith("UklGR") ? "image/webp" : b.startsWith("PHN2") || b.startsWith("PD94") ? "image/svg+xml" : b.startsWith("R0lG") ? "image/gif" : "image/png";
+  return ((j as { data?: { b64_json?: string; url?: string }[] })?.data || [])
+    .map(d => d.b64_json ? `data:${mime(d.b64_json)};base64,${d.b64_json}` : d.url || "").filter(u => /^(data:image\/|https:\/\/)/.test(u));
+}
 
 /* ---------- who can create ---------- */
 /** Signed out → sign in (then carry on); no plan → Plans. Images and videos aren't part of the free trial. */
@@ -281,11 +337,21 @@ async function generateImages() {
   draft.busy = true; emit();
   const c: Creation = { id: uid(), kind: "image", prompt, model: m.id, createdAt: Date.now(), status: "pending", aspectRatio: draft.imgAspect, count: 0 };
   creations().unshift(c); save(); emit();
-  const refs = await referencesFor(draft.imgElements, prompt, 4);
+  const refs = await referencesFor(draft.imgElements, prompt, Math.max(0, Math.min(4, m.refMax)));
   const text = composePrompt(refs.clean, styleLines(draft.imgStyle, "image"), refs.brief);
+  const viaImagesApi = imageCatalog.list.some(x => x.id === m.id);
   const content = refs.images.length ? [{ type: "text", text }, ...refs.images.map(url => ({ type: "image_url", image_url: { url } }))] : text;
   const one = async () => {
-    const r = await fetch(API + "/chat/completions", { method: "POST", headers: { Authorization: "Bearer " + S().apiKey, "Content-Type": "application/json", "X-Title": "Perri" },
+    const headers = { Authorization: "Bearer " + S().apiKey, "Content-Type": "application/json", "X-Title": "Perri" };
+    if (viaImagesApi) { // the Image API: every model on the menu, references as input_references
+      const pics = refs.images.slice(0, m.refMax);
+      const r = await fetch(API + "/images", { method: "POST", headers, body: JSON.stringify({ model: m.id, prompt: text,
+        ...(!m.aspects.length || m.aspects.includes(draft.imgAspect) ? { aspect_ratio: draft.imgAspect } : {}),
+        ...(pics.length ? { input_references: pics.map(url => ({ type: "image_url", image_url: { url } })) } : {}) }) });
+      if (!r.ok) throw new Error(friendly(r.status, await orError(r)));
+      return imagesFrom(await r.json());
+    }
+    const r = await fetch(API + "/chat/completions", { method: "POST", headers,
       body: JSON.stringify({ model: m.id, modalities: ["image", "text"], image_config: { aspect_ratio: draft.imgAspect }, messages: [{ role: "user", content }] }) });
     if (!r.ok) throw new Error(friendly(r.status, await orError(r)));
     return imagesIn(await r.json());
@@ -300,16 +366,6 @@ async function generateImages() {
     refreshCredits();
   } catch (e) { c.status = "failed"; c.error = (e as Error).message; }
   finally { draft.busy = false; save(); emit(); }
-}
-
-/** One picture from a prompt with the current image model (used by Story design sheets). Returns a data URL or null. */
-export async function makeImage(prompt: string, aspect: string): Promise<string | null> {
-  const m = currentImageModel(); if (!m) throw new Error("No image models are available right now.");
-  const r = await fetch(API + "/chat/completions", { method: "POST", headers: { Authorization: "Bearer " + S().apiKey, "Content-Type": "application/json", "X-Title": "Perri" },
-    body: JSON.stringify({ model: m.id, modalities: ["image", "text"], image_config: { aspect_ratio: aspect }, messages: [{ role: "user", content: prompt }] }) });
-  if (!r.ok) throw new Error(friendly(r.status, await orError(r)));
-  refreshCredits();
-  return imagesIn(await r.json())[0] || null;
 }
 
 /* ---------- the list ---------- */

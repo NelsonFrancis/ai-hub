@@ -2,6 +2,7 @@
    and the local mock server (dev/mock-server.ts), which only swap the dependencies. */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { join, extname, normalize, sep } from "node:path";
 import * as core from "./core";
 import * as auth from "./auth";
@@ -31,7 +32,35 @@ const COOKIE = "perri_session";
 const OLD_COOKIE = "aih_session"; // name before the rebrand: still accepted, and swapped for the new one on the next request
 const BODY_LIMIT = 64 * 1024, SYNC_LIMIT = 8 * 1024 * 1024, VIDEO_LIMIT = 24 * 1024 * 1024; // a video request can carry frame/reference images
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".webp": "image/webp", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json", ".json": "application/json", ".txt": "text/plain; charset=utf-8", ".xml": "application/xml; charset=utf-8" };
-const SECURITY_HEADERS = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin", "X-Frame-Options": "DENY", "Permissions-Policy": "camera=(), geolocation=()" };
+const SECURITY_HEADERS = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin", "X-Frame-Options": "DENY", "Permissions-Policy": "camera=(), geolocation=()",
+  // keeps other sites' windows from reaching into Perri's (Google sign-in still opens its popup)
+  "Cross-Origin-Opener-Policy": "same-origin-allow-popups" };
+
+/** Content-Security-Policy for an HTML page. Only the page's own inline scripts (by hash), its own files, Google sign-in and
+    Razorpay checkout may run — so even if someone slipped markup into a chat reply or a page, their script wouldn't execute.
+    connect/img/media stay open to https (generated pictures and videos come from many hosts) and to the local AI ports. */
+const cspCache = new Map<string, string>();
+export function contentSecurityPolicy(html: string) {
+  const key = createHash("sha256").update(html).digest("hex"), hit = cspCache.get(key); if (hit) return hit;
+  const hashes = [...html.matchAll(/<script(?![^>]*\bsrc=)([^>]*)>([\s\S]*?)<\/script>/gi)]
+    .filter(m => !/type\s*=\s*["']?application\/(ld\+)?json/i.test(m[1]) && m[2].length)
+    .map(m => `'sha256-${createHash("sha256").update(m[2], "utf8").digest("base64")}'`);
+  const local = "http://localhost:11434 http://127.0.0.1:11434 http://localhost:1234 http://127.0.0.1:1234";
+  const policy = [
+    "default-src 'self'",
+    `script-src 'self' ${hashes.join(" ")} https://accounts.google.com https://checkout.razorpay.com https://*.razorpay.com`.replace(/\s+/g, " "),
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com",
+    "font-src 'self' data: https://fonts.gstatic.com",
+    "img-src 'self' data: blob: https:",
+    "media-src 'self' data: blob: https:",
+    `connect-src 'self' https: data: blob: ${local}`,
+    "frame-src https://accounts.google.com https://api.razorpay.com https://checkout.razorpay.com https://*.razorpay.com",
+    "worker-src 'self' blob:",
+    "object-src 'none'", "base-uri 'self'", "form-action 'self' https://*.razorpay.com", "frame-ancestors 'none'",
+  ].join("; ");
+  if (cspCache.size > 200) cspCache.clear();
+  cspCache.set(key, policy); return policy;
+}
 
 async function readBody(req: IncomingMessage, limit: number) {
   const chunks: Buffer[] = []; let size = 0;
@@ -95,7 +124,7 @@ export function createApp(d: AppDeps, o: AppOptions) {
     // billing (Razorpay)
     // video (in chat Claude Opus 5.5 writes the shot and Wan 3.0 renders it; the Create page picks from VIDEO_MODELS)
     "GET /api/video/models": async () => ({ models: await videoModelsForApp(deps) }),
-    "POST /api/video": async c => handleCreateVideo(deps, (await needUser(c)).id, await c.body()),
+    "POST /api/video": async c => handleCreateVideo(deps, (await userLimited(c, "video-create", 20, 60)).id, await c.body()),
     "GET /api/video/:id": async c => handleVideoStatus(deps, (await userLimited(c, "video-status", 120, 60)).id, c.param),
     "GET /api/video/:id/content": async c => { c.stream = await videoContent(deps, (await needUser(c)).id, c.param); return null; },
     "POST /api/topup/order": async c => handleTopupOrder(deps, (await needUser(c)).id, await c.body(), c.ip),
@@ -132,11 +161,11 @@ export function createApp(d: AppDeps, o: AppOptions) {
     for (const file of extname(p) ? [p] : [p + ".html", p]) {
       let body: Buffer; try { body = await readFile(file); } catch { continue; }
       const ext = extname(file);
-      res.writeHead(200, { ...SECURITY_HEADERS, "Content-Type": TYPES[ext] || "application/octet-stream", "Cache-Control": ext === ".html" || file.endsWith("sw.js") ? "no-cache" : "public, max-age=86400", ...(admin ? { "X-Robots-Tag": "noindex, nofollow" } : {}) });
+      res.writeHead(200, { ...SECURITY_HEADERS, ...(ext === ".html" ? { "Content-Security-Policy": contentSecurityPolicy(body.toString("utf8")) } : {}), "Content-Type": TYPES[ext] || "application/octet-stream", "Cache-Control": ext === ".html" || file.endsWith("sw.js") ? "no-cache" : "public, max-age=86400", ...(admin ? { "X-Robots-Tag": "noindex, nofollow" } : {}) });
       res.end(body); return;
     }
     const page = await readFile(join(root, "404.html")).catch(() => null); // styled, noindex
-    res.writeHead(404, { ...SECURITY_HEADERS, "Content-Type": page ? TYPES[".html"] : "text/plain", "X-Robots-Tag": "noindex" }); res.end(page || "Not found");
+    res.writeHead(404, { ...SECURITY_HEADERS, ...(page ? { "Content-Security-Policy": contentSecurityPolicy(page.toString("utf8")) } : {}), "Content-Type": page ? TYPES[".html"] : "text/plain", "X-Robots-Tag": "noindex" }); res.end(page || "Not found");
   }
 
   /** Unsubscribe from reminder emails. The link carries an HMAC of the address, so it can't be forged; no sign-in needed. */
@@ -242,6 +271,7 @@ export function createApp(d: AppDeps, o: AppOptions) {
       if (method !== "GET" && url.pathname !== "/api/razorpay-webhook") {
         const origin = req.headers.origin;
         if (origin && (() => { try { return new URL(origin).host !== req.headers.host; } catch { return true; } })()) throw new core.HttpError(403, "Cross-site request blocked.");
+        if (req.headers["sec-fetch-site"] === "cross-site") throw new core.HttpError(403, "Cross-site request blocked."); // browsers say so even when they leave out Origin
         if (!String(req.headers["content-type"] || "").startsWith("application/json")) throw new core.HttpError(415, "Send JSON.");
       }
       return fn(c);

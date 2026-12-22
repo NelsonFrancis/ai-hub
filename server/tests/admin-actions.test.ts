@@ -56,7 +56,7 @@ function world() {
     const s = (await d.store.get<SubRecord>("sub:" + subscriptionId))!;
     return { subscriptionId, paymentId, key: keys.get(s.keyHash!)! };
   };
-  const renew = (subId: string, paymentId: string) => { const raw = JSON.stringify({ event: "subscription.charged", payload: { subscription: { entity: { id: subId } }, payment: { entity: { id: paymentId, amount: 49900, currency: "INR" } } } }); return handleWebhook(d, raw, hmacHex("wh", raw)); };
+  const renew = (subId: string, paymentId: string) => { const raw = JSON.stringify({ event: "subscription.charged", payload: { subscription: { entity: { id: subId } }, payment: { entity: { id: paymentId, amount: 100000, currency: "INR" } } } }); return handleWebhook(d, raw, hmacHex("wh", raw)); };
   return { d, clock, records, keys, rzp, login, get, action, buy, renew, close: () => server.close() };
 }
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
@@ -70,14 +70,14 @@ test("costs: this month's AI spend per customer counts from the renewal; heavies
     pa.key.usage = 1.2; pb.key.usage = 0.9;                          // month 1
     await w.renew(pa.subscriptionId, "pay_RENEW001");                // a renews: their month restarts at $1.20
     assert.equal((await w.d.store.get<SubRecord>("sub:" + pa.subscriptionId))!.periodStartUsage, 1.2);
-    pa.key.usage = 1.2 + 0.7;                                        // month 2 so far: $0.70 of $1.40 = 50%
+    pa.key.usage = 1.2 + 2.9;                                        // month 2 so far: $2.90 of $5.80 = 50%
     const c = await w.get("costs", boss.cookie);
     assert.equal(c.available, true); assert.equal(c.payingCustomers, 2);
-    assert.ok(near(c.aiSpendThisMonthUsd, 1.6)); // 0.70 + 0.90
-    assert.deepEqual(c.heaviest.map((r: { email: string; pct: number }) => [r.email, r.pct]), [["a@b.co", 50], ["b@b.co", 19.3]]);
+    assert.ok(near(c.aiSpendThisMonthUsd, 3.8)); // 2.90 + 0.90
+    assert.deepEqual(c.heaviest.map((r: { email: string; pct: number }) => [r.email, r.pct]), [["a@b.co", 50], ["b@b.co", 5.7]]);
     assert.equal(c.byPlan.Starter.customers, 1); assert.ok(near(c.byPlan.Creator.spendUsd, 0.9));
     assert.equal(c.openRouterBalanceUsd, 37);
-    pb.key.usage = 4.0; // 86% of Creator's $4.67
+    pb.key.usage = 13.5; // 86% of Creator's $15.66
     const heavy = await w.get("users?filter=heavy", boss.cookie);
     assert.deepEqual(heavy.rows.map((r: { email: string }) => r.email), ["b@b.co"]);
   } finally { w.close(); }
@@ -101,12 +101,12 @@ test("actions: bonus credits, cancel at month end, cancel now — admin only, re
   try {
     const boss = await w.login("boss@perri.in"), cust = await w.login("a@b.co"), other = await w.login("x@b.co");
     const p = await w.buy(cust.id, "a@b.co");
-    assert.equal((await w.action("bonus", { userId: cust.id, credits: 50_000, reason: "sorry" }, other.cookie)).status, 403, "not an admin");
-    assert.equal((await w.action("bonus", { userId: cust.id, credits: 50_000 }, boss.cookie)).status, 400, "reason required");
+    assert.equal((await w.action("bonus", { userId: cust.id, credits: 500, reason: "sorry" }, other.cookie)).status, 403, "not an admin");
+    assert.equal((await w.action("bonus", { userId: cust.id, credits: 500 }, boss.cookie)).status, 400, "reason required");
     assert.equal((await w.action("bonus", { userId: cust.id, credits: 5, reason: "too small" }, boss.cookie)).status, 400);
-    assert.equal((await w.action("bonus", { userId: cust.id, credits: 50_000, reason: "sorry" }, boss.cookie, "https://evil.example")).status, 403, "cross-site blocked");
-    const r = await w.action("bonus", { userId: cust.id, credits: 50_000, reason: "Reply failed twice" }, boss.cookie);
-    assert.equal(r.status, 200); assert.ok(near(p.key.limit, 1.4 + 50_000 * USD_PER_CREDIT));
+    assert.equal((await w.action("bonus", { userId: cust.id, credits: 500, reason: "sorry" }, boss.cookie, "https://evil.example")).status, 403, "cross-site blocked");
+    const r = await w.action("bonus", { userId: cust.id, credits: 500, reason: "Reply failed twice" }, boss.cookie);
+    assert.equal(r.status, 200); assert.ok(near(p.key.limit, 5.8 + 500 * USD_PER_CREDIT));
     assert.equal((await w.action("cancel", { subscriptionId: p.subscriptionId, reason: "Asked by email" }, boss.cookie)).status, 200);
     assert.equal((await w.d.store.get<SubRecord>("sub:" + p.subscriptionId))!.cancelAtEnd, true);
     assert.deepEqual(w.rzp.filter(x => x.url.endsWith("/cancel")).map(x => x.body), [{ cancel_at_cycle_end: 1 }]);
@@ -116,7 +116,7 @@ test("actions: bonus credits, cancel at month end, cancel now — admin only, re
     const logged = w.records.log.filter(l => l.action).map(l => [l.action, l.reason]);
     assert.deepEqual(logged, [["bonus", "Reply failed twice"], ["cancel", "Asked by email"], ["cancel-now", "Fraud report"]]);
     w.clock.advance(13 * H);
-    assert.equal((await w.action("bonus", { userId: cust.id, credits: 50_000, reason: "late" }, boss.cookie)).status, 401, "stale admin sign-in");
+    assert.equal((await w.action("bonus", { userId: cust.id, credits: 500, reason: "late" }, boss.cookie)).status, 401, "stale admin sign-in");
   } finally { w.close(); }
 });
 
@@ -127,13 +127,13 @@ test("actions: refunds — full or partial, never more than paid; revenue become
     const p = await w.buy(cust.id, "a@b.co");
     assert.equal((await w.action("refund", { paymentId: p.paymentId, amount: 200, reason: "Partial goodwill" }, boss.cookie)).status, 200);
     assert.deepEqual(w.rzp.find(x => x.url.endsWith("/refund"))!.body, { amount: 20000, notes: { reason: "Partial goodwill", by: "perri-admin" } });
-    const over = await w.action("refund", { paymentId: p.paymentId, amount: 300, reason: "Too much" }, boss.cookie);
-    assert.equal(over.status, 400); assert.match((await over.json()).error, /At most 299 INR/);
+    const over = await w.action("refund", { paymentId: p.paymentId, amount: 900, reason: "Too much" }, boss.cookie);
+    assert.equal(over.status, 400); assert.match((await over.json()).error, /At most 800 INR/);
     assert.equal((await w.action("refund", { paymentId: p.paymentId, reason: "Rest of it" }, boss.cookie)).status, 200, "no amount = the rest");
-    const pay = w.records.payments.get(p.paymentId)!; assert.equal(pay.refunded!.amount, 499); assert.equal(pay.refunded!.refundIds.length, 2);
+    const pay = w.records.payments.get(p.paymentId)!; assert.equal(pay.refunded!.amount, 1000); assert.equal(pay.refunded!.refundIds.length, 2);
     assert.equal((await w.action("refund", { paymentId: p.paymentId, reason: "Again" }, boss.cookie)).status, 400, "nothing left to refund");
     const ov = overview(await w.records.adminSnapshot(), w.clock.now());
-    assert.deepEqual(ov.revenue.thisMonth, { INR: 0 }); assert.deepEqual(ov.revenue.refundsThisMonth, { INR: 499 });
+    assert.deepEqual(ov.revenue.thisMonth, { INR: 0 }); assert.deepEqual(ov.revenue.refundsThisMonth, { INR: 1000 });
     assert.deepEqual((await w.get("payments", boss.cookie)).totals, { INR: 0 });
   } finally { w.close(); }
 });

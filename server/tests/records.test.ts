@@ -54,9 +54,9 @@ test("records: a purchase stores the subscription, the payment and the user's ph
   const { user } = await w.login("asha@example.com");
   const subId = await w.buy(user.id, "asha@example.com");
   const sub = r.subs.get(subId)!;
-  assert.equal(sub.status, "active"); assert.equal(sub.packageName, "Starter"); assert.equal(sub.price, 499); assert.equal(sub.currency, "INR"); assert.equal(sub.monthsPaid, 1);
+  assert.equal(sub.status, "active"); assert.equal(sub.packageName, "Starter"); assert.equal(sub.price, 1000); assert.equal(sub.currency, "INR"); assert.equal(sub.monthsPaid, 1);
   assert.ok(sub.activatedAt); assert.equal(sub.userId, user.id);
-  assert.deepEqual([...r.payments.values()].map(p => [p._id, p.amount, p.currency, p.kind]), [["pay_FIRST01", 499, "INR", "first"]]);
+  assert.deepEqual([...r.payments.values()].map(p => [p._id, p.amount, p.currency, p.kind]), [["pay_FIRST01", 1000, "INR", "first"]]);
   const u = r.users.get("asha@example.com")!;
   assert.equal(u.phone, "+919876543210"); assert.equal(u.plan?.status, "active"); assert.equal(u.plan?.subscriptionId, subId);
   const json = JSON.stringify([...r.subs.values(), ...r.payments.values(), ...r.users.values()]);
@@ -67,10 +67,10 @@ test("records: renewals add a payment once (webhook retries don't double revenue
   const r = memoryRecords(), w = world(r);
   const { user } = await w.login("asha@example.com");
   const subId = await w.buy(user.id, "asha@example.com");
-  await w.webhook("subscription.charged", subId, { id: "pay_FIRST01", amount: 49900, currency: "INR" }); // the first charge, already counted
-  await w.webhook("subscription.charged", subId, { id: "pay_RENEW02", amount: 49900, currency: "INR" });
-  await w.webhook("subscription.charged", subId, { id: "pay_RENEW02", amount: 49900, currency: "INR" }); // Razorpay retry
-  assert.deepEqual([...r.payments.values()].map(p => [p._id, p.amount, p.kind]), [["pay_FIRST01", 499, "first"], ["pay_RENEW02", 499, "renewal"]]);
+  await w.webhook("subscription.charged", subId, { id: "pay_FIRST01", amount: 100000, currency: "INR" }); // the first charge, already counted
+  await w.webhook("subscription.charged", subId, { id: "pay_RENEW02", amount: 100000, currency: "INR" });
+  await w.webhook("subscription.charged", subId, { id: "pay_RENEW02", amount: 100000, currency: "INR" }); // Razorpay retry
+  assert.deepEqual([...r.payments.values()].map(p => [p._id, p.amount, p.kind]), [["pay_FIRST01", 1000, "first"], ["pay_RENEW02", 1000, "renewal"]]);
   assert.equal(r.subs.get(subId)!.monthsPaid, 2);
   await w.webhook("subscription.cancelled", subId);
   assert.equal(r.subs.get(subId)!.status, "cancelled"); assert.ok(r.subs.get(subId)!.endedAt);
@@ -82,7 +82,7 @@ test("records: an unpaid checkout doesn't replace the user's current plan", asyn
   const { user } = await w.login("asha@example.com");
   await handleSubscribe(w.d, { packageId: "creator", name: "Asha", email: "asha@example.com", phone: "+91 98765 43210", currency: "INR" }, "", user.id); // abandoned
   const paid = await w.buy(user.id, "asha@example.com");
-  await w.webhook("subscription.charged", paid, { id: "pay_RENEW02", amount: 49900, currency: "INR" });
+  await w.webhook("subscription.charged", paid, { id: "pay_RENEW02", amount: 100000, currency: "INR" });
   assert.equal(r.users.get("asha@example.com")!.plan?.subscriptionId, paid);
   assert.equal([...r.subs.values()].filter(s => s.status === "created").length, 1, "the abandoned checkout is still listed");
 });

@@ -1,12 +1,19 @@
 /* Plan prices — THE one place to change them. Shared by the server (billing) and the app (Plans page).
    Changing a price is safe: the server creates a new Razorpay plan for the new amount; existing subscribers keep theirs.
 
-   How the numbers work:
-   - Each customer gets an OpenRouter key capped at `credits × USD_PER_CREDIT` per month (fee excluded: OpenRouter's
-     5.5% is charged when you buy credit, not per use). A key can never spend more than that, whatever the model.
-   - 1 credit ≈ 1 token on typical models (planned blend ≈ $4.67 per 1M tokens). Premium models use credits faster. */
+   How the numbers work (credit scale from Dec 2026):
+   - 10 credits ≈ ₹1.04 of AI cost (Dec 2026: ×10 so plans read as 5,000+ credits), OpenRouter's 5.5% top-up fee included (at ≈ ₹85 to the dollar): USD_PER_CREDIT is what
+     a credit may spend on OpenRouter. A 5 s 720p Seedance 2.5 clip ≈ 100 credits; a Nano Banana 2 Lite picture ≈ 3.
+   - Each customer gets an OpenRouter key capped at `credits × USD_PER_CREDIT` per month. A key can never spend more.
+   - Prices are set so each plan is cheaper per clip than the matching Higgsfield plan, and still leaves a margin after
+     18% GST and Razorpay's fee (≈ 37% Starter, 32% Creator, 25% Pro, 13% Studio when every credit is used).
+   - Subscriptions started before this scale keep their old monthly dollar cap (LEGACY_TIER_USD) until they end. */
 
-export const USD_PER_CREDIT = 1.4 / 300_000;
+export const USD_PER_CREDIT = 0.00116;
+/** The old credit (≈ 1 token), for records written before the switch: top-up orders and banked referral credits. */
+export const LEGACY_USD_PER_CREDIT = 1.4 / 300_000;
+/** Old-scale credits → new credits (same dollar value). */
+export const fromLegacyCredits = (n: number) => Math.round((n * LEGACY_USD_PER_CREDIT) / USD_PER_CREDIT);
 
 /** Currencies a visitor can pay in. Anyone else sees USD (their bank converts). All use 2 decimal places. */
 export const CURRENCIES = ["INR", "USD", "EUR", "GBP", "AED", "SGD", "AUD", "CAD"] as const;
@@ -25,23 +32,25 @@ export interface Tier {
 }
 
 export const TIERS = {
-  starter: { name: "Starter", credits: 300_000, description: "Chat with every AI, plus a few short test videos.",
-    prices: { INR: 499, USD: 8, EUR: 8, GBP: 7, AED: 29, SGD: 11, AUD: 12, CAD: 11 } },
-  creator: { name: "Creator", credits: 1_000_000, description: "For regular writing, scripts and production prompts, with some video.",
-    prices: { INR: 1499, USD: 19, EUR: 18, GBP: 16, AED: 69, SGD: 25, AUD: 29, CAD: 26 } },
-  video: { name: "Video", credits: 2_600_000, description: "Made for video: about 2 minutes of 720p clips a month, plus chat.", featured: true,
+  starter: { name: "Starter", credits: 5000, description: "Try every AI: about 5 short Seedance clips or 150 pictures a month, plus chat.",
+    prices: { INR: 1000, USD: 12, EUR: 11, GBP: 10, AED: 44, SGD: 16, AUD: 18, CAD: 17 } },
+  creator: { name: "Creator", credits: 13_500, description: "For regular creators: about 13 short clips or 400 pictures a month, plus chat.",
+    prices: { INR: 2499, USD: 29, EUR: 27, GBP: 24, AED: 106, SGD: 38, AUD: 44, CAD: 40 } },
+  pro: { name: "Pro", credits: 30_000, description: "Made for video: about 30 short 720p clips a month, or fewer on premium models.", featured: true,
+    prices: { INR: 4999, USD: 49, EUR: 46, GBP: 41, AED: 180, SGD: 65, AUD: 75, CAD: 68 } },
+  studio: { name: "Studio", credits: 80_000, description: "For studios and daily production: about 80 short clips a month.",
+    prices: { INR: 12999, USD: 129, EUR: 121, GBP: 108, AED: 474, SGD: 170, AUD: 197, CAD: 178 } },
+  // no longer sold (old credit scale; credits shown here are the same dollar value in new credits)
+  video: { name: "Video", credits: fromLegacyCredits(2_600_000), description: "", hidden: true,
     prices: { INR: 1999, USD: 24, EUR: 22, GBP: 19, AED: 89, SGD: 32, AUD: 37, CAD: 33 } },
-  videopro: { name: "Video Pro", credits: 6_850_000, description: "For regular creators: about 5 minutes of 720p clips a month, or fewer on premium models.",
+  videopro: { name: "Video Pro", credits: fromLegacyCredits(6_850_000), description: "", hidden: true,
     prices: { INR: 4999, USD: 59, EUR: 55, GBP: 49, AED: 219, SGD: 79, AUD: 89, CAD: 79 } },
-  // not sold (never launched; kept hidden so nothing that names them breaks)
-  pro: { name: "Pro", credits: 3_000_000, description: "For daily heavy use across premium models.", hidden: true,
-    prices: { INR: 4999, USD: 59, EUR: 55, GBP: 49, AED: 219, SGD: 79, AUD: 89, CAD: 79 } },
-  studio: { name: "Studio", credits: 12_000_000, description: "For all-day professional use: long documents and many comparisons.", hidden: true,
-    prices: { INR: 19999, USD: 229, EUR: 215, GBP: 189, AED: 849, SGD: 299, AUD: 349, CAD: 309 } },
-  // legacy (pre-launch test plan)
-  basic: { name: "Basic", credits: Math.round(2 / (1.4 / 300_000)), description: "", hidden: true,
+  basic: { name: "Basic", credits: fromLegacyCredits(Math.round(2 / LEGACY_USD_PER_CREDIT)), description: "", hidden: true,
     prices: { INR: 500, USD: 6, EUR: 6, GBP: 5, AED: 22, SGD: 8, AUD: 9, CAD: 8 } },
 } satisfies Record<string, Tier>;
+
+/** Monthly dollar caps of plans sold before the new credit scale, for subscriptions started then (SubRecord.capUsd unset). */
+export const LEGACY_TIER_USD: Partial<Record<string, number>> = { starter: 1.4, creator: 4.67, video: 12.13, videopro: 31.97, basic: 2 };
 
 export type TierId = keyof typeof TIERS;
 export const isTier = (x: unknown): x is TierId => typeof x === "string" && Object.prototype.hasOwnProperty.call(TIERS, x);
@@ -53,9 +62,9 @@ export const visibleTiers = () => (Object.keys(TIERS) as TierId[]).filter(id => 
 
 /** One-time credit top-ups for customers with an active plan: added to the current month, expire at the next renewal. */
 export const TOPUPS = {
-  small: { credits: 100_000, prices: { INR: 199, USD: 3, EUR: 3, GBP: 3, AED: 11, SGD: 4, AUD: 5, CAD: 4 } },
-  medium: { credits: 300_000, prices: { INR: 549, USD: 8, EUR: 8, GBP: 7, AED: 29, SGD: 11, AUD: 12, CAD: 11 } },
-  large: { credits: 1_000_000, prices: { INR: 1699, USD: 21, EUR: 20, GBP: 17, AED: 79, SGD: 29, AUD: 32, CAD: 29 } },
+  t2k: { credits: 2000, prices: { INR: 449, USD: 5, EUR: 5, GBP: 4, AED: 18, SGD: 7, AUD: 8, CAD: 7 } },
+  t6k: { credits: 6000, prices: { INR: 1249, USD: 14, EUR: 13, GBP: 12, AED: 51, SGD: 18, AUD: 21, CAD: 19 } },
+  t20k: { credits: 20_000, prices: { INR: 3999, USD: 45, EUR: 42, GBP: 37, AED: 165, SGD: 59, AUD: 69, CAD: 62 } },
 } satisfies Record<string, { credits: number; prices: Record<Currency, number> }>;
 export type TopupId = keyof typeof TOPUPS;
 export const isTopup = (x: unknown): x is TopupId => typeof x === "string" && Object.prototype.hasOwnProperty.call(TOPUPS, x);

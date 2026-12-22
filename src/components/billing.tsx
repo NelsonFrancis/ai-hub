@@ -18,7 +18,7 @@ export function BuyDialog() {
       {p && <form className="sheet" id="buyForm" onSubmit={e => { e.preventDefault(); if (ok && !u.buying) B.buy(p.id, f.name.trim(), email, f.phone.trim(), cur, d?.replaces); }}>
         <h2 id="buyTitle">{p.name} plan · {price}/month</h2>
         {d?.replaces && S.plan && <p className="buy-switch">Switching from {S.plan.packageName} — it stops renewing once this payment goes through.</p>}
-        <p className="lead">{fmt(p.credits)} credits every month (about {fmt(p.credits)} tokens on typical models) for ChatGPT, Claude, Gemini and more. No API key needed — we set everything up the moment you pay. {cur === "INR" ? "Pay by UPI or card." : "Pay by card."}</p>
+        <p className="lead">{fmt(p.credits)} credits every month (about {fmt(Math.floor(p.credits / 1000))} short Seedance clips or {fmt(Math.floor(p.credits / 330) * 10)} pictures) for video, images, audio and chat with ChatGPT, Claude, Gemini and more. No API key needed — we set everything up the moment you pay. {cur === "INR" ? "Pay by UPI or card." : "Pay by card."}</p>
         <div className="f"><label htmlFor="buyName">Your name</label><input id="buyName" autoComplete="name" placeholder="Enter your name" required value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></div>
         <div className="f"><label htmlFor="buyEmail">{acct ? "Email (your Perri account — receipts go here)" : "Email (for your receipt and to restore your plan)"}</label>
           <input id="buyEmail" type="email" autoComplete="email" required readOnly={!!acct} value={acct || f.email} onChange={e => setF({ ...f, email: e.target.value })} />

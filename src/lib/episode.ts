@@ -59,7 +59,12 @@ export function moveClip(e: Episode, i: number, by: -1 | 1) {
 }
 
 /** Plan: Claude splits the script into clips of the model's lengths, each a self-contained shot with its handoff. */
-export async function planClips(e: Episode, note = "") {
+/** Approved Story sheets, as words for the planner, so every clip describes them the same way. */
+export function sheetsBrief(e: Episode) {
+  const ok = (e.sheets || []).filter(x => x.status === "approved" && (x.desc.trim() || x.name.trim()));
+  return ok.length ? "Approved designs — describe them exactly like this in every clip:\n" + ok.map(x => `- ${x.kind} ${x.name}: ${x.desc.trim()}`).join("\n") : "";
+}
+export async function planClips(e: Episode, extra = "") {
   const m = modelOf(e);
   if (e.script.trim().length < 20) { toast("Paste the episode script or describe it in a few sentences first."); return; }
   if (!m) { toast("Video models are still loading — try again in a moment."); void loadVideoModels(); return; }
@@ -83,7 +88,7 @@ Reply with ONLY one JSON object, no other text:
 - clips[].seconds: one of ${m.durations.join(", ")}. clips[].sceneCut: true only when the clip starts a new location or time.
 - clips[].state: where each character on screen is at the END of the clip, on a top-down map of the location: x and y from 0 to 1 (y = 0 is the north/back wall; the camera looks in from the south unless a rule says otherwise), facing in degrees clockwise from north (0 = north, 90 = east), note = a few words (pose, what's in hand). Leave out characters who aren't there.
 Keep wardrobe, props, which hand holds what, and screen direction consistent across clips. At most ${MAX_CLIPS} clips.`;
-    const plan = parseEpisodePlan(await askClaude(system, [e.script.trim(), approvedDesigns(e), note.trim()].filter(Boolean).join("\n\n"), 6000), e.seconds);
+    const plan = parseEpisodePlan(await askClaude(system, [e.script.trim(), sheetsBrief(e), extra.trim()].filter(Boolean).join("\n\n"), 6000), e.seconds);
     if (!plan.clips.length) throw new Error("Couldn't plan clips from that — try adding more detail to the script.");
     applyPlan(e, plan, m.durations);
     save(); refreshCredits(); toast(`Planned ${plan.clips.length} clips${plan.cast.length ? `, ${plan.cast.length} characters and ${plan.rules.length} rules` : ""} — check them, then press Run.`);
@@ -91,11 +96,6 @@ Keep wardrobe, props, which hand holds what, and screen direction consistent acr
   finally { planning.delete(e.id); emit(); }
 }
 
-/** The Story editor's approved design sheets, so every planned clip describes them the same way. */
-function approvedDesigns(e: Episode) {
-  const s = (e.sheets || []).filter(x => x.status === "approved" && (x.desc.trim() || x.name.trim()));
-  return s.length ? "Approved designs — describe them exactly like this in every clip:\n" + s.map(x => `- ${x.kind} ${x.name}: ${x.desc.trim()}`).join("\n") : "";
-}
 /** Claude's plan → the episode's cast, locations, rules and clips (state cards keyed by cast id). */
 function applyPlan(e: Episode, plan: PlannedEpisode, durations: number[]) {
   if (plan.cast.length) e.cast = plan.cast.map((c, n) => ({ id: uid(), ...c, color: CAST_COLORS[n % CAST_COLORS.length] }));

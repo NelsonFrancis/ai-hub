@@ -51,7 +51,7 @@ function world() {
     await handleActivate(d, { subscriptionId, paymentId, signature: hmacHex("rzp_secret", paymentId + "|" + subscriptionId) });
     return subscriptionId;
   };
-  const webhook = (event: string, subId: string, paymentId?: string) => { const raw = JSON.stringify({ event, payload: { subscription: { entity: { id: subId } }, ...(paymentId ? { payment: { entity: { id: paymentId, amount: 49900, currency: "INR" } } } : {}) } }); return handleWebhook(d, raw, hmacHex("wh", raw)); };
+  const webhook = (event: string, subId: string, paymentId?: string) => { const raw = JSON.stringify({ event, payload: { subscription: { entity: { id: subId } }, ...(paymentId ? { payment: { entity: { id: paymentId, amount: 100000, currency: "INR" } } } : {}) } }); return handleWebhook(d, raw, hmacHex("wh", raw)); };
   return { d, clock, records, keys, login, admin, buy, webhook, close: () => server.close(), base };
 }
 
@@ -84,7 +84,7 @@ test("admin: overview figures — users, conversion, MRR, revenue by type and mo
     const subA = await w.buy(a.id, "a@b.co"); await w.buy(b.id, "b@b.co", "creator", "USD"); const subC = await w.buy(c.id, "c@b.co");
     await w.webhook("subscription.charged", subA, "pay_RENEW001");                       // a renews
     await handleCancel(w.d, c.id, { subscriptionId: subC });                              // c cancels (still running)
-    const o = await handleTopupOrder(w.d, a.id, { packId: "small", currency: "INR" });    // a tops up
+    const o = await handleTopupOrder(w.d, a.id, { packId: "t2k", currency: "INR" });    // a tops up
     await handleTopupVerify(w.d, a.id, { orderId: o.orderId, paymentId: "pay_TOP00001", signature: hmacHex("rzp_secret", o.orderId + "|pay_TOP00001") });
     const gone = await w.login("e@b.co");
     await deleteAccount(w.d, (await userFromSession(w.d, gone.cookie.split("=")[1]))!);
@@ -92,12 +92,12 @@ test("admin: overview figures — users, conversion, MRR, revenue by type and mo
     const ov = overview(snap, w.clock.now());
     assert.deepEqual(ov.users, { total: 4, new24h: 4, new7d: 4, new30d: 4, paying: 3, endedPlans: 0, neverPaid: 1, deleted: 1, unsubscribed: 0 });
     assert.equal(ov.conversionPct, 60); // 3 of 5 ever paid
-    assert.deepEqual(ov.mrr, { INR: 499, USD: 19 }, "c is cancelling, so not recurring");
+    assert.deepEqual(ov.mrr, { INR: 1000, USD: 29 }, "c is cancelling, so not recurring");
     assert.deepEqual(ov.subscriptions.planSplit, { Starter: 2, Creator: 1 });
     assert.equal(ov.subscriptions.cancelling, 1);
-    assert.deepEqual(ov.revenue.thisMonth, { INR: 499 + 499 + 499 + 199, USD: 19 });
-    assert.deepEqual(ov.revenue.byKind, { first: { INR: 998, USD: 19 }, renewal: { INR: 499 }, topup: { INR: 199 } });
-    assert.equal(ov.revenueMonthly.length, 12); assert.deepEqual(ov.revenueMonthly[11], { month: "2026-10", byCurrency: { INR: 1696, USD: 19 } });
+    assert.deepEqual(ov.revenue.thisMonth, { INR: 1000 + 1000 + 1000 + 449, USD: 29 });
+    assert.deepEqual(ov.revenue.byKind, { first: { INR: 2000, USD: 29 }, renewal: { INR: 1000 }, topup: { INR: 449 } });
+    assert.equal(ov.revenueMonthly.length, 12); assert.deepEqual(ov.revenueMonthly[11], { month: "2026-10", byCurrency: { INR: 3449, USD: 29 } });
     assert.equal(ov.signupsWeekly.reduce((s, x) => s + x.count, 0), 5);
     const viaHttp = await (await w.admin("overview", (await w.login("ops@perri.in")).cookie)).json();
     assert.equal(viaHttp.openRouterBalanceUsd, 37.5);
@@ -118,9 +118,9 @@ test("admin: user, subscription and payment lists filter, search and page; user 
     assert.deepEqual((await get("users?q=RAVI")).rows.map((r: { email: string }) => r.email), ["ravi@b.co"]);
     const det = await get("users/" + a.id);
     assert.equal(det.user.email, "asha@b.co"); assert.equal(det.payments.length, 1); assert.equal(det.subscriptions[0]._id, subA);
-    assert.deepEqual(det.usage, { usedCredits: 0, limitCredits: 300_000, disabled: false });
+    assert.deepEqual(det.usage, { usedCredits: 0, limitCredits: 5000, disabled: false });
     assert.equal((await get("subscriptions?filter=active")).total, 1); assert.equal((await get("subscriptions?filter=halted")).total, 0);
-    const pays = await get("payments?kind=first"); assert.deepEqual(pays.totals, { INR: 499 });
+    const pays = await get("payments?kind=first"); assert.deepEqual(pays.totals, { INR: 1000 });
     const csv = await w.admin("export?type=users", boss.cookie);
     assert.match(csv.headers.get("content-type") || "", /text\/csv/); assert.match(csv.headers.get("content-disposition") || "", /perri-users\.csv/);
     const text = await csv.text();

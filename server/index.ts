@@ -14,7 +14,8 @@ import { HttpError } from "./core";
 import { indexNowOnStart } from "./seo";
 import type { AppDeps, AppEnv } from "./auth";
 
-const production = process.env.NODE_ENV === "production";
+// Render sets RENDER=true: treat it as production even if NODE_ENV was forgotten (Secure cookies, HSTS, real secrets)
+const production = process.env.NODE_ENV === "production" || process.env.RENDER === "true";
 if (!production) { try { process.loadEnvFile(".env"); } catch { /* no .env yet — fine for local development */ } }
 const env = process.env as unknown as AppEnv & { MONGODB_URI?: string; MONGODB_DB?: string; PORT?: string };
 

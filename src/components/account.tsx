@@ -25,7 +25,7 @@ export function LoginDialog() {
       {d && <div className="sheet login-sheet">
         <h2 id="loginTitle">{d.then ? "Sign in to buy a plan" : d.resume === "create" ? "Sign in to start creating" : d.resume || landing ? "Sign in to start chatting" : "Sign in to Perri"}</h2>
         {landing && !d.then && !d.resume && <p className="lead">It's free to sign in. If you already have a plan, it's ready instantly — otherwise you can pick one next.</p>}
-        {invited && <p className="lead invite-note">🎁 You were invited — you'll get 10,000 bonus credits with your first plan.</p>}
+        {invited && <p className="lead invite-note">🎁 You were invited — you'll get 100 bonus credits with your first plan.</p>}
         {!(landing && !d.then && !d.resume) && <p className="lead">{d.resume ? `It's free. If you already have a plan, it's ready instantly — otherwise you can pick one next. ${d.resume === "create" ? "Your prompt and settings are kept." : "Your message is saved."}` : d.then ? "Your plan is linked to your account, so it works on your phone and computer without any keys or receipts." : "Keep your chats in sync on all your devices. Your chats stay private."}</p>}
         {down && <div className="lead dev-hint" id="serverDown" role="status">{(u.billing?.attempts || 0) <= 3
             ? "Connecting to Perri… this can take a few seconds."
@@ -68,7 +68,7 @@ function InviteFriends() {
   useEffect(() => { Acc.loadReferral().then(setR, () => setFailed(true)); }, []);
   if (failed) return null;
   const nav = navigator as Navigator & { share?: (d: ShareData) => Promise<void> }, canShare = typeof nav.share === "function";
-  const credits = n(r?.credits ?? 10000);
+  const credits = n(r?.credits ?? 100);
   const text = `Join me on Perri — ChatGPT, Claude, Gemini and more in one app. Sign up with my link and start a plan, and we both get ${credits} bonus credits.`;
   const whatsapp = () => { if (r) window.open("https://wa.me/?text=" + encodeURIComponent(text + "\n" + r.link), "_blank", "noopener"); };
   const email = () => {
@@ -80,8 +80,8 @@ function InviteFriends() {
   const copy = () => { if (r) navigator.clipboard.writeText(r.link).then(() => toast("Invite link copied"), () => toast("Couldn't copy — select the link and copy it")); };
   const stats = r ? [`${r.joined} ${r.joined === 1 ? "friend" : "friends"} joined`, `${r.bought} bought a plan`, `${n(r.earned)} credits earned`, ...(r.banked ? [`${n(r.banked)} waiting for your first plan`] : [])].join(" · ") : "";
   return (
-    <div className="localbox accent" id="inviteBox"><h3>🎁 Invite friends <span className="offline-badge">+{n(r?.credits ?? 10000)} credits each</span></h3>
-      <p className="lead" style={{ margin: "4px 0" }}>When a friend signs up with your link and buys a plan, you both get {n(r?.credits ?? 10000)} bonus credits. They count toward that month's allowance.</p>
+    <div className="localbox accent" id="inviteBox"><h3>🎁 Invite friends <span className="offline-badge">+{n(r?.credits ?? 100)} credits each</span></h3>
+      <p className="lead" style={{ margin: "4px 0" }}>When a friend signs up with your link and buys a plan, you both get {n(r?.credits ?? 100)} bonus credits. They count toward that month's allowance.</p>
       <div className="invite-link"><input readOnly aria-label="Your invite link" value={r?.link ?? "Loading…"} onFocus={e => e.currentTarget.select()} />
         <button type="button" className="btn" id="inviteCopy" disabled={!r} onClick={copy}>Copy</button></div>
       <div className="invite-share" role="group" aria-label="Share your invite link">

@@ -2,7 +2,7 @@
    Flow: customer pays (Razorpay Subscription) → we create a capped OpenRouter key →
    app receives it automatically → renewals refresh the allowance → non-payment disables the key. */
 import { createHmac, timingSafeEqual, randomBytes, createCipheriv, createDecipheriv, createHash } from "node:crypto";
-import { TIERS, TOPUPS, USD_PER_CREDIT, isTier, tierUsd, isCurrency, visibleTiers, type TierId, type Currency, type Tier } from "./pricing";
+import { TIERS, TOPUPS, USD_PER_CREDIT, LEGACY_TIER_USD, fromLegacyCredits, isTier, tierUsd, isCurrency, visibleTiers, type TierId, type Currency, type Tier } from "./pricing";
 import { subRow, type Records, type PaymentRow } from "./records";
 import { referralRewards } from "./referrals";
 import { endTrial } from "./trial";
@@ -43,6 +43,11 @@ export interface SubRecord {
   bonusCredits?: number;
   /** Credits bought as one-time top-ups this month; back to 0 at renewal too. */
   topupCredits?: number;
+  /** The monthly OpenRouter cap (USD) this subscription was sold with. Unset on subscriptions from before the Dec 2026
+      credit scale: they keep their old cap (LEGACY_TIER_USD). */
+  capUsd?: number;
+  /** 2 once bonusCredits/topupCredits are counted in new-scale credits (older records counted ≈ tokens). */
+  extraScale?: 2;
   /** The key's OpenRouter usage (USD) when this billing month started — this month's AI cost = usage − this. */
   periodStartUsage?: number;
 }
@@ -143,13 +148,20 @@ async function createOnce<T>(d: Deps, lockKey: string, existing: () => Promise<T
   try { return (await existing()) || (await create()); } finally { await d.store.del(lockKey); }
 }
 
+/** The monthly dollar cap of a subscription, and the credits that buys on today's scale. */
+export const subUsd = (s: Pick<SubRecord, "capUsd" | "packageId">) => s.capUsd ?? LEGACY_TIER_USD[s.packageId] ?? tierUsd(s.packageId);
+export const subCredits = (s: Pick<SubRecord, "capUsd" | "packageId">) => Math.round(subUsd(s) / USD_PER_CREDIT);
+/** This month's bonus and top-up credits on today's scale (older records counted the old, ≈ token credits). */
+const extras = (s: SubRecord) => s.extraScale === 2 ? { bonusCredits: s.bonusCredits || 0, topupCredits: s.topupCredits || 0 }
+  : { bonusCredits: fromLegacyCredits(s.bonusCredits || 0), topupCredits: fromLegacyCredits(s.topupCredits || 0) };
+
 /** Create the customer's capped key exactly once, even if checkout and the webhook arrive together. */
 async function ensureKey(d: Deps, sub: SubRecord): Promise<SubRecord> {
   if (sub.keyHash) return sub;
   const reload = async () => { const s = await loadSub(d, sub.subscriptionId); return s?.keyHash ? s : null; };
   return createOnce(d, "lock:" + sub.subscriptionId, reload, async () => {
     const fresh = (await loadSub(d, sub.subscriptionId)) || sub;
-    const { key, hash } = await orCreateKey(d, `Perri · ${tier(fresh.packageId).name} · ${fresh.email}`, tierUsd(fresh.packageId));
+    const { key, hash } = await orCreateKey(d, `Perri · ${tier(fresh.packageId).name} · ${fresh.email}`, subUsd(fresh));
     const updated: SubRecord = { ...fresh, keyHash: hash, keyEnc: encrypt(d.env.KEY_ENCRYPTION_SECRET, key), token: fresh.token || randomBytes(24).toString("hex"), periodStartUsage: 0 };
     await saveSub(d, updated); return updated;
   }, "Activation is still in progress. Please try again in a moment.");
@@ -170,8 +182,8 @@ async function ensureRzpPlan(d: Deps, id: PackageId, currency: Currency): Promis
 
 const customerView = (d: Deps, s: SubRecord) => ({
   token: s.token!, key: decrypt(d.env.KEY_ENCRYPTION_SECRET, s.keyEnc!), packageId: s.packageId, packageName: tier(s.packageId).name,
-  credits: tier(s.packageId).credits, subscriptionId: s.subscriptionId, email: s.email, status: s.status, monthsLeft: monthsLeft(s),
-  cancelAtEnd: !!s.cancelAtEnd, endsAt: s.endsAt, bonusCredits: s.bonusCredits || 0, topupCredits: s.topupCredits || 0,
+  credits: subCredits(s), subscriptionId: s.subscriptionId, email: s.email, status: s.status, monthsLeft: monthsLeft(s),
+  cancelAtEnd: !!s.cancelAtEnd, endsAt: s.endsAt, ...extras(s),
 });
 
 /* ================= endpoints ================= */
@@ -202,7 +214,7 @@ export async function handleSubscribe(d: Deps, body: unknown, ip = "", userId?: 
   const planId = await ensureRzpPlan(d, packageId, currency);
   const subscriptionId = await rzpCreateSubscription(d, planId, { packageId, currency, email, app: "perri" });
   const price = tier(packageId).prices[currency];
-  const rec: SubRecord = { subscriptionId, packageId, currency, price, name, email, phone, userId, status: "created", createdAt: now(d), updatedAt: now(d), periodsPaid: 0, payments: [], ...(replaces ? { replaces } : {}) };
+  const rec: SubRecord = { subscriptionId, packageId, currency, price, name, email, phone, userId, status: "created", createdAt: now(d), updatedAt: now(d), periodsPaid: 0, payments: [], capUsd: tierUsd(packageId), extraScale: 2, ...(replaces ? { replaces } : {}) };
   await saveSub(d, rec);
   if (userId) { const ids = (await d.store.get<string[]>(userSubsKey(userId))) || []; await d.store.set(userSubsKey(userId), [...ids, subscriptionId].slice(-20)); }
   return { subscriptionId, keyId: d.env.RAZORPAY_KEY_ID, packageName: tier(packageId).name, price, currency };
@@ -254,14 +266,14 @@ export async function handleWebhook(d: Deps, rawBody: string, signature: string)
       return { ok: true, duplicate: true };
     }
     const renewal = s.periodsPaid >= 1;
-    s = { ...s, status: "active", periodsPaid: s.periodsPaid + 1, payments: [...s.payments, paymentId].slice(-50), ...(renewal ? { bonusCredits: 0, topupCredits: 0 } : {}) }; // a new month: last month's bonus and top-ups expire
+    s = { ...s, status: "active", periodsPaid: s.periodsPaid + 1, payments: [...s.payments, paymentId].slice(-50), ...(renewal ? { bonusCredits: 0, topupCredits: 0, extraScale: 2 as const } : {}) }; // a new month: last month's bonus and top-ups expire
     await saveSub(d, s);
     const pay = evt.payload?.payment?.entity, charged = s;
     if (paymentId) await record(d, r => r.payment(paymentRow(d, charged, paymentId, renewal ? "renewal" : "first", typeof pay?.amount === "number" ? pay.amount / 100 : undefined, pay?.currency)));
     s = await ensureKey(d, s);
     if (renewal) { // fresh allowance for the new month, no rollover: new limit = what's used so far + this month's allowance
       const k = await orGetKey(d, s.keyHash!);
-      await orUpdateKey(d, s.keyHash!, { limit: Math.round((k.usage + tierUsd(s.packageId)) * 1e6) / 1e6, disabled: false });
+      await orUpdateKey(d, s.keyHash!, { limit: Math.round((k.usage + subUsd(s)) * 1e6) / 1e6, disabled: false });
       s = { ...s, periodStartUsage: k.usage }; await saveSub(d, s); // this month's AI cost is counted from here (admin panel)
     } else { await orUpdateKey(d, s.keyHash!, { disabled: false }); await finishSwitch(d, s); await referralRewards(d, s); await endTrial(d, s); }
     return { ok: true, renewal };
@@ -295,7 +307,7 @@ export async function handleStatus(d: Deps, body: unknown) {
   const b = (body || {}) as Record<string, unknown>; const subscriptionId = clean(b.subscriptionId, 40), token = clean(b.token, 64);
   const s = RZP_ID.test(subscriptionId) ? await loadSub(d, subscriptionId) : null;
   if (!s || !s.token || !safeEqualHex(s.token, token)) throw new HttpError(404, "Not found");
-  return { status: s.status, packageId: s.packageId, packageName: tier(s.packageId).name, credits: tier(s.packageId).credits, monthsLeft: monthsLeft(s), cancelAtEnd: !!s.cancelAtEnd, endsAt: s.endsAt, bonusCredits: s.bonusCredits || 0, topupCredits: s.topupCredits || 0 };
+  return { status: s.status, packageId: s.packageId, packageName: tier(s.packageId).name, credits: subCredits(s), monthsLeft: monthsLeft(s), cancelAtEnd: !!s.cancelAtEnd, endsAt: s.endsAt, ...extras(s) };
 }
 
 /** A user's paid subscriptions (newest last). */
@@ -352,7 +364,8 @@ export async function addExtraCredits(d: Deps, sub: SubRecord, credits: number, 
   const s = (await loadSub(d, sub.subscriptionId)) || sub; if (!s.keyHash) return s;
   const k = await orGetKey(d, s.keyHash);
   await orUpdateKey(d, s.keyHash, { limit: Math.round(((k.limit ?? 0) + credits * USD_PER_CREDIT) * 1e6) / 1e6, disabled: false });
-  const updated: SubRecord = kind === "bonus" ? { ...s, bonusCredits: (s.bonusCredits || 0) + credits } : { ...s, topupCredits: (s.topupCredits || 0) + credits };
+  const cur = extras(s); // count on today's scale from here on
+  const updated: SubRecord = { ...s, ...cur, extraScale: 2, ...(kind === "bonus" ? { bonusCredits: cur.bonusCredits + credits } : { topupCredits: cur.topupCredits + credits }) };
   await saveSub(d, updated);
   return updated;
 }

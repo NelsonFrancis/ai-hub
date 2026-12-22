@@ -97,7 +97,12 @@ export function Pick<T extends string | number>({ label, value, options, onChang
   return <Menu label={label} value={value} icon={icon} onChange={onChange} items={options.map(o => ({ value: o, label: fmt ? fmt(o) : String(o), ...(shapes ? { icon: <ShapeIcon aspect={String(o)} /> } : {}) }))} />;
 }
 /** Video models grouped by maker, each with its one-line summary and what it can take. */
-export const videoModelItems = (list: VideoModel[]): MenuItem<string>[] => list.map(m => ({
-  value: m.id, label: m.name, group: m.provider, sub: m.blurb,
-  chips: m.resolutions.some(r => /4k/i.test(r)) ? ["4K"] : [],
-}));
+export const videoModelItems = (list: VideoModel[]): MenuItem<string>[] => list.map(m => {
+  const d = m.durations, q = m.resolutions, len = d.length ? (d[0] === d[d.length - 1] ? `${d[0]}s` : `${d[0]}s–${d[d.length - 1]}s`) : "";
+  const isNew = !!m.created && m.created * 1000 > Date.now() - 45 * 864e5;
+  return {
+    value: m.id, label: m.name, group: m.top ? "Top models" : m.provider,
+    sub: [q.length > 1 ? `${q[0]}–${q[q.length - 1]}` : q[0], len, m.audio ? "sound" : "", m.references ? "reference images" : ""].filter(Boolean).join(" · "),
+    chips: [...(isNew ? ["NEW"] : []), ...(q.some(r => /4k/i.test(r)) ? ["4K"] : [])],
+  };
+});

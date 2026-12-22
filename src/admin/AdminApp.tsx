@@ -228,7 +228,7 @@ function UserDrawer({ id, close }: { id: string; close: () => void }) {
         {live && <div className="admin-actions"><h3>Actions</h3>
           <button className="btn" onClick={() => showForm({ title: `Add bonus credits for ${d.user.email}`, ok: "Add credits",
             message: "Added to this month's allowance on their " + live.packageName + " plan; they expire at the next renewal, like other credits.",
-            fields: [{ name: "credits", label: "Credits", options: [["10000", "10,000"], ["50000", "50,000"], ["100000", "1,00,000"], ["300000", "3,00,000"], ["1000000", "10,00,000"]] }, REASON],
+            fields: [{ name: "credits", label: "Credits", options: [["100", "100 (≈ ₹10)"], ["500", "500 (≈ ₹50)"], ["1000", "1,000 (≈ ₹100)"], ["5000", "5,000 (≈ ₹500)"], ["10000", "10,000 (≈ ₹1,000)"], ["50000", "50,000 (≈ ₹5,000)"]] }, REASON],
             run: async v => { await act("bonus", { userId: id, credits: +v.credits, reason: v.reason }); return `Added ${n(+v.credits)} credits`; }, done: reload })}>Add bonus credits</button>
           {!live.cancelAtEnd && <button className="btn" onClick={() => showForm({ title: "Cancel at the end of the month?", ok: "Cancel at month end",
             message: `${d.user.email}'s ${live.packageName} plan stops renewing and keeps working until the month they paid for ends.`, fields: [REASON],

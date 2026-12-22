@@ -13,15 +13,15 @@
 - **Free offline AI**: Run open models like Llama on your own computer with Ollama — private and free. Just sign in; no plan needed.
 
 ## Pricing
-- Starter: 300,000 credits a month — $8 / ₹499 (also priced in EUR, GBP, AED, SGD, AUD, CAD)
-- Creator: 1,000,000 credits a month — $19 / ₹1,499 (also priced in EUR, GBP, AED, SGD, AUD, CAD)
-- Video: 2,600,000 credits a month — $24 / ₹1,999 (also priced in EUR, GBP, AED, SGD, AUD, CAD)
-- Video Pro: 6,850,000 credits a month — $59 / ₹4,999 (also priced in EUR, GBP, AED, SGD, AUD, CAD)
-- One credit is roughly one token on typical models. Top-ups from $3 add credits to the current month. Cancel any time.
+- Starter: 5,000 credits a month — $12 / ₹1,000 (also priced in EUR, GBP, AED, SGD, AUD, CAD)
+- Creator: 13,500 credits a month — $29 / ₹2,499 (also priced in EUR, GBP, AED, SGD, AUD, CAD)
+- Pro: 30,000 credits a month — $49 / ₹4,999 (also priced in EUR, GBP, AED, SGD, AUD, CAD)
+- Studio: 80,000 credits a month — $129 / ₹12,999 (also priced in EUR, GBP, AED, SGD, AUD, CAD)
+- 10 credits are about ₹1 of AI use (a 5 s 720p Seedance 2.5 clip ≈ 1,000 credits). Top-ups from $5 add credits to the current month. Cancel any time.
 
 ## Pages
 - [Features](https://perri.in/features): One app for ChatGPT, Claude, Gemini and hundreds of AI models: compare answers, create images and videos, and search the web with sources.
-- [Pricing](https://perri.in/pricing): One monthly plan for ChatGPT, Claude, Gemini and more, from $8 / ₹499 a month. Credits refresh every month, top up any time, cancel any time.
+- [Pricing](https://perri.in/pricing): One monthly plan for ChatGPT, Claude, Gemini and more, from $12 / ₹1,000 a month. Credits refresh every month, top up any time, cancel any time.
 - [AI image generator](https://perri.in/ai-image-generator): Create images from text with Google's Nano Banana, OpenAI's GPT Image and more, right inside Perri's chat. Download in one click.
 - [AI video generator](https://perri.in/ai-video-generator): Turn an idea into a video clip: Claude Opus 5.5 writes the shot and Wan 3.0 renders it — up to 15 seconds, 480p to 1080p, inside Perri.
 - [AI web search](https://perri.in/ai-web-search): Ask any AI model in Perri to search the internet. Get current answers for news, prices and facts, with numbered sources you can open.

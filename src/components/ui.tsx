@@ -54,6 +54,9 @@ const PATHS = {
   clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
   mute: <path d="M11 5 6 9H3v6h3l5 4zM16 9l5 6M21 9l-5 6" />,
   wand: <><path d="m4 20 11-11M14 4v2M19 9h2M18 6l1.5-1.5M14 10l1 1" /><path d="M17 13l.6 1.4L19 15l-1.4.6L17 17l-.6-1.4L15 15l1.4-.6z" /></>,
+  heart: <path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" />,
+  download: <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />,
+  dots: <><circle cx="5" cy="12" r="1.3" fill="currentColor" /><circle cx="12" cy="12" r="1.3" fill="currentColor" /><circle cx="19" cy="12" r="1.3" fill="currentColor" /></>,
   info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></>,
   sliders: <path d="M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4" />,
   filter: <path d="M4 6h16M7 12h10M10 18h4" />,
@@ -61,9 +64,6 @@ const PATHS = {
   chevron: <path d="m9 6 6 6-6 6" />,
   music: <><path d="M9 18V6l10-2v12" /><circle cx="6.5" cy="18" r="2.5" /><circle cx="16.5" cy="16" r="2.5" /></>,
   wave: <path d="M3 12h2M7 9v6M11 5v14M15 8v8M19 11v2" />,
-  heart: <path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" />,
-  dots: <path d="M5 12h.01M12 12h.01M19 12h.01" />,
-  download: <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />,
 } as const;
 export type IconName = keyof typeof PATHS;
 export const Icon = ({ n }: { n: IconName }) => <svg viewBox="0 0 24 24" aria-hidden="true">{PATHS[n]}</svg>;

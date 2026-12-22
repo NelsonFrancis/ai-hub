@@ -23,6 +23,8 @@ export interface Model {
   maxOut?: number;
   /** can create images (OpenRouter output_modalities includes "image") */
   imgOut?: boolean;
+  /** USD per output image token (OpenRouter pricing.image_output), for image models */
+  pimg?: number;
   img: boolean; file: boolean; desc: string; local?: boolean;
 }
 export interface Attachment { kind: "image" | "pdf" | "text"; name: string; data: string }
@@ -75,13 +77,13 @@ export interface AppState {
   audios?: AudioItem[];
   /** Seamless Episode workflow (lib/episode.ts) */
   episodes?: Episode[];
-  /** Story editor: your own workflows (the ready-made ones live in code) */
+  /** Story editor: workflows the user made or customised */
   storyWorkflows?: StoryWorkflow[];
   /** Create page reference library: named characters, locations and props (pictures live in videostore) */
   elements?: RefElement[];
 }
 /** A voice-over made on the Audio page. */
-export interface AudioItem { id: string; mode: "tts" | "change" | "translate"; text: string; model: string; voice: string; lang?: string; status: "busy" | "ready" | "failed"; error?: string; createdAt: number; liked?: boolean }
+export interface AudioItem { id: string; mode: "tts" | "change" | "translate"; text: string; model: string; voice: string; lang?: string; status: "busy" | "ready" | "failed"; error?: string; createdAt: number ; liked?: boolean }
 /** A reusable reference. images: keys of its pictures in the media store ("el:<id>:<n>"). */
 export interface RefElement { id: string; kind: "character" | "location" | "prop"; name: string; desc: string; images: string[]; createdAt: number }
 /** One render of an episode clip. */
@@ -111,18 +113,22 @@ export interface ContinuityRule { id: string; text: string; scope: "show" | "sce
 export interface Episode {
   id: string; title: string; script: string; model: string; resolution: string; aspect: string; seconds: number; clips: EpisodeClip[]; createdAt: number;
   cast?: CastMember[]; locations?: EpisodeLocation[]; rules?: ContinuityRule[];
-  /** Story editor: the script's breakdown — one design sheet per character, look, location, vehicle, prop, item or creature */
+  /** Story editor: character, creature, location and prop sheets — approved ones join the reference library */
   sheets?: StorySheet[];
 }
-export type SheetKind = "character" | "creature" | "location" | "vehicle" | "prop" | "item";
-/** A design sheet from the script breakdown. Approved ones join the reference library (refId). images: media keys. */
+/** A design sheet in a Story. images: keys in the media store ("sheet:<id>:<n>"). */
 export interface StorySheet {
-  id: string; kind: SheetKind; name: string; desc: string; status: "draft" | "approved" | "rejected"; images: string[]; createdAt: number;
-  refId?: string; lookOf?: string; aliases?: string[]; eps?: { ep: number; on: boolean; why: string }[];
-  scale?: string; scaleEstimated?: boolean; check?: string; mentionedOnly?: boolean;
+  id: string; kind: "character" | "creature" | "location" | "vehicle" | "prop" | "item"; name: string; desc: string; status: "draft" | "approved" | "rejected"; images: string[]; refId?: string; createdAt: number;
+  /** Script breakdown: every name, nickname, title and alias used in the script, word for word */ aliases?: string[];
+  /** a costume / age / form variant of this character (its name) */ lookOf?: string;
+  /** creatures: size as the script gives it, or an estimate against a 6 ft hero */ scale?: string; scaleEstimated?: boolean;
+  /** where it's needed: episode number, on screen or only mentioned, and the line that shows it */ eps?: { ep: number; on: boolean; why: string }[];
+  /** never on screen anywhere (dead, historical, only talked about) */ mentionedOnly?: boolean;
+  /** something to check by hand (estimated scale, unsure match, carried-over location) */ check?: string;
 }
-export type WorkflowStepKind = "extract" | "sheets" | "approve" | "plan" | "render";
-export interface StoryWorkflow { id: string; name: string; desc: string; builtIn?: boolean; steps: { id: string; kind: WorkflowStepKind; note: string }[] }
+/** One step of a Story workflow; note = extra instruction for that step. */
+export interface WorkflowStep { id: string; kind: "extract" | "sheets" | "approve" | "plan" | "render"; note: string }
+export interface StoryWorkflow { id: string; name: string; desc: string; steps: WorkflowStep[]; builtIn?: boolean }
 /** Something made on the Create page: a video job, or a set of pictures. */
 export interface Creation {
   id: string; kind: "video" | "image"; prompt: string; model: string; createdAt: number;

@@ -70,7 +70,7 @@ export function seoPages(): SeoPage[] {
       h1: `ChatGPT, Claude and Gemini <em>for ${price("INR", cheapest().prices.INR)}/month</em>`, lead: "One monthly allowance of credits, usable across every cloud model in Perri. Prices include taxes; pay in your own currency.",
       body: `<div class="table-wrap"><table><thead><tr><th>Plan</th><th>Allowance</th><th>USD</th><th>INR</th><th>EUR</th><th>GBP</th></tr></thead><tbody>${planRows}</tbody></table></div>
         <p class="note">Also priced in AED, SGD, AUD and CAD. Paying outside India works with international cards; in India you can pay by UPI or card.</p>
-        <h2>What is a credit?</h2><p>One credit is roughly one token (about ¾ of a word) on typical models. Fast models use fewer credits per token and premium models use more. A short question on a fast model uses a few hundred credits; a long, detailed reply on a premium model uses a few thousand.</p>
+        <h2>What is a credit?</h2><p>10 credits are about ₹1 of AI use. A 5-second 720p Seedance 2.5 clip uses about 1,000 credits, a quick picture on Nano Banana 2 Lite about 30, and a chat reply a fraction of one — so a plan stretches across chat, pictures, video and audio however you like.</p>
         <h2>Need more this month? Top up</h2><div class="table-wrap"><table><thead><tr><th>Top-up</th><th>USD</th><th>INR</th></tr></thead><tbody>${topupRows}</tbody></table></div>
         <p class="note">Top-ups are one-time purchases added to the current month. Plan, bonus and top-up credits don't carry over to the next month.</p>` + cta,
       faq: [
@@ -189,7 +189,7 @@ main.card h2{font-size:20px;margin:26px 0 8px}
 
 /* ---------- homepage: the landing page (#landing, outside the app) + JSON-LD ---------- */
 export const HOME_TITLE = "Perri — ChatGPT, Claude, Gemini & more in one AI app";
-export const HOME_DESCRIPTION = "Chat with ChatGPT, Claude, Gemini and hundreds of AI models in one app. Compare answers, create images and videos, and search the web. Plans from $8 a month.";
+export const HOME_DESCRIPTION = "Chat with ChatGPT, Claude, Gemini and hundreds of AI models in one app. Make videos, images and audio, compare answers and search the web. From ₹1,000 a month.";
 export const HOME_FAQ: Faq[] = [
   { q: "What is Perri?", a: "Perri is one app for the world's top AI models — ChatGPT, Claude, Gemini, Grok, DeepSeek, Llama and more — with one subscription, side-by-side answers, image and video creation and web search.",
     html: "Perri is one app for the world's top AI models — ChatGPT, Claude, Gemini, Grok, DeepSeek, Llama and more — with one subscription, side-by-side answers, <a href=\"/ai-image-generator\">image</a> and <a href=\"/ai-video-generator\">video creation</a> and <a href=\"/ai-web-search\">web search</a>. <a href=\"/features\">See all features</a>." },
@@ -503,7 +503,7 @@ ${start(`Start free · ${TRIAL_MESSAGES} chats on us <span class="l-arr" aria-hi
 <div class="l-mk l-mk-side" style="--d:0s"><div class="l-mk-top"><img src="/logo.png" alt="" width="22" height="22"><span><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span></div>
 <div class="l-mk-nav on"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New chat</div><div class="l-mk-nav"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Search</div><div class="l-mk-nav"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg>Explore models</div><div class="l-mk-nav"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg>Plans &amp; credits</div>
 <p class="l-mk-h">Chats</p><div class="l-mk-chat">YouTube script for a cooking channel</div><div class="l-mk-chat">Logo ideas for a bakery</div><div class="l-mk-chat">GST on freelance invoices</div></div>
-<div class="l-mk l-mk-stat" style="--d:.12s"><p class="l-mk-t">Credits left</p><b>2,45,000</b><small>of 3,00,000 this month</small><div class="l-mk-bar"><i style="--w:82%"></i></div><small class="l-mk-ok">Starter plan</small></div>
+<div class="l-mk l-mk-stat" style="--d:.12s"><p class="l-mk-t">Credits left</p><b>4,100</b><small>of 5,000 this month</small><div class="l-mk-bar"><i style="--w:82%"></i></div><small class="l-mk-ok">Starter plan</small></div>
 <div class="l-mk l-mk-stat" style="--d:.24s"><p class="l-mk-t">Models available</p><b>300+</b><small>ChatGPT, Claude, Gemini &amp; more</small><small class="l-mk-ok">from 60+ AI companies</small></div>
 <div class="l-mk l-mk-wide" style="--d:.36s"><p class="l-mk-t">Compare side by side</p>
 <div class="l-mk-row"><span>Claude Sonnet 5.5</span><div class="l-mk-bar"><i style="--w:88%;--c:#8B5CF6"></i></div><em>1.2s</em></div>
@@ -528,7 +528,7 @@ ${start(`Start free · ${TRIAL_MESSAGES} chats on us <span class="l-arr" aria-hi
 <div class="l-plans">${ps.map(plan).join("")}</div>
 </div>
 ${soon.length ? `<p class="l-soon">${soon.map(n => `<span>${esc(n)} — coming soon</span>`).join("")}</p>` : ""}
-<p class="l-fine">Other services' standard monthly prices as listed on their websites (${PRICES_CHECKED}); they can change. Each service has its own usage limits; Perri plans include a monthly credit allowance shared across every model (one credit ≈ one token). Need more in a month? Top-ups from ${price("USD", TOPUPS.small.prices.USD)} / ${price("INR", TOPUPS.small.prices.INR)}.</p></div></section>
+<p class="l-fine">Other services' standard monthly prices as listed on their websites (${PRICES_CHECKED}); they can change. Each service has its own usage limits; Perri plans include a monthly credit allowance shared across every model (10 credits ≈ ₹1 of AI use). Need more in a month? Top-ups from ${price("USD", TOPUPS.t2k.prices.USD)} / ${price("INR", TOPUPS.t2k.prices.INR)}.</p></div></section>
 <section class="l-sec"><div class="l-wrap"><p class="l-kicker">Questions</p><h2>Good to <em>know</em></h2>
 <div class="l-faq">${HOME_FAQ.map(f => `<details><summary>${esc(f.q)}</summary><p>${f.html || esc(f.a)}</p></details>`).join("")}</div>
 </div></section>
@@ -577,7 +577,7 @@ ${FEATURE_LIST.map(([h, p]) => `- **${h}**: ${p}`).join("\n")}
 
 ## Pricing
 ${ps.map(p => `- ${p.name}: ${fmt(p.credits)} credits a month — ${price("USD", p.prices.USD)} / ${price("INR", p.prices.INR)} (also priced in EUR, GBP, AED, SGD, AUD, CAD)`).join("\n")}
-- One credit is roughly one token on typical models. Top-ups from ${price("USD", TOPUPS.small.prices.USD)} add credits to the current month. Cancel any time.
+- 10 credits are about ₹1 of AI use (a 5 s 720p Seedance 2.5 clip ≈ 1,000 credits). Top-ups from ${price("USD", TOPUPS.t2k.prices.USD)} add credits to the current month. Cancel any time.
 
 ## Pages
 ${seoPages().map(p => `- [${p.kicker}](${SITE}${p.path}): ${p.description}`).join("\n")}

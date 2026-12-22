@@ -216,7 +216,7 @@ export async function adminAction(d: AppDeps, token: string | undefined, action:
 
   if (action === "bonus") {
     const credits = Math.round(Number(b.credits)), userId = String(b.userId || "");
-    if (!(credits >= 10_000 && credits <= 1_000_000)) throw new HttpError(400, "Bonus credits must be between 10,000 and 1,000,000.");
+    if (!(credits >= 10 && credits <= 100_000)) throw new HttpError(400, "Bonus credits must be between 10 and 1,00,000.");
     const s = await activeSubOf(d, userId); if (!s) throw new HttpError(409, "This customer has no active plan to add credits to.");
     const updated = await addExtraCredits(d, s, credits, "bonus");
     await log(s.subscriptionId, { userId, credits });

@@ -6,7 +6,8 @@ import { HttpError, hmacHex, handleSubscribe, handleActivate, handleRestore } fr
 import { startEmailLogin, verifyEmailLogin, googleLogin, userFromSession, logout, me, deleteAccount, type AppDeps } from "../auth";
 import { handleSync, LIMITS } from "../sync";
 import { memoryStore, memoryChats } from "../memory";
-import { createApp } from "../app";
+import { createApp, contentSecurityPolicy } from "../app";
+import { createHash } from "node:crypto";
 
 /* ---------- fakes ---------- */
 function world() {
@@ -171,6 +172,29 @@ test("http: login sets an httpOnly cookie, buying and sync need it, and cross-si
     const cfg = await (await fetch(base + "/api/config")).json(); assert.equal(cfg.auth.google, "cid");
     assert.equal((await fetch(base + "/../../package.json")).status, 404);
   } finally { server.close(); }
+});
+
+test("http: cross-site posts are blocked even without an Origin header, and pages only run their own scripts", async () => {
+  const w = world();
+  const server = createServer(createApp(w.d, { distDir: "dist", secureCookies: true })).listen(0);
+  const base = `http://localhost:${(server.address() as AddressInfo).port}`;
+  try {
+    const r = await fetch(base + "/api/auth/google", { method: "POST", headers: { "Content-Type": "application/json", "Sec-Fetch-Site": "cross-site" }, body: JSON.stringify({ credential: "g1|a@b.co|1" }) });
+    assert.equal(r.status, 403);
+    const page = await fetch(base + "/");
+    const csp = page.headers.get("content-security-policy") || "";
+    assert.match(csp, /script-src 'self' 'sha256-/); assert.match(csp, /object-src 'none'/); assert.match(csp, /frame-ancestors 'none'/);
+    assert.doesNotMatch(csp, /'unsafe-inline' https:\/\/accounts|script-src[^;]*'unsafe-(inline|eval)'/, "no inline or eval scripts allowed");
+    assert.equal(page.headers.get("cross-origin-opener-policy"), "same-origin-allow-popups");
+  } finally { server.close(); }
+});
+
+test("csp: every inline script on a page is allowed by its hash; JSON-LD and src scripts aren't hashed", () => {
+  const js = "console.log(1)", h = createHash("sha256").update(js).digest("base64");
+  const csp = contentSecurityPolicy(`<script>${js}</script><script type="application/ld+json">{"a":1}</script><script src="/x.js"></script>`);
+  const scriptSrc = csp.split("; ").find(p => p.startsWith("script-src"))!;
+  assert.ok(scriptSrc.includes(`'sha256-${h}'`));
+  assert.equal((scriptSrc.match(/sha256-/g) || []).length, 1);
 });
 
 test("http: a session cookie from before the rebrand (aih_session) keeps working and is swapped for perri_session", async () => {

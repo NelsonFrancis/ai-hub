@@ -11,7 +11,11 @@ export const VIDEO_MODEL = "alibaba/wan-3.0";
 /** Wan 3.0's price per second of video, by quality (OpenRouter pricing_skus). */
 export const VIDEO_USD_PER_SECOND = { "480p": 0.05, "720p": 0.1, "1080p": 0.2 } as const;
 export type VideoResolution = keyof typeof VIDEO_USD_PER_SECOND;
-export const VIDEO_MIN_S = 2, VIDEO_MAX_S = 15, VIDEOS_PER_HOUR = 30; // an episode of 8–12 clips plus retakes fits in an hour; credits still cap the spend
+export const VIDEO_MIN_S = 2, VIDEO_MAX_S = 15, VIDEOS_PER_HOUR = 30;
+/** Longest clip any model may offer. Each model's own limit comes from OpenRouter's supported_durations (Seedance 2.5
+    and Wan 3.0 go to 30 s, Kling to whatever it lists); this only guards against a bad catalogue entry. VIDEO_MAX_S is
+    the fallback Wan 3.0's range when the catalogue can't be read. */
+export const VIDEO_LENGTH_CAP = 60; // an episode of 8–12 clips plus retakes fits in an hour; credits still cap the spend
 const OR = "https://openrouter.ai/api/v1/videos";
 
 export const videoCostUsd = (seconds: number, res: VideoResolution) => Math.round(seconds * VIDEO_USD_PER_SECOND[res] * 1e4) / 1e4;
@@ -23,17 +27,24 @@ const either = (xs: (string | number)[]) => xs.length < 2 ? String(xs[0] ?? "") 
 /* ---------- the models on the Create page ---------- */
 /** In menu order. Each one's lengths, qualities, shapes and price come from OpenRouter (GET /videos/models, cached);
     a model whose price can't be worked out up front is left out rather than guessed. Kling models are added by name
-    (KLING) as soon as OpenRouter lists them, just before MiniMax. */
-export const VIDEO_MODELS = ["google/gemini-omni-1.2-flash", "google/veo-3.1-fast", "google/veo-3.1",
-  "bytedance/seedance-2.5", "bytedance/seedance-2.5-flash", "bytedance/seedance-2.0", "bytedance/seedance-2.0-fast", "bytedance/seedance-2.0-mini",
-  "minimax/hailuo-3", "alibaba/wan-3.0"];
-const KLING = /kling/i, NOT_GENERAL = /avatar|edit|upscal|lip-?sync/i, KLING_MAX = 3;
+    (KLING) as soon as OpenRouter lists them, right after the top picks. */
+export const VIDEO_MODELS = ["alibaba/happywan", "alibaba/happywan-prime", "bytedance/seedance-2.5", "bytedance/seedance-2.6",
+  "meta/muse-video-2", "google/gemini-omni-1.2-flash", "google/veo-3.1-fast", "bytedance/seedance-2.5-flash", "alibaba/wan-3.0-prime", "google/veo-3.1", "google/veo-3.1-lite",
+  "bytedance/seedance-2.0", "bytedance/seedance-2.0-fast", "bytedance/seedance-2.0-mini",
+  "minimax/hailuo-3", "minimax/hailuo-3-max", "black-forest-labs/flux-3-1-video", "black-forest-labs/flux-3-video",
+  "x-ai/grok-imagine-video-1.5-lite", "x-ai/grok-imagine-video-1.5", "x-ai/grok-imagine-video", "alibaba/happyhorse-1.1", "alibaba/happyhorse-1.0", "alibaba/wan-3.0"];
+/** Marked TOP in the model menu. */
+export const TOP_VIDEO_MODELS = ["alibaba/happywan", "alibaba/happywan-prime", "bytedance/seedance-2.5", "bytedance/seedance-2.6"];
+/** Top models go first in the menu; any Kling model counts as one. */
+export const isTopVideoModel = (id: string, name = "") => TOP_VIDEO_MODELS.includes(id) || /kling/i.test(id + " " + name);
+const KLING = /kling/i, NOT_GENERAL = /avatar|edit|upscal|lip-?sync|aleph/i, KLING_MAX = 3;
 /** Models documented to take reference images (input_references); every listed model takes first/last frames. */
 const REFERENCE_MODELS = new Set(["alibaba/wan-3.0", "minimax/hailuo-3"]);
 export interface VideoModelInfo {
   id: string; name: string; provider: string; durations: number[]; resolutions: string[]; aspects: string[]; frames: string[]; references: boolean; audio: boolean;
   /** WIDTHxHEIGHT the model renders (supported_sizes), used to price token-billed models */
   sizes: string[]; skus: Record<string, number>;
+  /** when OpenRouter added it (seconds), for the NEW tag */ created?: number;
 }
 const WAN: VideoModelInfo = { id: VIDEO_MODEL, name: "Wan 3.0", provider: "Alibaba", durations: Array.from({ length: VIDEO_MAX_S - VIDEO_MIN_S + 1 }, (_, i) => VIDEO_MIN_S + i),
   resolutions: ["480p", "720p", "1080p"], aspects: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"], frames: ["first_frame", "last_frame"], references: true, audio: true, sizes: [],
@@ -47,8 +58,14 @@ const providerOf = (id: string) => (KLING.test(id) ? "Kling" : PROVIDERS[id.spli
     The closest key wins: same quality, then the model's default; never the silent rate when the clip has sound. */
 export function usdPerSecond(m: Pick<VideoModelInfo, "skus">, resolution: string, audio = true): number | undefined {
   let best: number | undefined, score = -1;
-  for (const [k, v] of Object.entries(m.skus)) {
-    const p = k.match(/^duration_seconds(?:_(with|without)_audio)?(?:_([a-z0-9]+))?$/i); if (!p || !Number.isFinite(v)) continue;
+  for (const [k, raw] of Object.entries(m.skus)) {
+    if (!Number.isFinite(raw)) continue;
+    // per-second families: duration_seconds[_with|_without_audio][_q] (USD), video_output_seconds[_q] (USD),
+    // cents_per_video_output_second[_q] and cents_per_second_output[_low|_high][_q] (cents — the high tier, to never estimate low)
+    let p = k.match(/^duration_seconds(?:_(with|without)_audio)?(?:_([a-z0-9]+))?$/i), v = raw;
+    if (!p) { const q = k.match(/^video_output_seconds(?:_([a-z0-9]+))?$/i); if (q) p = Object.assign([k, undefined, q[1]], { index: 0, input: k }) as unknown as RegExpMatchArray; }
+    if (!p) { const q = k.match(/^cents_per_(?:video_output_second|second_output)(?:_(low|high))?(?:_([a-z0-9]+))?$/i); if (q && q[1] !== "low") { p = Object.assign([k, undefined, q[2]], { index: 0, input: k }) as unknown as RegExpMatchArray; v = raw / 100; } }
+    if (!p) continue;
     const kr = p[2]?.toLowerCase(); if (kr && kr !== resolution.toLowerCase()) continue;
     if (p[1] === "without" && audio) continue;
     const s = (kr ? 2 : 0) + (p[1] === (audio ? "with" : "without") ? 1 : 0);
@@ -95,22 +112,27 @@ export function estimateVideoUsd(m: VideoModelInfo, seconds: number, resolution:
 }
 
 interface OrVideoModel { id?: string; name?: string; created?: number; supported_durations?: number[]; supported_resolutions?: string[]; supported_aspect_ratios?: string[]; supported_sizes?: string[] | null; supported_frame_images?: string[]; generate_audio?: boolean; pricing_skus?: Record<string, string | number> }
-/** OpenRouter's catalogue → the curated models (plus up to three newest Kling models), in menu order, lengths capped at VIDEO_MAX_S. */
+/** OpenRouter's catalogue → the curated models (plus up to three newest Kling models), then every other general video model, in menu order, lengths capped at VIDEO_LENGTH_CAP. */
 export function parseVideoModels(j: unknown): VideoModelInfo[] {
   const data = ((j as { data?: OrVideoModel[] })?.data || []).filter(x => x && typeof x.id === "string");
   const kling = data.filter(x => (KLING.test(x.id!) || KLING.test(x.name || "")) && !NOT_GENERAL.test(x.id! + " " + (x.name || "")) && !VIDEO_MODELS.includes(x.id!))
     .sort((a, b) => (b.created || 0) - (a.created || 0)).slice(0, KLING_MAX).map(x => x.id!);
-  const at = VIDEO_MODELS.indexOf("minimax/hailuo-3"), ids = [...VIDEO_MODELS.slice(0, at), ...kling, ...VIDEO_MODELS.slice(at)];
+  // Kling right after the top picks (newest first: 4.5, then 4.0 …)
+  const at = VIDEO_MODELS.indexOf("bytedance/seedance-2.6") + 1, curated = [...VIDEO_MODELS.slice(0, at), ...kling, ...VIDEO_MODELS.slice(at)];
+  // every other general video model OpenRouter lists, newest first, after the curated ones
+  const rest = data.filter(x => !curated.includes(x.id!) && !NOT_GENERAL.test(x.id! + " " + (x.name || "")) && !x.id!.includes(":") && !KLING.test(x.id! + " " + (x.name || "")))
+    .sort((a, b) => (b.created || 0) - (a.created || 0)).map(x => x.id!);
+  const ids = [...curated, ...rest];
   return ids.flatMap(id => {
     const x = data.find(e => e.id === id); if (!x) return [];
     const skus = Object.fromEntries(Object.entries(x.pricing_skus || {}).map(([k, v]) => [k, Number(v)]).filter(([, v]) => Number.isFinite(v as number))) as Record<string, number>;
     const provider = providerOf(id), bare = String(x.name || id).replace(/^[^:]+:\s*/, "");
     const m: VideoModelInfo = {
-      id, provider, name: bare.length < 4 ? `${provider} ${bare}` : bare, // "MiniMax: H3" stays "MiniMax H3"
-      durations: [...new Set((x.supported_durations || []).filter(n => Number.isInteger(n) && n > 0 && n <= VIDEO_MAX_S))].sort((a, b) => a - b),
+      id, provider, name: bare.length < 7 && !bare.toLowerCase().includes(provider.toLowerCase()) ? `${provider} ${bare}` : bare, // "MiniMax: H3" stays "MiniMax H3", "H3 Max" → "MiniMax H3 Max"
+      durations: [...new Set((x.supported_durations || []).filter(n => Number.isInteger(n) && n > 0 && n <= VIDEO_LENGTH_CAP))].sort((a, b) => a - b),
       resolutions: [...(x.supported_resolutions || [])].sort((a, b) => resRank(a) - resRank(b)),
       aspects: x.supported_aspect_ratios || [], frames: (x.supported_frame_images || []).filter(f => f === "first_frame" || f === "last_frame"),
-      references: REFERENCE_MODELS.has(id), audio: x.generate_audio === true, sizes: (x.supported_sizes || []).filter(s => /^\d+x\d+$/.test(s)), skus,
+      references: REFERENCE_MODELS.has(id), audio: x.generate_audio === true, sizes: (x.supported_sizes || []).filter(s => /^\d+x\d+$/.test(s)), skus, created: x.created,
     };
     return m.durations.length && m.resolutions.length && m.aspects.length && m.resolutions.every(r => rateFor(m, r, m.aspects[0]) != null) ? [m] : [];
   });
@@ -142,7 +164,7 @@ export function videoRates(m: VideoModelInfo) {
 }
 /** For the app's menus: everything but raw prices and sizes, plus a one-line summary and the rates for the cost estimate. */
 export async function videoModelsForApp(d: Deps) {
-  return (await videoModels(d)).map(m => { const { skus, sizes: _sizes, ...rest } = m; return { ...rest, blurb: videoModelBlurb(m), rates: videoRates(m), refUsd: skus.reference_images || 0 }; });
+  return (await videoModels(d)).map(m => { const { skus, sizes: _sizes, ...rest } = m; return { ...rest, top: isTopVideoModel(m.id, m.name), blurb: videoModelBlurb(m), rates: videoRates(m), refUsd: skus.reference_images || 0 }; });
 }
 
 type Status = "pending" | "in_progress" | "completed" | "failed" | "cancelled" | "expired";

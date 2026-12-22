@@ -7,9 +7,10 @@ export function startReveal() {
   if (started || typeof IntersectionObserver === "undefined" || typeof MutationObserver === "undefined") return;
   started = true;
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const arrived = new WeakSet<Element>();
   const io = new IntersectionObserver(entries => {
     for (const e of entries) if (e.isIntersecting) {
-      const el = e.target as HTMLElement; el.classList.add("aos-in"); io.unobserve(el);
+      const el = e.target as HTMLElement; el.classList.add("aos-in"); arrived.add(el); io.unobserve(el);
       // once it has arrived, hand transitions back to the element's own styles (so hover effects stay quick)
       setTimeout(() => { el.style.transitionDelay = ""; el.classList.add("aos-done"); }, 800 + (Number(el.dataset.aosDelay) || 0));
     }
@@ -23,8 +24,14 @@ export function startReveal() {
     }
   };
   scan(document);
-  new MutationObserver(muts => { for (const m of muts) for (const n of m.addedNodes) if (n instanceof Element) { if (n.matches("[data-aos]")) scan(n.parentElement || document); else scan(n); } })
-    .observe(document.body, { childList: true, subtree: true });
+  new MutationObserver(muts => {
+    for (const m of muts) {
+      // React rewrites className when an item's state changes (a video going from "running" to "completed"), which
+      // drops aos-in — put it back on anything that has already arrived, or the item stays invisible
+      if (m.type === "attributes") { const el = m.target as HTMLElement; if (arrived.has(el) && !el.classList.contains("aos-in")) el.classList.add("aos-in", "aos-done"); continue; }
+      for (const n of m.addedNodes) if (n instanceof Element) { if (n.matches("[data-aos]")) scan(n.parentElement || document); else scan(n); }
+    }
+  }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
   document.documentElement.classList.add("aos-ready");
 }
 /** Props for a staggered item in a grid: data-aos plus a delay that grows with its index (capped). */

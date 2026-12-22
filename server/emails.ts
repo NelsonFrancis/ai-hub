@@ -12,7 +12,7 @@ const C = { bg: "#FAF8F5", card: "#FFFFFF", ink: "#292621", muted: "#716A62", li
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 export const esc = (s: string) => s.replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
 const firstName = (name?: string) => (name || "").trim().split(/\s+/)[0] || "there";
-const starterFrom = () => `₹${TIERS.starter.prices.INR} / $${TIERS.starter.prices.USD} a month`;
+const starterFrom = () => `₹${TIERS.starter.prices.INR.toLocaleString("en-IN")} / $${TIERS.starter.prices.USD} a month`;
 
 const p = (html: string, extra = "") => `<p style="margin:0 0 16px;font:16px/1.6 ${FONT};color:${C.ink};${extra}">${html}</p>`;
 const h1 = (html: string) => `<h1 style="margin:0 0 14px;font:700 24px/1.3 ${FONT};color:${C.ink};letter-spacing:-.3px">${html}</h1>`;

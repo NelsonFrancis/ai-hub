@@ -4,16 +4,19 @@
    Bonus credits expire with the month like plan credits (the renewal resets the key's limit). */
 import { randomBytes } from "node:crypto";
 import { HttpError, record, addExtraCredits, activeSubOf, type Deps, type SubRecord } from "./core";
+import { fromLegacyCredits } from "./pricing";
 import { referralEmail, siteUrl } from "./emails";
 
-export const REFERRAL_CREDITS = 10_000;
+/** Bonus for each side of a referral, on the Dec 2026 credit scale (≈ ₹10 of AI use — about 3 pictures). */
+export const REFERRAL_CREDITS = 100;
 const K = {
   code: (c: string) => "refcode:" + c,        // code → sharer's user id
   mine: (u: string) => "refmine:" + u,        // user id → their code
   by: (u: string) => "referredBy:" + u,       // friend → sharer (set once, at sign-up)
   friends: (u: string) => "referrals:" + u,   // sharer → friends who signed up
   granted: (u: string) => "refgrant:" + u,    // friend → rewarded already (once ever)
-  bank: (u: string) => "refbank:" + u,        // sharer's credits waiting for their first plan
+  bank: (u: string) => "refbank2:" + u,       // sharer's credits waiting for their first plan (new-scale credits)
+  oldBank: (u: string) => "refbank:" + u,     // the same, counted in old ≈ token credits (before Dec 2026)
   earned: (u: string) => "refearned:" + u,    // sharer's total earned
 };
 const ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"; // no 0/O, 1/I/L
@@ -64,8 +67,9 @@ export async function referralRewards(d: Deps, sub: SubRecord) {
 
 /** The sharer starts a plan: credits that were waiting go into it now. */
 async function applyBank(d: Deps, sub: SubRecord) {
-  const waiting = (await d.store.get<number>(K.bank(sub.userId!))) || 0; if (!waiting) return;
-  await d.store.del(K.bank(sub.userId!));
+  const old = (await d.store.get<number>(K.oldBank(sub.userId!))) || 0;
+  const waiting = ((await d.store.get<number>(K.bank(sub.userId!))) || 0) + fromLegacyCredits(old); if (!waiting) return;
+  await d.store.del(K.bank(sub.userId!)); if (old) await d.store.del(K.oldBank(sub.userId!));
   await addBonus(d, sub, waiting);
 }
 
@@ -91,6 +95,6 @@ export async function handleReferralStatus(d: Deps, userId: string) {
   return {
     code, link: `${siteUrl(d.env as { APP_URL?: string })}/?ref=${code}`, credits: REFERRAL_CREDITS,
     joined: friends.length, bought,
-    earned: (await d.store.get<number>(K.earned(userId))) || 0, banked: (await d.store.get<number>(K.bank(userId))) || 0,
+    earned: (await d.store.get<number>(K.earned(userId))) || 0, banked: ((await d.store.get<number>(K.bank(userId))) || 0) + fromLegacyCredits((await d.store.get<number>(K.oldBank(userId))) || 0),
   };
 }

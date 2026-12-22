@@ -3,6 +3,7 @@ import { useStore, ui, emit, chat, isMac, type View } from "../lib/state";
 import * as C from "../lib/create";
 import * as Acc from "../lib/account";
 import { videoSeconds } from "../../server/pricing";
+import { fmtCredits } from "../lib/credits";
 import { resolve, MODEL_MAP, LOCAL, modeOf, sectorOf } from "../lib/catalog";
 import * as A from "../lib/actions";
 import { Avatar, Icon, ModeIcon, type IconName } from "./ui";
@@ -12,9 +13,9 @@ import { Logo } from "./logo";
 /* ---------------- top navigation (every page) ---------------- */
 type NavTab = { id: string; label: string; view: View; tab?: "image" | "video" | "episode"; ic: IconName };
 const NAV: NavTab[] = [
-  { id: "video", label: "Video", view: "create", tab: "video", ic: "film" }, { id: "image", label: "Image", view: "create", tab: "image", ic: "image" }, { id: "chat", label: "Chat", view: "chat", ic: "chat" },
+  { id: "chat", label: "Chat", view: "chat", ic: "chat" }, { id: "image", label: "Image", view: "create", tab: "image", ic: "image" }, { id: "video", label: "Video", view: "create", tab: "video", ic: "film" },
   { id: "audio", label: "Audio", view: "audio", ic: "mic" }, { id: "story", label: "Story", view: "create", tab: "episode", ic: "layers" }, { id: "workflows", label: "Workflows", view: "workflows", ic: "flow" },
-  { id: "connect", label: "Connect", view: "connect", ic: "plug" }, { id: "explore", label: "Explore", view: "explore", ic: "compass" }, { id: "plans", label: "Plans", view: "plans", ic: "card" },
+  { id: "plans", label: "Plans", view: "plans", ic: "card" },
 ];
 function goTab(t: NavTab) {
   if (!A.navigationReady()) return;
@@ -36,15 +37,15 @@ export function Topnav() {
   useEffect(() => { document.title = (u.view === "chat" ? (c?.title && c.messages.length ? c.title : "Your creative workspace") : page?.label || "Perri") + " · Perri"; });
   return (
     <header className="topnav" id="topnav">
-      <button type="button" className="tn-brand" aria-label="Perri — video" onClick={() => goTab(NAV[0])}><Logo size={30} /><span>Perri</span></button>
+      <button type="button" className="tn-brand" aria-label="Perri — chat" onClick={() => goTab(NAV[0])}><Logo size={30} /><span>Perri</span></button>
       <nav className="tn-tabs" aria-label="Main" ref={tabs}>
         <span className="tn-ind" ref={ind} aria-hidden="true" />
         {NAV.map(t => <button key={t.id} type="button" id={"tab-" + t.id} aria-current={active(t) ? "page" : undefined} onClick={() => goTab(t)}><Icon n={t.ic} />{t.label}</button>)}
       </nav>
       <span className="spacer" />
       <button type="button" className="tbtn" id="goSearch" aria-label="Search" title={`Search (${isMac ? "⌘K" : "Ctrl K"})`} onClick={() => { ui.dlg.palette = { q: "", idx: 0 }; emit(); }}><Icon n="search" /></button>
-      {S.plan && u.credits && <button type="button" className="tn-credits" id="creditsPill" title={`≈ ${videoSeconds(u.credits.left)} s of 720p video left · Plans & credits`} onClick={() => A.goView("plans")}><Icon n="bolt" />{u.credits.left.toLocaleString("en-IN")}<span className="tn-hide"> credits</span></button>}
-      <button type="button" className="tn-topup" id="topUp" onClick={() => A.goView("plans")}>{S.plan ? "Top up" : "Get a plan"}</button>
+      {S.plan && u.credits && <button type="button" className="tn-credits" id="creditsPill" title={`≈ ${videoSeconds(u.credits.left)} s of 720p video left · Plans & credits`} onClick={() => A.goView("plans")}><Icon n="bolt" />{fmtCredits(u.credits.left)}<span className="tn-hide"> credits</span></button>}
+      {S.plan && <button type="button" className="tn-topup" id="topUp" onClick={() => A.goView("plans")}>Top up</button>}
       <button type="button" className="tbtn" id="themeBtn" aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} title={dark ? "Light mode" : "Dark mode"} onClick={A.toggleTheme}><Icon n={dark ? "sun" : "moon"} /></button>
       <ProfileMenu />
     </header>);

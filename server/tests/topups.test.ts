@@ -49,43 +49,43 @@ const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 
 test("topups: the config lists the 3 packs with a price in every currency", () => {
   const c = handleConfig({ RAZORPAY_KEY_ID: "x", RAZORPAY_KEY_SECRET: "y", OPENROUTER_MANAGEMENT_KEY: "z", KEY_ENCRYPTION_SECRET: "k".repeat(40) });
-  assert.deepEqual(c.topups.map(t => [t.id, t.credits, t.prices.INR, t.prices.USD]), [["small", 100_000, 199, 3], ["medium", 300_000, 549, 8], ["large", 1_000_000, 1699, 21]]);
+  assert.deepEqual(c.topups.map(t => [t.id, t.credits, t.prices.INR, t.prices.USD]), [["t2k", 2000, 449, 5], ["t6k", 6000, 1249, 14], ["t20k", 20_000, 3999, 45]]);
 });
 
 test("topups: buy a pack → credits added to this month, recorded as revenue, credited only once", async () => {
   const w = world();
   const { subscriptionId } = await w.plan("u1");
-  const o = await handleTopupOrder(w.d, "u1", { packId: "small", currency: "INR" });
-  assert.equal(o.amount, 199); assert.equal(o.credits, 100_000);
-  assert.equal(w.orders[0].amount, 19900); assert.equal(w.orders[0].currency, "INR");
+  const o = await handleTopupOrder(w.d, "u1", { packId: "t2k", currency: "INR" });
+  assert.equal(o.amount, 449); assert.equal(o.credits, 2000);
+  assert.equal(w.orders[0].amount, 44900); assert.equal(w.orders[0].currency, "INR");
   const r = await handleTopupVerify(w.d, "u1", { orderId: o.orderId, paymentId: "pay_TOPUP0001", signature: w.sign(o.orderId, "pay_TOPUP0001") });
-  assert.equal(r.topupCredits, 100_000);
-  assert.ok(near((await w.keyOf(subscriptionId)).limit, 1.4 + 100_000 * USD_PER_CREDIT));
-  assert.equal((await planForUser(w.d, "u1"))?.topupCredits, 100_000);
+  assert.equal(r.topupCredits, 2000);
+  assert.ok(near((await w.keyOf(subscriptionId)).limit, 5.8 + 2000 * USD_PER_CREDIT));
+  assert.equal((await planForUser(w.d, "u1"))?.topupCredits, 2000);
   await w.webhook("order.paid", { order: { entity: { id: o.orderId } }, payment: { entity: { id: "pay_TOPUP0001" } } }); // Razorpay's copy
   await handleTopupVerify(w.d, "u1", { orderId: o.orderId, paymentId: "pay_TOPUP0001", signature: w.sign(o.orderId, "pay_TOPUP0001") }); // a double click
-  assert.ok(near((await w.keyOf(subscriptionId)).limit, 1.4 + 100_000 * USD_PER_CREDIT), "credited once");
+  assert.ok(near((await w.keyOf(subscriptionId)).limit, 5.8 + 2000 * USD_PER_CREDIT), "credited once");
   const pay = w.records.payments.get("pay_TOPUP0001")!;
-  assert.deepEqual([pay.kind, pay.amount, pay.currency, pay.credits, pay.orderId], ["topup", 199, "INR", 100_000, o.orderId]);
+  assert.deepEqual([pay.kind, pay.amount, pay.currency, pay.credits, pay.orderId], ["topup", 449, "INR", 2000, o.orderId]);
 });
 
 test("topups: credited from the webhook alone if the browser closed; prices follow the chosen currency", async () => {
   const w = world();
   const { subscriptionId } = await w.plan("u1");
-  const o = await handleTopupOrder(w.d, "u1", { packId: "large", currency: "USD" });
-  assert.equal(w.orders[0].amount, 2100); assert.equal(w.orders[0].currency, "USD");
+  const o = await handleTopupOrder(w.d, "u1", { packId: "t20k", currency: "USD" });
+  assert.equal(w.orders[0].amount, 4500); assert.equal(w.orders[0].currency, "USD");
   await w.webhook("order.paid", { order: { entity: { id: o.orderId } }, payment: { entity: { id: "pay_TOPUP0002" } } });
-  assert.ok(near((await w.keyOf(subscriptionId)).limit, 1.4 + 1_000_000 * USD_PER_CREDIT));
-  assert.equal((await planForUser(w.d, "u1"))?.topupCredits, 1_000_000);
+  assert.ok(near((await w.keyOf(subscriptionId)).limit, 5.8 + 20_000 * USD_PER_CREDIT));
+  assert.equal((await planForUser(w.d, "u1"))?.topupCredits, 20_000);
 });
 
 test("topups: refused without an active plan, for unknown packs, forged signatures and other people's orders", async () => {
   const w = world();
-  await assert.rejects(handleTopupOrder(w.d, "u1", { packId: "small" }), /active plans/);
+  await assert.rejects(handleTopupOrder(w.d, "u1", { packId: "t2k" }), /active plans/);
   await w.plan("u1");
   await assert.rejects(handleTopupOrder(w.d, "u1", { packId: "huge" }), /pack/);
-  await assert.rejects(handleTopupOrder(w.d, "u1", { packId: "small", currency: "JPY" }), /currency/);
-  const o = await handleTopupOrder(w.d, "u1", { packId: "small" });
+  await assert.rejects(handleTopupOrder(w.d, "u1", { packId: "t2k", currency: "JPY" }), /currency/);
+  const o = await handleTopupOrder(w.d, "u1", { packId: "t2k" });
   await assert.rejects(handleTopupVerify(w.d, "u1", { orderId: o.orderId, paymentId: "pay_TOPUP0003", signature: "00".repeat(32) }), /verification/);
   await assert.rejects(handleTopupVerify(w.d, "u2", { orderId: o.orderId, paymentId: "pay_TOPUP0003", signature: w.sign(o.orderId, "pay_TOPUP0003") }), /couldn't find/);
   assert.equal((await planForUser(w.d, "u1"))?.topupCredits, 0);
@@ -98,16 +98,16 @@ test("topups: top-up and referral bonus stack this month, and both expire at ren
   const sharer = await w.signUp("sharer@b.co");
   const { subscriptionId } = await w.plan(sharer.id, "sharer@b.co");
   const friend = await w.signUp("friend@b.co", await referralCodeFor(w.d, sharer.id));
-  await w.plan(friend.id, "friend@b.co"); // sharer earns 10,000 bonus
-  const o = await handleTopupOrder(w.d, sharer.id, { packId: "medium" });
+  await w.plan(friend.id, "friend@b.co"); // sharer earns 10 bonus credits
+  const o = await handleTopupOrder(w.d, sharer.id, { packId: "t6k" });
   await handleTopupVerify(w.d, sharer.id, { orderId: o.orderId, paymentId: "pay_TOPUP0004", signature: w.sign(o.orderId, "pay_TOPUP0004") });
   const p = (await planForUser(w.d, sharer.id))!;
-  assert.deepEqual([p.bonusCredits, p.topupCredits], [10_000, 300_000]);
+  assert.deepEqual([p.bonusCredits, p.topupCredits], [100, 6000]);
   const k = await w.keyOf(subscriptionId);
-  assert.ok(near(k.limit, 1.4 + 310_000 * USD_PER_CREDIT));
+  assert.ok(near(k.limit, 5.8 + 6100 * USD_PER_CREDIT));
   k.usage = 2;
-  await w.webhook("subscription.charged", { subscription: { entity: { id: subscriptionId } }, payment: { entity: { id: "pay_RENEW0001", amount: 49900, currency: "INR" } } });
-  assert.ok(near(k.limit, 2 + 1.4), "renewal: usage + the plan's allowance — last month's extras are gone");
+  await w.webhook("subscription.charged", { subscription: { entity: { id: subscriptionId } }, payment: { entity: { id: "pay_RENEW0001", amount: 100000, currency: "INR" } } });
+  assert.ok(near(k.limit, 2 + 5.8), "renewal: usage + the plan's allowance — last month's extras are gone");
   const after = (await planForUser(w.d, sharer.id))!; assert.deepEqual([after.bonusCredits, after.topupCredits], [0, 0]);
 });
 
@@ -119,4 +119,15 @@ test("topups: the HTTP routes need sign-in", async () => {
     for (const path of ["/api/topup/order", "/api/topup/verify"])
       assert.equal((await fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json", Origin: base }, body: "{}" })).status, 401, path);
   } finally { server.close(); }
+});
+
+test("topups: an order paid before the Dec 2026 credit scale is converted to today's credits", async () => {
+  const w = world(); const { subscriptionId } = await w.plan("u1");
+  const o = await handleTopupOrder(w.d, "u1", { packId: "t2k" });
+  // the same order as it was stored before the new scale: old ≈ token credits, no scale mark
+  const rec = await w.d.store.get<Record<string, unknown>>("topup:" + o.orderId);
+  await w.d.store.set("topup:" + o.orderId, { ...rec, packId: "small", credits: 100_000, scale: undefined });
+  await handleTopupVerify(w.d, "u1", { orderId: o.orderId, paymentId: "pay_TOPUP0009", signature: w.sign(o.orderId, "pay_TOPUP0009") });
+  assert.equal((await planForUser(w.d, "u1"))?.topupCredits, 402, "100,000 old credits ≈ $0.47 ≈ 402 new credits");
+  assert.ok(near((await w.keyOf(subscriptionId)).limit, 5.8 + 402 * USD_PER_CREDIT));
 });

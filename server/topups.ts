@@ -2,9 +2,12 @@
    the credits are added to this month's allowance and expire at the next renewal, like plan and bonus credits.
    Credited when checkout reports success or when Razorpay's order.paid webhook arrives — once, whichever is first. */
 import { HttpError, hmacHex, safeEqualHex, record, rateLimit, addExtraCredits, activeSubOf, loadSub, type Deps } from "./core";
-import { TOPUPS, isTopup, isCurrency, type Currency, type TopupId } from "./pricing";
+import { TOPUPS, isTopup, isCurrency, fromLegacyCredits, type Currency, type TopupId } from "./pricing";
 
-interface TopupRecord { orderId: string; userId: string; subscriptionId: string; packId: TopupId; credits: number; currency: Currency; price: number; createdAt: number; paymentId?: string; creditedAt?: number }
+interface TopupRecord { orderId: string; userId: string; subscriptionId: string; packId: TopupId; credits: number; currency: Currency; price: number; createdAt: number; paymentId?: string; creditedAt?: number;
+  /** 2 = credits on the Dec 2026 scale; older orders counted the old ≈ token credits */ scale?: 2 }
+/** An order's credits on today's scale. */
+const creditsOf = (rec: TopupRecord) => (rec.scale === 2 ? rec.credits : fromLegacyCredits(rec.credits));
 const K = { order: (id: string) => "topup:" + id, done: (id: string) => "topupdone:" + id };
 const RZP_ID = /^[A-Za-z0-9_]{6,40}$/;
 const now = (d: Deps) => (d.now ? d.now() : Date.now());
@@ -30,7 +33,7 @@ export async function handleTopupOrder(d: Deps, userId: string, body: unknown, i
   const pack = TOPUPS[packId], price = pack.prices[currency];
   const orderId = await rzpOrder(d, { amount: Math.round(price * 100), currency, receipt: `topup_${now(d)}`.slice(0, 40), payment_capture: 1,
     notes: { app: "perri", kind: "topup", pack: packId, userId, subscriptionId: sub.subscriptionId } });
-  const rec: TopupRecord = { orderId, userId, subscriptionId: sub.subscriptionId, packId, credits: pack.credits, currency, price, createdAt: now(d) };
+  const rec: TopupRecord = { orderId, userId, subscriptionId: sub.subscriptionId, packId, credits: pack.credits, currency, price, createdAt: now(d), scale: 2 };
   await d.store.set(K.order(orderId), rec);
   return { orderId, keyId: d.env.RAZORPAY_KEY_ID, amount: price, currency, credits: pack.credits };
 }
@@ -45,7 +48,7 @@ export async function handleTopupVerify(d: Deps, userId: string, body: unknown) 
   if (!safeEqualHex(hmacHex(d.env.RAZORPAY_KEY_SECRET, orderId + "|" + paymentId), signature)) throw new HttpError(400, "Payment verification failed.");
   const credited = await creditTopup(d, orderId, paymentId);
   const sub = await loadSub(d, credited?.subscriptionId || rec.subscriptionId);
-  return { credits: rec.credits, topupCredits: sub?.topupCredits || 0, subscriptionId: sub?.subscriptionId };
+  return { credits: creditsOf(rec), topupCredits: sub ? (sub.extraScale === 2 ? sub.topupCredits || 0 : fromLegacyCredits(sub.topupCredits || 0)) : 0, subscriptionId: sub?.subscriptionId };
 }
 
 /** Add the pack's credits — once per order, however many times we're told it was paid. */
@@ -55,9 +58,9 @@ export async function creditTopup(d: Deps, orderId: string, paymentId: string) {
   const original = await loadSub(d, rec.subscriptionId);
   const target = original && original.status === "active" && original.keyHash ? original : await activeSubOf(d, rec.userId); // plan ended meanwhile → their current one
   if (!target) { console.error(`[perri] Top-up ${orderId} paid but ${rec.userId} has no active plan — refund or credit it by hand.`); return null; }
-  await addExtraCredits(d, target, rec.credits, "topup");
+  await addExtraCredits(d, target, creditsOf(rec), "topup");
   await d.store.set(K.order(orderId), { ...rec, paymentId, creditedAt: now(d), subscriptionId: target.subscriptionId });
   await record(d, r => r.payment({ _id: paymentId, subscriptionId: target.subscriptionId, userId: rec.userId, email: target.email, packageId: target.packageId,
-    amount: rec.price, currency: rec.currency, kind: "topup", orderId, credits: rec.credits, paidAt: new Date(now(d)) }));
+    amount: rec.price, currency: rec.currency, kind: "topup", orderId, credits: creditsOf(rec), paidAt: new Date(now(d)) }));
   return { subscriptionId: target.subscriptionId };
 }

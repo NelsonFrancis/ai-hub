@@ -54,7 +54,7 @@ const PROMPT = "An old man in a grey coat walks to his office through light rain
 
 test("videos: the cost is per second by quality, in USD and in credits (client and server agree)", () => {
   assert.equal(videoCostUsd(5, "480p"), 0.25); assert.equal(videoCostUsd(15, "720p"), 1.5); assert.equal(videoCostUsd(10, "1080p"), 2);
-  assert.equal(videoCostCredits(5, "480p"), 53_572);
+  assert.equal(videoCostCredits(5, "480p"), 216);
   assert.deepEqual(VIDEO_USD_PER_SECOND, { "480p": 0.05, "720p": 0.1, "1080p": 0.2 });
 });
 
@@ -67,7 +67,7 @@ test("videos: Opus's reply is turned into the shot, length and shape", () => {
 test("videos: created with the customer's own plan key, followed to the end, and the file comes through", async () => {
   const w = world(); const u = await w.signUp("a@b.co"); const { key } = await w.plan(u.id);
   const r = await handleCreateVideo(w.d, u.id, { prompt: PROMPT, duration: 5, resolution: "480p", aspectRatio: "16:9" });
-  assert.equal(r.estimateCredits, 53_572);
+  assert.equal(r.estimateCredits, 216);
   const sent = w.calls.find(c => c.url === "https://openrouter.ai/api/v1/videos")!;
   assert.deepEqual(sent.body, { model: VIDEO_MODEL, prompt: PROMPT, duration: 5, resolution: "480p", aspect_ratio: "16:9" });
   assert.equal(sent.auth, "Bearer " + key.key, "the customer's key, so the cost comes out of their credits");
@@ -88,8 +88,9 @@ test("videos: refused without a plan, over budget, with bad settings, or for som
   await assert.rejects(handleCreateVideo(w.d, u.id, { prompt: PROMPT, duration: 16, resolution: "480p" }), /2–15 seconds/);
   await assert.rejects(handleCreateVideo(w.d, u.id, { prompt: PROMPT, duration: 5, resolution: "4K" }), /480p, 720p or 1080p/);
   await assert.rejects(handleCreateVideo(w.d, u.id, { prompt: "hi", duration: 5, resolution: "480p" }), /Describe/);
-  await assert.rejects(handleCreateVideo(w.d, u.id, { prompt: PROMPT, duration: 15, resolution: "720p" }), /needs ≈ 3,21,429 credits; you have 3,00,000/); // $1.50 > $1.40
-  key.usage = 1.3;
+  key.usage = 4.5;
+  await assert.rejects(handleCreateVideo(w.d, u.id, { prompt: PROMPT, duration: 15, resolution: "720p" }), /needs ≈ 1,294 credits; you have 1,120 left/); // $1.50 > the $1.30 left of $5.80
+  key.usage = 5.7;
   await assert.rejects(handleCreateVideo(w.d, u.id, { prompt: PROMPT, duration: 5, resolution: "480p" }), /needs/);
   key.usage = 0;
   const r = await handleCreateVideo(w.d, u.id, { prompt: PROMPT, duration: 5, resolution: "480p", aspectRatio: "1:1" });
@@ -149,22 +150,22 @@ const CATALOG = { data: [
 ] };
 const PNG = "data:image/png;base64," + "iVBORw0KGgo".repeat(10);
 
-const IDS = ["google/gemini-omni-1.2-flash", "google/veo-3.1-fast", "bytedance/seedance-2.5", "bytedance/seedance-2.0", "kwaivgi/kling-v3", "minimax/hailuo-3", "alibaba/wan-3.0"];
-test("video models: the curated list in menu order (Seedance, then any Kling), lengths capped at 15 s, unpriceable and avatar models left out", () => {
+const IDS = ["bytedance/seedance-2.5", "kwaivgi/kling-v3", "google/gemini-omni-1.2-flash", "google/veo-3.1-fast", "bytedance/seedance-2.0", "minimax/hailuo-3", "alibaba/wan-3.0"];
+test("video models: the curated list in menu order (top picks, then any Kling), each model keeps its own length limit (Seedance 2.5 up to 30 s), unpriceable and avatar models left out", () => {
   const ms = parseVideoModels(CATALOG);
   assert.deepEqual(ms.map(m => m.id), IDS);
-  assert.deepEqual(ms.map(m => m.provider), ["Google", "Google", "ByteDance", "ByteDance", "Kling", "MiniMax", "Alibaba"]);
-  assert.deepEqual(ms.map(m => m.name), ["Gemini Omni 1.2 Flash", "Veo 3.1 Fast", "Seedance 2.5", "Seedance 2.0", "Kling 3.0", "MiniMax H3", "Wan 3.0"]);
-  assert.deepEqual(ms[0].resolutions, ["360p", "720p", "1080p", "4K"], "sorted low to high");
-  const s25 = ms[2]; assert.equal(s25.durations[0], 4, "Seedance's -1 (auto) is skipped"); assert.equal(s25.durations.at(-1), 15);
+  assert.deepEqual(ms.map(m => m.provider), ["ByteDance", "Kling", "Google", "Google", "ByteDance", "MiniMax", "Alibaba"]);
+  assert.deepEqual(ms.map(m => m.name), ["Seedance 2.5", "Kling 3.0", "Gemini Omni 1.2 Flash", "Veo 3.1 Fast", "Seedance 2.0", "MiniMax H3", "Wan 3.0"]);
+  assert.deepEqual(ms[2].resolutions, ["360p", "720p", "1080p", "4K"], "sorted low to high");
+  const s25 = ms[0]; assert.equal(s25.durations[0], 4, "Seedance's -1 (auto) is skipped"); assert.equal(s25.durations.at(-1), 30);
   assert.deepEqual(ms.map(m => m.references), [false, false, false, false, false, true, true]);
-  assert.equal(videoModelBlurb(s25), "Up to 15 s · 480p–1080p · start/end frames · sound");
-  assert.equal(videoModelBlurb(ms[1]), "4, 6 or 8 s · 720p–4K · start/end frames · sound");
-  assert.equal(videoModelBlurb(ms[4]), "5 or 10 s · 720p–1080p · start frame");
+  assert.equal(videoModelBlurb(s25), "Up to 30 s · 480p–1080p · start/end frames · sound");
+  assert.equal(videoModelBlurb(ms[3]), "4, 6 or 8 s · 720p–4K · start/end frames · sound");
+  assert.equal(videoModelBlurb(ms[1]), "5 or 10 s · 720p–1080p · start frame");
 });
 
 test("video models: the per-second price picks the matching quality and never the silent rate for a clip with sound", () => {
-  const [g, veo, , , , h, wan] = parseVideoModels(CATALOG);
+  const [, , g, veo, , h, wan] = parseVideoModels(CATALOG);
   assert.equal(usdPerSecond(g, "1080p"), 0.104256); assert.equal(usdPerSecond(g, "4K"), 0.208512); assert.equal(usdPerSecond(g, "720p"), 0.069504);
   assert.equal(usdPerSecond(veo, "1080p", true), 0.12); assert.equal(usdPerSecond(veo, "1080p", false), 0.1); assert.equal(usdPerSecond(veo, "4K", false), 0.25);
   assert.equal(usdPerSecond(wan, "720p"), 0.1);
@@ -172,7 +173,7 @@ test("video models: the per-second price picks the matching quality and never th
 });
 
 test("video models: Seedance is priced in video tokens — width × height × 24 fps / 1024 a second, at the rate for that quality", () => {
-  const ms = parseVideoModels(CATALOG), s25 = ms[2], s20 = ms[3];
+  const ms = parseVideoModels(CATALOG), s25 = ms[0], s20 = ms[4];
   const r4 = (n?: number) => Math.round((n ?? NaN) * 1e4) / 1e4;
   assert.equal(r4(tokenUsdPerSecond(s25, "480p", "16:9")), 0.1028, "OpenRouter's listed 'from $0.1028/second'");
   assert.deepEqual(frameSize(s25, "480p", "4:3"), [752, 560]); assert.deepEqual(frameSize(s25, "1080p", "21:9"), [2520, 1080]);
@@ -192,13 +193,15 @@ test("video models: read from OpenRouter once and cached; without it, Wan 3.0 st
 });
 
 test("videos: the chosen model's own lengths, qualities and shapes are enforced", async () => {
-  const w = world(CATALOG); const u = await w.signUp("a@b.co"); await w.plan(u.id);
+  const w = world(CATALOG); const u = await w.signUp("a@b.co"); const { key } = await w.plan(u.id);
   const veo = { prompt: PROMPT, model: "google/veo-3.1-fast" };
   await assert.rejects(handleCreateVideo(w.d, u.id, { ...veo, duration: 5, resolution: "720p" }), /makes 4, 6 or 8 second videos/);
   await assert.rejects(handleCreateVideo(w.d, u.id, { ...veo, duration: 4, resolution: "480p" }), /Choose 720p, 1080p or 4K/);
   await assert.rejects(handleCreateVideo(w.d, u.id, { ...veo, duration: 4, resolution: "720p", aspectRatio: "1:1" }), /supported shape/);
   await assert.rejects(handleCreateVideo(w.d, u.id, { prompt: PROMPT, model: "bytedance/seedance-2.0-mini", duration: 5, resolution: "480p" }), /models on the list/);
-  await assert.rejects(handleCreateVideo(w.d, u.id, { prompt: PROMPT, model: "bytedance/seedance-2.0", duration: 5, resolution: "4K" }), /needs ≈ .* credits/, "Seedance 4K: $3.89 is over a Starter plan's $1.40");
+  key.usage = 3;
+  await assert.rejects(handleCreateVideo(w.d, u.id, { prompt: PROMPT, model: "bytedance/seedance-2.0", duration: 5, resolution: "4K" }), /needs ≈ .* credits/, "Seedance 4K: $3.89 is over the $2.80 left of a Starter plan");
+  key.usage = 0;
   await handleCreateVideo(w.d, u.id, { prompt: PROMPT, model: "bytedance/seedance-2.5", duration: 4, resolution: "480p", aspectRatio: "9:16" });
   assert.equal(w.calls.filter(c => c.url === "https://openrouter.ai/api/v1/videos").at(-1)!.body!.model, "bytedance/seedance-2.5");
   await assert.rejects(handleCreateVideo(w.d, u.id, { prompt: PROMPT, model: "heygen/avatar-iv", duration: 5, resolution: "720p" }), /models on the list/);
@@ -235,7 +238,7 @@ test("videos: GET /api/video/models answers without sign-in, with per-second rat
     const j = await r.json() as { models: Record<string, unknown>[] };
     assert.deepEqual(j.models.map(m => m.id), IDS);
     assert.ok(j.models.every(m => !("skus" in m) && !("sizes" in m)));
-    assert.equal(j.models[2].provider, "ByteDance"); assert.equal(j.models[2].blurb, "Up to 15 s · 480p–1080p · start/end frames · sound");
+    assert.equal(j.models[0].provider, "ByteDance"); assert.equal(j.models[0].blurb, "Up to 30 s · 480p–1080p · start/end frames · sound");
     // the rates give the same estimate the server checks credits against (Seedance: token-billed, depends on the shape)
     const full = await videoModels(w.d);
     for (const m of full) for (const r of m.resolutions) for (const a of m.aspects) {
@@ -245,4 +248,23 @@ test("videos: GET /api/video/models answers without sign-in, with per-second rat
     const seed = j.models.find(x => x.id === "bytedance/seedance-2.5") as { rates: Record<string, number> };
     assert.notEqual(seed.rates["1080p|16:9|1"], seed.rates["1080p|1:1|1"]);
   } finally { server.close(); }
+});
+
+test("video models: every general model is listed (newest after the curated ones), with per-second prices in cents or seconds", () => {
+  const cat = { data: [
+    { id: "alibaba/happywan", name: "Alibaba: HappyWan", created: 30, supported_resolutions: ["480p", "720p", "1080p"], supported_aspect_ratios: ["16:9"], supported_durations: Array.from({ length: 44 }, (_, i) => i + 2), generate_audio: true, pricing_skus: { duration_seconds_720p: "0.12", duration_seconds_1080p: "0.24", duration_seconds_480p: "0.06" } },
+    { id: "meta/muse-video-2", name: "Meta: Muse Video 2", created: 29, supported_resolutions: ["720p"], supported_aspect_ratios: ["16:9"], supported_durations: [4, 30], generate_audio: true, pricing_skus: { video_input_seconds: "0.01", video_output_seconds_720p: "0.08" } },
+    { id: "black-forest-labs/flux-3-1-video", name: "Black Forest Labs: FLUX 3.1 Video", created: 28, supported_resolutions: ["720p", "1080p"], supported_aspect_ratios: ["16:9"], supported_durations: [5, 10, 20], generate_audio: true, pricing_skus: { cents_per_second_output_low_720p: "5", cents_per_second_output_high_720p: "9", cents_per_second_output_low_1080p: "10", cents_per_second_output_high_1080p: "15" } },
+    { id: "x-ai/grok-imagine-video-1.5", name: "SpaceXSI: Grok Imagine Video 1.5", created: 27, supported_resolutions: ["720p"], supported_aspect_ratios: ["16:9"], supported_durations: [1, 15], generate_audio: true, pricing_skus: { cents_per_image_input: "1", cents_per_video_output_second_720p: "7" } },
+    { id: "tbc/mischief-1", name: "TBC: mischief 1", created: 40, supported_resolutions: ["480p"], supported_aspect_ratios: ["16:9"], supported_durations: [3, 5], generate_audio: false, pricing_skus: { cents_per_video_output_second_480p: "3" } },
+    { id: "heygen/heygen-avatar-6", name: "HeyGen: Avatar 6", created: 41, supported_resolutions: ["1080p"], supported_aspect_ratios: ["16:9"], supported_durations: [5], pricing_skus: { duration_seconds_1080p: "1" } },
+    { id: "black-forest-labs/flux-video-edit", name: "Black Forest Labs: FLUX Video Edit", created: 42, supported_resolutions: ["1080p"], supported_aspect_ratios: ["16:9"], supported_durations: [5], pricing_skus: { cents_per_second_output: "10" } },
+  ] };
+  const ms = parseVideoModels(cat), by = (id: string) => ms.find(m => m.id === id)!;
+  assert.deepEqual(ms.map(m => m.id), ["alibaba/happywan", "meta/muse-video-2", "black-forest-labs/flux-3-1-video", "x-ai/grok-imagine-video-1.5", "tbc/mischief-1"], "curated first, then the rest; avatar and edit models left out");
+  assert.equal(by("alibaba/happywan").durations.at(-1), 45, "HappyWan keeps its 45 s");
+  assert.equal(usdPerSecond(by("meta/muse-video-2"), "720p"), 0.08);
+  assert.equal(usdPerSecond(by("black-forest-labs/flux-3-1-video"), "1080p"), 0.15, "the high tier, in dollars");
+  assert.equal(usdPerSecond(by("x-ai/grok-imagine-video-1.5"), "720p"), 0.07);
+  assert.equal(usdPerSecond(by("tbc/mischief-1"), "480p"), 0.03);
 });
