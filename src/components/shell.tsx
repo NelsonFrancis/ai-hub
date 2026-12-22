@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { useStore, ui, emit, chat, isMac, type View } from "../lib/state";
 import * as C from "../lib/create";
 import * as Acc from "../lib/account";
+import * as B from "../lib/billing";
 import { videoSeconds } from "../../server/pricing";
 import { fmtCredits } from "../lib/credits";
 import { resolve, MODEL_MAP, LOCAL, modeOf, sectorOf } from "../lib/catalog";
@@ -53,7 +54,7 @@ export function Topnav() {
 
 /** The round profile button and its menu: account, settings, plan, sign in / out. */
 function ProfileMenu() {
-  const { S, ui: u } = useStore(); const [open, setOpen] = useState(false); const ref = useRef<HTMLDivElement>(null);
+  const { ui: u } = useStore(); const [open, setOpen] = useState(false); const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
     const away = (e: Event) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
@@ -71,13 +72,48 @@ function ProfileMenu() {
         {initial || <Icon n="user" />}{u.sync.state === "error" && <i className="tn-dot" aria-hidden="true" />}</button>
       {open && <div className="tn-menu" role="menu" id="profileMenu">
         <div className="tn-who">{user ? <><b>{user.name || user.email}</b>{user.name && <small>{user.email}</small>}</> : <><b>Not signed in</b><small>Your chats stay in this browser</small></>}</div>
-        {S.plan && <div className="tn-plan">{planLine(S, u.credits)}</div>}
+        <CreditsCard go={go} />
         {user && <button type="button" role="menuitem" id="goAccount" onClick={go(() => { ui.dlg.account = true; emit(); })}><Icon n="user" />Your account{u.sync.state === "error" ? " · sync problem" : ""}</button>}
         {canSignIn && <button type="button" role="menuitem" id="goLogin" onClick={go(() => { ui.dlg.login = {}; emit(); })}><Icon n="user" />Sign in to sync</button>}
         <button type="button" role="menuitem" id="goSettings" onClick={go(A.openSettings)}><Icon n="gear" />Settings</button>
         <button type="button" role="menuitem" id="goPlans" onClick={go(() => A.goView("plans"))}><Icon n="card" />Plans &amp; credits</button>
         {user && <button type="button" role="menuitem" id="signOut" onClick={go(() => void Acc.logoutAccount())}><Icon n="logout" />Sign out</button>}
       </div>}
+    </div>);
+}
+
+/** Credits left this month as a dot meter, with top-up and upgrade shortcuts (or the free trial's messages). */
+const DOTS = 30;
+function CreditsCard({ go }: { go: (fn: () => void) => () => void }) {
+  const { S, ui: u } = useStore();
+  useEffect(() => { if (S.plan) void B.refreshCredits(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const plans = go(() => A.goView("plans"));
+  const topups = go(() => { A.goView("plans"); setTimeout(() => document.getElementById("topups")?.scrollIntoView({ behavior: "smooth", block: "start" }), 120); });
+  const p = S.plan, active = p?.status === "active", c = u.credits, t = !p ? u.trial : null;
+  const meter = p ? c : t;
+  const ratio = meter && meter.total ? Math.max(0, Math.min(1, meter.left / meter.total)) : 0;
+  const filled = meter ? (meter.left > 0 ? Math.max(1, Math.round(ratio * DOTS)) : 0) : 0;
+  const low = !!meter && ratio < 0.1;
+  const loading = !!p && !c;
+  const label = p ? "Credits" : t ? "Free trial" : "Credits";
+  const right = p ? (c ? `${fmtCredits(c.left)} left` : "…") : t ? `${t.left} left` : "None yet";
+  const info = p ? `${planLine(S, c)}${c ? ` · ≈ ${videoSeconds(c.left)} s of 720p video` : ""}` : t ? `${t.left} of ${t.total} free messages left` : "Choose a plan to get monthly credits";
+  const caption = p ? (!active ? "Plan not active" : c ? `${c.left.toLocaleString("en-IN")} of ${c.total.toLocaleString("en-IN")} credits · ${p.packageName} plan` : `${p.packageName} plan`)
+    : t ? `${t.left} of ${t.total} messages left` : "No credits yet";
+  return (
+    <div className={"tn-credcard" + (p && !active ? " off" : "")} id="creditsCard">
+      <button type="button" className="tn-cred-head" title={info} onClick={plans}>
+        <span className="tn-cred-label">{label}<Icon n="info" /></span>
+        <span className={"tn-cred-left" + (low ? " low" : "")}>{right}<Icon n="chevron" /></span>
+      </button>
+      <div className={"tn-dots" + (low ? " low" : "") + (loading ? " loading" : "")} role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={meter?.total || 0} aria-valuenow={meter?.left || 0}>
+        {Array.from({ length: DOTS }, (_, i) => <i key={i} className={i < filled ? "on" : undefined} />)}
+      </div>
+      <small className="tn-cred-cap">{caption}</small>
+      <div className="tn-cred-rows">
+        {active && B.topupPacks().length > 0 && <div className="tn-cred-row"><Icon n="bolt" /><span>Top-up credits</span><button type="button" className="tn-pill" onClick={topups}>Get</button></div>}
+        <div className="tn-cred-row"><Icon n="card" /><span>{p ? (active ? "Upgrade plan" : "Renew plan") : "Choose a plan"}</span><button type="button" className="tn-pill" onClick={plans}>{p ? (active ? "Upgrade" : "Renew") : "See plans"}</button></div>
+      </div>
     </div>);
 }
 
