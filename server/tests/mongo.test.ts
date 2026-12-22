@@ -4,6 +4,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { connectMongo } from "../mongo";
 import { handleSync } from "../sync";
+import { TIERS } from "../pricing";
 
 let server: { getUri(): string; stop(): Promise<boolean> } | null = null;
 let db: Awaited<ReturnType<typeof connectMongo>> | null = null;
@@ -88,7 +89,7 @@ test("mongo records: users / subscriptions / payments upsert correctly, and old 
       status: "active", createdAt: d0.getTime(), updatedAt: d0.getTime(), keyEnc: "secret", periodsPaid: 2, payments: ["pay_O1", "pay_O2"] });
     const again = await connectMongo(server!.getUri(), "aihub_test"); await again.close();
     const old = await m.collection("users").findOne({ _id: "old@b.co" as never });
-    assert.equal(old?.email, "old@b.co"); assert.equal(old?.plan.packageName, "Starter"); assert.equal(old?.plan.price, 499);
+    assert.equal(old?.email, "old@b.co"); assert.equal(old?.plan.packageName, "Starter"); assert.equal(old?.plan.price, TIERS.starter.prices.INR, "no saved price: today's Starter price");
     assert.equal(await m.collection("payments").countDocuments({ subscriptionId: "sub_OLD1" }), 2);
     assert.ok(!JSON.stringify(await m.collection("subscriptions").findOne({ _id: "sub_OLD1" as never })).includes("secret"), "keys are never copied");
   } finally { await raw.close(); }

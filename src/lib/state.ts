@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from "react";
 import type { AppState, Attachment, Chat } from "../types";
 import { DEFAULT_BOTS } from "../data";
+import { isCreditsError, leaksProvider, userMessage } from "../../server/errors";
 
 export const blank = (): AppState => ({
   lastMode: "general", voiceLang: "en-IN", apiKey: "", theme: "system", palette: "sand", sysExtra: "",
@@ -20,7 +21,7 @@ export interface UiState {
   editingMessage: { chatId: string; index: number } | null;
   catalogState: "loading" | "ready" | "cached" | "unavailable";
   exTab: string; exQuery: string; sideOpen: boolean;
-  toast: { text: string; action?: ToastAction; on: boolean; seq: number };
+  toast: { text: string; action?: ToastAction; on: boolean; seq: number; warn?: boolean };
   ctx: { chatId: string; x: number; y: number } | null;
   mention: { open: boolean; opts: { ref: string; handle: string }[]; idx: number };
   route: { state: "hide" | "load" | "show"; rec: RouteRec | null };
@@ -91,9 +92,15 @@ export function download(name: string, text: string, type: string) {
 
 /* ---------- toast ---------- */
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
+/** Opens Plans & credits at the top-up packs (loaded lazily: actions.ts imports this file). */
+export const openTopups = () => void import("./actions").then(A => { A.goView("plans"); setTimeout(() => document.getElementById("topups")?.scrollIntoView({ behavior: "smooth", block: "start" }), 120); });
 export function toast(text: string, action?: ToastAction) {
-  ui.toast = { text, action, on: true, seq: ui.toast.seq + 1 }; emit();
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { ui.toast = { ...ui.toast, on: false }; emit(); }, action ? 5000 : 2600);
+  // safety net for every error toast: never show the AI provider's own words, and out-of-credit errors offer a top-up
+  if (leaksProvider(text) && !isCreditsError(text)) text = userMessage(0, text);
+  const warn = isCreditsError(text);
+  if (warn) { text = userMessage(402, text); if (!action && store.S.plan) action = { label: "Top up", fn: openTopups }; else if (!action) action = { label: "See plans", fn: () => void import("./actions").then(A => A.goView("plans")) }; }
+  ui.toast = { text, action, on: true, seq: ui.toast.seq + 1, warn }; emit();
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { ui.toast = { ...ui.toast, on: false }; emit(); }, warn ? 7000 : action ? 5000 : 2600);
 }
 
 /* ---------- storage: IndexedDB with localStorage fallback ---------- */

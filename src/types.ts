@@ -57,6 +57,8 @@ export interface MemoryItem { id: string; text: string; added: number }
 export interface Plan { packageId: string; packageName: string; credits: number; subscriptionId: string; token: string; email: string; status: "created" | "active" | "halted" | "cancelled" | "completed" | "paused"; monthsLeft?: number;
   /** Cancelled by the customer: won't renew, keeps working until endsAt (ms). */
   cancelAtEnd?: boolean; endsAt?: number;
+  /** When the paid month ends and the plan renews (ms); unused credits expire then. Unknown on older plans until their next charge. */
+  renewsAt?: number;
   /** Referral bonus credits added to this month's allowance. */
   bonusCredits?: number;
   /** Credits bought as top-ups this month. */

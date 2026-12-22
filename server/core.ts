@@ -37,6 +37,8 @@ export interface SubRecord {
   keyHash?: string; keyEnc?: string; token?: string; periodsPaid: number; payments: string[];
   /** Cancelled by the customer: no more renewals; it keeps working until endsAt (end of the paid month, ms). */
   cancelAtEnd?: boolean; endsAt?: number;
+  /** When the paid month ends and Razorpay charges again (ms, from the charge webhook's current_end). */
+  renewsAt?: number;
   /** Bought as a switch: this plan replaces that subscription, which stops renewing once this one is paid. */
   replaces?: string;
   /** Referral bonus credits added to this month's allowance; back to 0 at renewal (no rollover). */
@@ -84,7 +86,10 @@ const OR = "https://openrouter.ai/api/v1";
 async function orFetch(d: Deps, path: string, init: RequestInit = {}) {
   const r = await d.fetch(OR + path, { ...init, headers: { Authorization: "Bearer " + d.env.OPENROUTER_MANAGEMENT_KEY, "Content-Type": "application/json" } });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new HttpError(502, "OpenRouter error: " + (j?.error?.message || r.status));
+  if (!r.ok) { // the provider's words go to our logs; customers (e.g. setting up a plan) get a plain message
+    console.error(`[perri] OpenRouter ${init.method || "GET"} ${path} → ${r.status}:`, String(j?.error?.message || "").slice(0, 300));
+    throw new HttpError(502, "Our AI service didn't respond — please try again in a minute.");
+  }
   return j;
 }
 export async function orCreateKey(d: Deps, name: string, limitUsd: number) {
@@ -105,6 +110,13 @@ export async function rzpCall(d: Deps, path: string, body: unknown): Promise<Rec
   const r = await d.fetch("https://api.razorpay.com/v1" + path, { method: "POST", headers: { Authorization: "Basic " + auth, "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.id) throw new HttpError(502, "Razorpay error: " + (j?.error?.description || r.status));
+  return j;
+}
+export async function rzpGet(d: Deps, path: string): Promise<Record<string, unknown>> {
+  const auth = Buffer.from(d.env.RAZORPAY_KEY_ID + ":" + d.env.RAZORPAY_KEY_SECRET).toString("base64");
+  const r = await d.fetch("https://api.razorpay.com/v1" + path, { headers: { Authorization: "Basic " + auth } });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new HttpError(502, "Razorpay error: " + (j?.error?.description || r.status));
   return j;
 }
 const rzpPost = async (d: Deps, path: string, body: unknown) => (await rzpCall(d, path, body)).id as string;
@@ -183,7 +195,7 @@ async function ensureRzpPlan(d: Deps, id: PackageId, currency: Currency): Promis
 const customerView = (d: Deps, s: SubRecord) => ({
   token: s.token!, key: decrypt(d.env.KEY_ENCRYPTION_SECRET, s.keyEnc!), packageId: s.packageId, packageName: tier(s.packageId).name,
   credits: subCredits(s), subscriptionId: s.subscriptionId, email: s.email, status: s.status, monthsLeft: monthsLeft(s),
-  cancelAtEnd: !!s.cancelAtEnd, endsAt: s.endsAt, ...extras(s),
+  cancelAtEnd: !!s.cancelAtEnd, endsAt: s.endsAt, renewsAt: s.renewsAt, ...extras(s),
 });
 
 /* ================= endpoints ================= */
@@ -241,14 +253,99 @@ export async function handleActivate(d: Deps, body: unknown, ip = "") {
   return customerView(d, s);
 }
 
+/** A paid monthly charge (from the webhook, or found later by syncSubscription). Counted once per payment id:
+    the first one turns the plan on; each later one starts a new month with a fresh allowance (no rollover). */
+async function applyCharge(d: Deps, s: SubRecord, paymentId: string, o: { amount?: number; currency?: string; currentEnd?: number; paidAt?: number } = {}) {
+  const renewsAt = typeof o.currentEnd === "number" && o.currentEnd > 0 ? { renewsAt: o.currentEnd * 1000 } : {}; // seconds: when this paid month ends
+  if (paymentId && s.payments.includes(paymentId)) { // already counted (e.g. the first payment, handled at activation)
+    if (renewsAt.renewsAt && renewsAt.renewsAt !== s.renewsAt) { s = { ...s, ...renewsAt }; await saveSub(d, s); }
+    if (!s.keyHash) s = await ensureKey(d, s);
+    await finishSwitch(d, s); // a second chance if it didn't complete at activation
+    await referralRewards(d, s); await endTrial(d, s);
+    return { s, duplicate: true, renewal: false };
+  }
+  const renewal = s.periodsPaid >= 1;
+  s = { ...s, ...renewsAt, status: "active", periodsPaid: s.periodsPaid + 1, payments: [...s.payments, paymentId].slice(-50), ...(renewal ? { bonusCredits: 0, topupCredits: 0, extraScale: 2 as const } : {}) }; // a new month: last month's bonus and top-ups expire
+  await saveSub(d, s);
+  const charged = s;
+  if (paymentId) await record(d, r => r.payment({ ...paymentRow(d, charged, paymentId, renewal ? "renewal" : "first", o.amount, o.currency), ...(o.paidAt ? { paidAt: new Date(o.paidAt) } : {}) }));
+  s = await ensureKey(d, s);
+  if (renewal) { // fresh allowance for the new month, no rollover: new limit = what's used so far + this month's allowance
+    const k = await orGetKey(d, s.keyHash!);
+    await orUpdateKey(d, s.keyHash!, { limit: Math.round((k.usage + subUsd(s)) * 1e6) / 1e6, disabled: false });
+    s = { ...s, periodStartUsage: k.usage }; await saveSub(d, s); // this month's AI cost is counted from here (admin panel)
+  } else { await orUpdateKey(d, s.keyHash!, { disabled: false }); await finishSwitch(d, s); await referralRewards(d, s); await endTrial(d, s); }
+  return { s, duplicate: false, renewal };
+}
+
+/** Razorpay's statuses that end access (from webhooks or a sync). */
+const ENDED: Partial<Record<string, SubStatus>> = { halted: "halted", cancelled: "cancelled", completed: "completed", paused: "paused" };
+
+/** Bring one subscription in line with Razorpay, for webhooks that never arrived: record paid charges we missed
+    (each gives its month's credits, once) and take Razorpay's status — an ended plan's key is switched off. */
+export async function syncSubscription(d: Deps, s: SubRecord) {
+  const from = { status: s.status, periodsPaid: s.periodsPaid };
+  const sub = await rzpGet(d, `/subscriptions/${encodeURIComponent(s.subscriptionId)}`);
+  const inv = await rzpGet(d, `/invoices?subscription_id=${encodeURIComponent(s.subscriptionId)}&count=100`);
+  const items = (Array.isArray(inv.items) ? inv.items : []) as { payment_id?: string; status?: string; amount_paid?: number; currency?: string; paid_at?: number }[];
+  const paid = items.filter(i => i.status === "paid" && i.payment_id && !s.payments.includes(i.payment_id)).sort((a, b) => (a.paid_at || 0) - (b.paid_at || 0));
+  for (const i of paid) {
+    s = (await applyCharge(d, s, i.payment_id!, { amount: typeof i.amount_paid === "number" ? i.amount_paid / 100 : undefined, currency: i.currency, paidAt: i.paid_at ? i.paid_at * 1000 : undefined })).s;
+  }
+  const status = String(sub.status || ""), end = Number(sub.current_end), ended = Number(sub.ended_at);
+  const patch: Partial<SubRecord> = {};
+  if (end > 0 && end * 1000 !== s.renewsAt) patch.renewsAt = end * 1000;
+  const to = ENDED[status];
+  if (to && s.status !== to) { patch.status = to; if (ended > 0 && !s.endsAt) patch.endsAt = ended * 1000; }
+  if (status === "active" && s.status !== "active" && s.periodsPaid >= 1) patch.status = "active";
+  if (Object.keys(patch).length) { s = { ...s, ...patch }; await saveSub(d, s); }
+  if (s.keyHash && (to || patch.status === "active")) await orUpdateKey(d, s.keyHash, { disabled: !!to });
+  return { subscriptionId: s.subscriptionId, razorpay: status, from, to: { status: s.status, periodsPaid: s.periodsPaid }, newPayments: paid.length };
+}
+
+/** Sync every subscription that isn't finished yet (the reporting records list them). One at a time, errors skipped. */
+export async function syncAllSubscriptions(d: Deps, all = false) {
+  const rows = (await d.records?.adminSnapshot())?.subs || [];
+  const open = new Set<SubStatus>(["created", "active", "paused", "halted"]);
+  const results: Awaited<ReturnType<typeof syncSubscription>>[] = []; let failed = 0;
+  for (const row of rows) {
+    if (!all && !open.has(row.status)) continue;
+    const s = await loadSub(d, row._id); if (!s || (!all && !open.has(s.status))) continue;
+    try { results.push(await syncSubscription(d, s)); }
+    catch (e) { failed++; console.error(`[perri] Razorpay sync of ${row._id} failed:`, (e as Error).message); }
+  }
+  return { checked: results.length, failed, changed: results.filter(r => r.newPayments || r.from.status !== r.to.status) };
+}
+
+/** Run the sync shortly after start, then every 6 hours: webhooks stay the fast path, this catches what they miss. */
+export function startRazorpaySync(d: Deps) {
+  if (!d.env.RAZORPAY_KEY_ID || !d.env.RAZORPAY_KEY_SECRET || !d.records) return;
+  let running = false;
+  const tick = async () => {
+    if (running) return; running = true;
+    try { const r = await syncAllSubscriptions(d); if (r.changed.length) console.log("[perri] Razorpay sync updated:", r.changed.map(c => `${c.subscriptionId} ${c.from.status}→${c.to.status} +${c.newPayments}`).join(", ")); }
+    catch (e) { console.error("[perri] Razorpay sync failed:", (e as Error).message); } finally { running = false; }
+  };
+  setTimeout(tick, 60_000).unref(); setInterval(tick, 6 * 3600_000).unref();
+}
+
+let lastBadSignatureLog = -Infinity;
 /** 4. Razorpay webhooks: renewals refresh the allowance, failed/cancelled subscriptions disable the key. */
 export async function handleWebhook(d: Deps, rawBody: string, signature: string) {
   if (!d.env.RAZORPAY_WEBHOOK_SECRET) { // not set up yet: say so clearly; Razorpay retries later, so nothing is lost
     console.error("[perri] RAZORPAY_WEBHOOK_SECRET is not set — add it in your host's environment settings (see SETUP.md step 7).");
     throw new HttpError(503, "Webhook isn't configured yet.");
   }
-  if (!safeEqualHex(hmacHex(d.env.RAZORPAY_WEBHOOK_SECRET, rawBody), signature || "")) throw new HttpError(400, "Invalid signature");
-  const evt = JSON.parse(rawBody) as { event?: string; payload?: { subscription?: { entity?: { id?: string; status?: string } }; payment?: { entity?: { id?: string; amount?: number; currency?: string } }; order?: { entity?: { id?: string } } } };
+  if (!safeEqualHex(hmacHex(d.env.RAZORPAY_WEBHOOK_SECRET, rawBody), signature || "")) {
+    // say so in the logs (at most once a minute): a wrong secret otherwise drops every webhook without a trace
+    if (now(d) - lastBadSignatureLog >= 60_000) {
+      lastBadSignatureLog = now(d);
+      let event = ""; try { event = String((JSON.parse(rawBody) as { event?: unknown }).event || "").slice(0, 60); } catch { /* not JSON */ }
+      console.warn("[perri] Razorpay webhook rejected: bad signature — RAZORPAY_WEBHOOK_SECRET doesn't match the secret in Razorpay → Webhooks", { event, length: rawBody.length, signed: !!signature });
+    }
+    throw new HttpError(400, "Invalid signature");
+  }
+  const evt = JSON.parse(rawBody) as { event?: string; payload?: { subscription?: { entity?: { id?: string; status?: string; current_end?: number } }; payment?: { entity?: { id?: string; amount?: number; currency?: string } }; order?: { entity?: { id?: string } } } };
   if (evt.event === "order.paid") { // a one-time top-up (also credited at checkout — whichever arrives first wins, once)
     const orderId = evt.payload?.order?.entity?.id, paymentId = evt.payload?.payment?.entity?.id;
     if (!orderId || !paymentId) return { ok: true, ignored: "order without payment" };
@@ -258,25 +355,9 @@ export async function handleWebhook(d: Deps, rawBody: string, signature: string)
   let s = await loadSub(d, subId); if (!s) return { ok: true, ignored: "unknown subscription" };
   const event = evt.event || "";
   if (event === "subscription.charged") {
-    const paymentId = evt.payload?.payment?.entity?.id || "";
-    if (paymentId && s.payments.includes(paymentId)) { // already counted (e.g. the first payment, handled at activation)
-      if (!s.keyHash) s = await ensureKey(d, s);
-      await finishSwitch(d, s); // a second chance if it didn't complete at activation
-      await referralRewards(d, s); await endTrial(d, s);
-      return { ok: true, duplicate: true };
-    }
-    const renewal = s.periodsPaid >= 1;
-    s = { ...s, status: "active", periodsPaid: s.periodsPaid + 1, payments: [...s.payments, paymentId].slice(-50), ...(renewal ? { bonusCredits: 0, topupCredits: 0, extraScale: 2 as const } : {}) }; // a new month: last month's bonus and top-ups expire
-    await saveSub(d, s);
-    const pay = evt.payload?.payment?.entity, charged = s;
-    if (paymentId) await record(d, r => r.payment(paymentRow(d, charged, paymentId, renewal ? "renewal" : "first", typeof pay?.amount === "number" ? pay.amount / 100 : undefined, pay?.currency)));
-    s = await ensureKey(d, s);
-    if (renewal) { // fresh allowance for the new month, no rollover: new limit = what's used so far + this month's allowance
-      const k = await orGetKey(d, s.keyHash!);
-      await orUpdateKey(d, s.keyHash!, { limit: Math.round((k.usage + subUsd(s)) * 1e6) / 1e6, disabled: false });
-      s = { ...s, periodStartUsage: k.usage }; await saveSub(d, s); // this month's AI cost is counted from here (admin panel)
-    } else { await orUpdateKey(d, s.keyHash!, { disabled: false }); await finishSwitch(d, s); await referralRewards(d, s); await endTrial(d, s); }
-    return { ok: true, renewal };
+    const pay = evt.payload?.payment?.entity;
+    const r = await applyCharge(d, s, pay?.id || "", { amount: typeof pay?.amount === "number" ? pay.amount / 100 : undefined, currency: pay?.currency, currentEnd: evt.payload?.subscription?.entity?.current_end });
+    return r.duplicate ? { ok: true, duplicate: true } : { ok: true, renewal: r.renewal };
   }
   const disable: Record<string, SubStatus> = { "subscription.halted": "halted", "subscription.cancelled": "cancelled", "subscription.completed": "completed", "subscription.paused": "paused" };
   if (disable[event]) { s = { ...s, status: disable[event] }; await saveSub(d, s); if (s.keyHash) await orUpdateKey(d, s.keyHash, { disabled: true }); return { ok: true, disabled: true }; }
@@ -307,7 +388,7 @@ export async function handleStatus(d: Deps, body: unknown) {
   const b = (body || {}) as Record<string, unknown>; const subscriptionId = clean(b.subscriptionId, 40), token = clean(b.token, 64);
   const s = RZP_ID.test(subscriptionId) ? await loadSub(d, subscriptionId) : null;
   if (!s || !s.token || !safeEqualHex(s.token, token)) throw new HttpError(404, "Not found");
-  return { status: s.status, packageId: s.packageId, packageName: tier(s.packageId).name, credits: subCredits(s), monthsLeft: monthsLeft(s), cancelAtEnd: !!s.cancelAtEnd, endsAt: s.endsAt, ...extras(s) };
+  return { status: s.status, packageId: s.packageId, packageName: tier(s.packageId).name, credits: subCredits(s), monthsLeft: monthsLeft(s), cancelAtEnd: !!s.cancelAtEnd, endsAt: s.endsAt, renewsAt: s.renewsAt, ...extras(s) };
 }
 
 /** A user's paid subscriptions (newest last). */

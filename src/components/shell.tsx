@@ -100,6 +100,11 @@ function CreditsCard({ go }: { go: (fn: () => void) => () => void }) {
   const info = p ? `${planLine(S, c)}${c ? ` · ≈ ${videoSeconds(c.left)} s of 720p video` : ""}` : t ? `${t.left} of ${t.total} free messages left` : "Choose a plan to get monthly credits";
   const caption = p ? (!active ? "Plan not active" : c ? `${c.left.toLocaleString("en-IN")} of ${c.total.toLocaleString("en-IN")} credits · ${p.packageName} plan` : `${p.packageName} plan`)
     : t ? `${t.left} of ${t.total} messages left` : "No credits yet";
+  // when the credits reset: unused ones don't carry over to the next month
+  const day = (ms: number) => new Date(ms).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+  const note = !p || !active ? "" : p.cancelAtEnd ? (p.endsAt ? `Cancelled · works until ${day(p.endsAt)}` : "Cancelled · works until the end of this month")
+    : (p.renewsAt && p.renewsAt > Date.now() ? `Renews ${day(p.renewsAt)}` : "Refreshes at your monthly renewal") + " · unused credits don't roll over"
+      + (p.monthsLeft !== undefined && p.monthsLeft <= 1 ? " · last month of your 12" : "");
   return (
     <div className={"tn-credcard" + (p && !active ? " off" : "")} id="creditsCard">
       <button type="button" className="tn-cred-head" title={info} onClick={plans}>
@@ -110,6 +115,7 @@ function CreditsCard({ go }: { go: (fn: () => void) => () => void }) {
         {Array.from({ length: DOTS }, (_, i) => <i key={i} className={i < filled ? "on" : undefined} />)}
       </div>
       <small className="tn-cred-cap">{caption}</small>
+      {note && <small className="tn-cred-cap tn-cred-note">{note}</small>}
       <div className="tn-cred-rows">
         {active && B.topupPacks().length > 0 && <div className="tn-cred-row"><Icon n="bolt" /><span>Top-up credits</span><button type="button" className="tn-pill" onClick={topups}>Get</button></div>}
         <div className="tn-cred-row"><Icon n="card" /><span>{p ? (active ? "Upgrade plan" : "Renew plan") : "Choose a plan"}</span><button type="button" className="tn-pill" onClick={plans}>{p ? (active ? "Upgrade" : "Renew") : "See plans"}</button></div>
@@ -264,7 +270,7 @@ export function Toast() {
     const el = ref.current; if (!el?.showPopover || !el.hasAttribute("popover")) return;
     try { el.hidePopover!(); if (u.toast.on) el.showPopover(); } catch { /* already in that state */ }
   }, [u.toast.on, u.toast.seq]);
-  return <div ref={ref} className={`toast ${u.toast.on ? "on" : ""}`} id="toast" role="status"><span>{u.toast.text}</span>{u.toast.action && <button type="button" onClick={() => { const a = u.toast.action!; ui.toast = { ...ui.toast, on: false }; emit(); a.fn(); }}>{u.toast.action.label}</button>}</div>;
+  return <div ref={ref} className={`toast ${u.toast.on ? "on" : ""}${u.toast.warn ? " warn" : ""}`} id="toast" role="status">{u.toast.warn && <span className="toast-ic" aria-hidden="true"><Icon n="bolt" /></span>}<span>{u.toast.text}</span>{u.toast.action && <button type="button" onClick={() => { const a = u.toast.action!; ui.toast = { ...ui.toast, on: false }; emit(); a.fn(); }}>{u.toast.action.label}</button>}</div>;
 }
 export function ChatMenu() {
   const { S, ui: u } = useStore(); const ref = useRef<HTMLDivElement>(null);

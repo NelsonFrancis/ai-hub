@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { handleSubscribe, handleActivate, handleWebhook, handleRestore, handleStatus, handleConfig, handleCancel, hmacHex, planForUser, type Deps, type SubRecord, HttpError } from "../core";
+import { handleSubscribe, handleActivate, handleWebhook, handleRestore, handleStatus, handleConfig, handleCancel, hmacHex, planForUser, syncSubscription, loadSub, type Deps, type SubRecord, HttpError } from "../core";
 import { memoryStore } from "../memory";
 import { tierUsd, videoSeconds, TIERS } from "../pricing";
 
@@ -11,9 +11,15 @@ function fakeWorld() {
   const keys = new Map<string, OrKey>(); const subs: string[] = []; const subBodies: Record<string, unknown>[] = []; const cancels: { id: string; body: Record<string, unknown> }[] = []; const calls: string[] = [];
   const plans: { id: string; item: { name: string; amount: number; currency: string } }[] = [];
   let n = 0;
+  /** What Razorpay itself says about a subscription (for syncSubscription): set per test. */
+  const rzp = new Map<string, { status: string; current_end?: number; ended_at?: number; invoices: { payment_id: string; status: string; amount_paid: number; currency: string; paid_at: number }[] }>();
   const fetchFn = (async (url: string | URL, init?: RequestInit) => {
     const u = String(url), method = init?.method || "GET", body = init?.body ? JSON.parse(String(init.body)) : {};
     calls.push(`${method} ${u.replace(/https:\/\/[^/]+/, "")}`);
+    const gs = method === "GET" && u.match(/^https:\/\/api\.razorpay\.com\/v1\/subscriptions\/(sub_\w+)$/);
+    if (gs) { const r = rzp.get(gs[1]); return r ? Response.json({ id: gs[1], status: r.status, current_end: r.current_end ?? null, ended_at: r.ended_at ?? null }) : Response.json({ error: { description: "not found" } }, { status: 400 }); }
+    const gi = method === "GET" && u.match(/^https:\/\/api\.razorpay\.com\/v1\/invoices\?subscription_id=(sub_\w+)/);
+    if (gi) return Response.json({ items: rzp.get(gi[1])?.invoices || [] });
     if (u === "https://api.razorpay.com/v1/plans") { const p = { id: "plan_T" + (++n), ...body }; plans.push(p); return Response.json(p); }
     const cm = u.match(/^https:\/\/api\.razorpay\.com\/v1\/subscriptions\/(sub_\w+)\/cancel$/);
     if (cm) { cancels.push({ id: cm[1], body }); return Response.json({ id: cm[1], status: "active", current_end: 1_800_000_000 }); }
@@ -30,12 +36,12 @@ function fakeWorld() {
   const env = { OPENROUTER_MANAGEMENT_KEY: "mgmt", RAZORPAY_KEY_ID: "rzp_test_abc", RAZORPAY_KEY_SECRET: "rzp_secret", RAZORPAY_WEBHOOK_SECRET: "wh_secret", KEY_ENCRYPTION_SECRET: "x".repeat(40) };
   const store = fakeStore();
   const deps: Deps = { store, env, fetch: fetchFn, sleep: async () => undefined };
-  return { deps, keys, subs, subBodies, cancels, calls, store, env, plans };
+  return { deps, keys, subs, subBodies, cancels, calls, store, env, plans, rzp };
 }
 const buyer = { packageId: "starter", name: "Rahul", email: "Rahul@Example.com", phone: "+91 98765 43210" };
 const sign = (secret: string, pay: string, sub: string) => hmacHex(secret, pay + "|" + sub);
-const webhook = (w: ReturnType<typeof fakeWorld>, event: string, subId: string, paymentId?: string) => {
-  const raw = JSON.stringify({ event, payload: { subscription: { entity: { id: subId } }, ...(paymentId ? { payment: { entity: { id: paymentId } } } : {}) } });
+const webhook = (w: ReturnType<typeof fakeWorld>, event: string, subId: string, paymentId?: string, currentEnd?: number) => {
+  const raw = JSON.stringify({ event, payload: { subscription: { entity: { id: subId, ...(currentEnd ? { current_end: currentEnd } : {}) } }, ...(paymentId ? { payment: { entity: { id: paymentId } } } : {}) } });
   return handleWebhook(w.deps, raw, hmacHex(w.env.RAZORPAY_WEBHOOK_SECRET, raw));
 };
 const rejects = async (p: Promise<unknown>, status: number) => { await assert.rejects(p, (e: unknown) => e instanceof HttpError && e.status === status); };
@@ -106,10 +112,19 @@ test("webhook: a missing webhook secret gives a clear 503 (Razorpay retries), no
   finally { console.error = log; }
 });
 
-test("webhook: rejects bad signatures", async () => {
-  const w = fakeWorld();
-  await rejects(handleWebhook(w.deps, JSON.stringify({ event: "subscription.halted" }), "deadbeef"), 400);
-  await rejects(handleWebhook(w.deps, JSON.stringify({ event: "subscription.halted" }), ""), 400);
+test("webhook: rejects bad signatures, and says so in the log (once a minute, without the body or secret)", async () => {
+  const w = fakeWorld(); let t = 9e12; w.deps.now = () => t; // far from any earlier test's warning
+  const warns: unknown[][] = []; const warn = console.warn; console.warn = (...a: unknown[]) => { warns.push(a); };
+  try {
+    await rejects(handleWebhook(w.deps, JSON.stringify({ event: "subscription.halted", secret: "body-data" }), "deadbeef"), 400);
+    await rejects(handleWebhook(w.deps, JSON.stringify({ event: "subscription.halted" }), ""), 400);
+    assert.equal(warns.length, 1, "at most one warning a minute");
+    assert.match(String(warns[0][0]), /RAZORPAY_WEBHOOK_SECRET doesn't match/); assert.equal((warns[0][1] as { event: string }).event, "subscription.halted");
+    assert.ok(!JSON.stringify(warns).includes("body-data") && !JSON.stringify(warns).includes("wh_secret"), "never logs the body or the secret");
+    t += 61_000;
+    await rejects(handleWebhook(w.deps, "not json", "deadbeef"), 400);
+    assert.equal(warns.length, 2);
+  } finally { console.warn = warn; }
 });
 
 test("webhook: the first charge is not counted twice (activation + webhook for the same payment)", async () => {
@@ -137,6 +152,42 @@ test("subscriptions run 12 monthly charges (1 year) and report the months left",
   assert.equal(a.monthsLeft, 11);
   await webhook(w, "subscription.charged", subscriptionId, "pay_RENEW02");
   assert.equal((await handleStatus(w.deps, { subscriptionId, token: a.token })).monthsLeft, 10);
+});
+
+test("webhook: each charge records when the plan renews next (Razorpay's current_end), shown to the customer", async () => {
+  const w = fakeWorld(); const { subscriptionId } = await handleSubscribe(w.deps, buyer);
+  const a = await handleActivate(w.deps, { subscriptionId, paymentId: "pay_FIRST01", signature: sign("rzp_secret", "pay_FIRST01", subscriptionId) });
+  assert.equal(a.renewsAt, undefined, "unknown until Razorpay's webhook says");
+  await webhook(w, "subscription.charged", subscriptionId, "pay_FIRST01", 1_800_000_000); // the first payment's webhook (a duplicate)
+  assert.equal((await handleStatus(w.deps, { subscriptionId, token: a.token })).renewsAt, 1_800_000_000_000);
+  await webhook(w, "subscription.charged", subscriptionId, "pay_RENEW02", 1_802_600_000);
+  assert.equal((await handleStatus(w.deps, { subscriptionId, token: a.token })).renewsAt, 1_802_600_000_000);
+});
+
+test("sync: a plan cancelled at Razorpay (webhook never arrived) is marked cancelled here and its key switched off", async () => {
+  const w = fakeWorld(); const { subscriptionId } = await handleSubscribe(w.deps, buyer);
+  const a = await handleActivate(w.deps, { subscriptionId, paymentId: "pay_FIRST01", signature: sign("rzp_secret", "pay_FIRST01", subscriptionId) });
+  w.rzp.set(subscriptionId, { status: "cancelled", current_end: 1_800_000_000, ended_at: 1_799_000_000, invoices: [{ payment_id: "pay_FIRST01", status: "paid", amount_paid: 49900, currency: "INR", paid_at: 1_797_000_000 }] });
+  const r = await syncSubscription(w.deps, (await loadSub(w.deps, subscriptionId))!);
+  assert.deepEqual([r.from.status, r.to.status, r.newPayments], ["active", "cancelled", 0]);
+  const [k] = [...w.keys.values()]; assert.equal(k.disabled, true); assert.equal(k.limit, 5.8, "nothing added for a payment already counted");
+  const st = await handleStatus(w.deps, { subscriptionId, token: a.token }); assert.equal(st.status, "cancelled"); assert.equal(st.endsAt, 1_799_000_000_000);
+});
+
+test("sync: a renewal Razorpay charged but never told us about gives that month's credits — once, however often it runs", async () => {
+  const w = fakeWorld(); const { subscriptionId } = await handleSubscribe(w.deps, buyer);
+  const a = await handleActivate(w.deps, { subscriptionId, paymentId: "pay_FIRST01", signature: sign("rzp_secret", "pay_FIRST01", subscriptionId) });
+  const [k] = [...w.keys.values()]; k.usage = 5.1;
+  w.rzp.set(subscriptionId, { status: "active", current_end: 1_802_600_000, invoices: [
+    { payment_id: "pay_RENEW02", status: "paid", amount_paid: 49900, currency: "INR", paid_at: 1_800_000_000 },
+    { payment_id: "pay_FIRST01", status: "paid", amount_paid: 49900, currency: "INR", paid_at: 1_797_400_000 },
+    { payment_id: "pay_NEXT03", status: "issued", amount_paid: 0, currency: "INR", paid_at: 0 }] });
+  const r = await syncSubscription(w.deps, (await loadSub(w.deps, subscriptionId))!);
+  assert.equal(r.newPayments, 1); assert.equal(r.to.periodsPaid, 2); assert.equal(k.limit, 10.9, "used so far + a fresh month");
+  await syncSubscription(w.deps, (await loadSub(w.deps, subscriptionId))!);
+  await webhook(w, "subscription.charged", subscriptionId, "pay_RENEW02"); // the late webhook must not count it again either
+  assert.equal(k.limit, 10.9); assert.equal(k.disabled, false);
+  const st = await handleStatus(w.deps, { subscriptionId, token: a.token }); assert.equal(st.monthsLeft, 10); assert.equal(st.renewsAt, 1_802_600_000_000);
 });
 
 test("webhook: halted / cancelled / completed / paused disable the key; activated or resumed re-enables it", async () => {

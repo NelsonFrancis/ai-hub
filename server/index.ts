@@ -10,7 +10,7 @@ import { memoryRecords } from "./records";
 import { createApp } from "./app";
 import { startNudgeTimer } from "./nudges";
 import { startBalanceWatch } from "./balance";
-import { HttpError } from "./core";
+import { HttpError, startRazorpaySync } from "./core";
 import { indexNowOnStart } from "./seo";
 import type { AppDeps, AppEnv } from "./auth";
 
@@ -95,6 +95,7 @@ server.on("error", (e: NodeJS.ErrnoException) => {
 server.listen(port, () => console.log(`[perri] API listening on http://localhost:${port}${production ? "" : " (development)"}`));
 startNudgeTimer(deps); // "pick a plan" reminder emails (see nudges.ts)
 startBalanceWatch(deps); // warns when the shared OpenRouter balance runs low (see balance.ts)
+if (production) startRazorpaySync(deps); // catches Razorpay webhooks that never arrived: missed renewals, cancellations (see core.ts)
 if (production) void indexNowOnStart(deps, distDir); // tells Bing & co. about the pages, once per build (see seo.ts)
 
 const stop = () => { server.close(() => db.close().finally(() => process.exit(0))); setTimeout(() => process.exit(0), 8000).unref(); };

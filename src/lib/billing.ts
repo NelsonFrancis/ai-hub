@@ -92,11 +92,11 @@ function loadCheckout(): Promise<RzpCtor> {
   return checkoutLoading;
 }
 
-export interface ActivateResult { token: string; key: string; packageId: string; packageName: string; credits: number; subscriptionId: string; email: string; status: string; monthsLeft?: number; cancelAtEnd?: boolean; endsAt?: number; bonusCredits?: number; topupCredits?: number }
+export interface ActivateResult { token: string; key: string; packageId: string; packageName: string; credits: number; subscriptionId: string; email: string; status: string; monthsLeft?: number; cancelAtEnd?: boolean; endsAt?: number; renewsAt?: number; bonusCredits?: number; topupCredits?: number }
 /** Store a plan (and its capped key) on this device. Without a message it updates quietly, e.g. at start-up. */
 export function applyPlan(r: ActivateResult, message?: string) {
   const same = store.S.plan?.subscriptionId === r.subscriptionId && store.S.plan.status === r.status && store.S.apiKey === r.key;
-  store.S.plan = { packageId: r.packageId, packageName: r.packageName, credits: r.credits, subscriptionId: r.subscriptionId, token: r.token, email: r.email, status: r.status as Plan["status"], monthsLeft: r.monthsLeft, cancelAtEnd: r.cancelAtEnd, endsAt: r.endsAt, bonusCredits: r.bonusCredits, topupCredits: r.topupCredits };
+  store.S.plan = { packageId: r.packageId, packageName: r.packageName, credits: r.credits, subscriptionId: r.subscriptionId, token: r.token, email: r.email, status: r.status as Plan["status"], monthsLeft: r.monthsLeft, cancelAtEnd: r.cancelAtEnd, endsAt: r.endsAt, renewsAt: r.renewsAt, bonusCredits: r.bonusCredits, topupCredits: r.topupCredits };
   store.S.apiKey = r.key; if (!same) store.S.offline = false;
   store.S.trialKey = ""; ui.trial = null; // a plan replaces the free trial
   if (message) { ui.dlg.buy = undefined; ui.dlg.restore = undefined; ui.buying = false; }
@@ -187,7 +187,7 @@ export async function refreshCredits() {
 /** Check the plan is still active (renewed / halted / cancelled). */
 export async function refreshPlanStatus() {
   const p = store.S.plan; if (!p || !hosted()) return;
-  try { const r = await api<{ status: Plan["status"]; monthsLeft?: number; cancelAtEnd?: boolean; endsAt?: number; bonusCredits?: number; topupCredits?: number }>("/api/status", { subscriptionId: p.subscriptionId, token: p.token }); p.status = r.status; p.monthsLeft = r.monthsLeft; p.cancelAtEnd = r.cancelAtEnd; p.endsAt = r.endsAt; p.bonusCredits = r.bonusCredits; p.topupCredits = r.topupCredits; save(); emit(); } catch { /* keep last known */ }
+  try { const r = await api<{ status: Plan["status"]; monthsLeft?: number; cancelAtEnd?: boolean; endsAt?: number; renewsAt?: number; bonusCredits?: number; topupCredits?: number }>("/api/status", { subscriptionId: p.subscriptionId, token: p.token }); p.status = r.status; p.monthsLeft = r.monthsLeft; p.cancelAtEnd = r.cancelAtEnd; p.endsAt = r.endsAt; p.renewsAt = r.renewsAt; p.bonusCredits = r.bonusCredits; p.topupCredits = r.topupCredits; save(); emit(); } catch { /* keep last known */ }
 }
 
 export async function removePlanFromDevice() {

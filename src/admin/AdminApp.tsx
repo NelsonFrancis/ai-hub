@@ -236,7 +236,11 @@ function UserDrawer({ id, close }: { id: string; close: () => void }) {
           <button className="btn danger" onClick={() => showForm({ title: "Cancel this plan now?", ok: "Cancel now", danger: true,
             message: "The plan stops immediately and they can't chat with cloud models any more. The rest of the month is NOT refunded — refund a payment below if you want to.", fields: [REASON],
             run: async v => { await act("cancel-now", { subscriptionId: live._id, reason: v.reason }); return "Plan cancelled"; }, done: reload })}>Cancel now</button></div>}
-        <h3>Subscriptions</h3>{d.subscriptions.length ? <table className="admin-table"><tbody>{d.subscriptions.map(s => <tr key={s._id}><td>{s.packageName}</td><td>{s.status}{s.cancelAtEnd ? " (cancelling)" : ""}</td><td>{date(s.createdAt)}</td><td>{s.monthsPaid} mo</td><td className="mono">{s._id}</td></tr>)}</tbody></table> : <p className="admin-muted">None</p>}
+        <h3>Subscriptions</h3>{d.subscriptions.length ? <table className="admin-table"><tbody>{d.subscriptions.map(s => <tr key={s._id}><td>{s.packageName}</td><td>{s.status}{s.cancelAtEnd ? " (cancelling)" : ""}</td><td>{date(s.createdAt)}</td><td>{s.monthsPaid} mo</td><td className="mono">{s._id}</td>
+          <td><button className="btn admin-mini" onClick={() => showForm({ title: "Sync this subscription with Razorpay?", ok: "Sync", fields: [REASON],
+            message: "Records any renewal Razorpay charged but we never heard about, and takes Razorpay's status (cancelled or failed there → switched off here).",
+            run: async v => { const r = await act("sync", { subscriptionId: s._id, reason: v.reason }) as { razorpay: string; to: { status: string; periodsPaid: number }; newPayments: number };
+              return `Razorpay: ${r.razorpay} · now ${r.to.status}, ${r.to.periodsPaid} mo paid${r.newPayments ? ` · ${r.newPayments} missed payment(s) recorded` : ""}`; }, done: reload })}>Sync</button></td></tr>)}</tbody></table> : <p className="admin-muted">None</p>}
         <h3>Payments</h3>{d.payments.length ? <table className="admin-table"><tbody>{d.payments.map(p => <tr key={p._id}><td>{date(p.paidAt)}</td><td>{p.kind}</td><td>{SYM[p.currency] || p.currency}{p.amount}{p.refunded && <small>refunded {SYM[p.currency] || ""}{p.refunded.amount}</small>}</td><td className="mono">{p._id}</td>
             <td>{refundLeft(p) > 0 && <button className="btn admin-mini" onClick={() => showForm(refundForm(p, reload))}>Refund</button>}</td></tr>)}</tbody></table> : <p className="admin-muted">None</p>}
       </>}</div></div>;
@@ -244,11 +248,15 @@ function UserDrawer({ id, close }: { id: string; close: () => void }) {
 
 /* ---------- Subscriptions ---------- */
 function Subscriptions() {
-  const [filter, setFilter] = useState("all"), [page, setPage] = useState(1);
-  const { data, err } = useData<PageOf<SubRowView>>(`subscriptions?filter=${filter}&page=${page}`);
+  const [filter, setFilter] = useState("all"), [page, setPage] = useState(1), [again, setAgain] = useState(0);
+  const { data, err } = useData<PageOf<SubRowView>>(`subscriptions?filter=${filter}&page=${page}`, again);
+  const syncAll = () => showForm({ title: "Sync every subscription with Razorpay?", ok: "Sync all",
+    message: "Checks each subscription at Razorpay: records renewals whose webhook never arrived (with that month's credits) and takes Razorpay's status — a plan cancelled or failed there is switched off here too.", fields: [REASON],
+    run: async v => { const r = await act("sync", { reason: v.reason }) as { checked: number; failed: number; changed: { subscriptionId: string }[] };
+      return `Checked ${n(r.checked)} · ${n(r.changed.length)} updated${r.failed ? ` · ${n(r.failed)} failed (see server log)` : ""}`; }, done: () => setAgain(a => a + 1) });
   return <>
     <Chips value={filter} set={v => { setFilter(v); setPage(1); }} options={[["all", "All"], ["active", "Renewing"], ["cancelling", "Cancelling"], ["ending", "Ending soon"], ["halted", "Payment failed"], ["cancelled", "Cancelled"], ["completed", "Finished"], ["created", "Abandoned checkout"]]} />
-    {!data ? <Loading err={err} /> : <div className="admin-card admin-table-wrap"><p className="admin-muted">{n(data.total)} subscriptions</p>
+    {!data ? <Loading err={err} /> : <div className="admin-card admin-table-wrap"><div className="admin-bar"><p className="admin-muted">{n(data.total)} subscriptions</p><span style={{ flex: 1 }} /><button className="btn admin-mini" onClick={syncAll}>Sync with Razorpay</button></div>
       <table className="admin-table"><thead><tr><th>Customer</th><th>Plan</th><th>Price</th><th>Status</th><th>Months paid</th><th>Started</th><th>Ends</th><th>ID</th></tr></thead>
         <tbody>{data.rows.map(s => <tr key={s._id}><td>{s.email}<small>{s.phone}</small></td><td>{s.packageName}</td><td>{SYM[s.currency] || s.currency}{s.price}</td>
           <td>{s.status}{s.cancelAtEnd ? " · cancelling" : ""}</td><td>{s.monthsPaid}</td><td>{date(s.activatedAt || s.createdAt)}</td><td>{date(s.endsAt || s.endedAt)}</td><td className="mono">{s._id}</td></tr>)}</tbody></table>

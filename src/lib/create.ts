@@ -10,6 +10,7 @@ import { imagesIn, multiShotPrompt, nearestLength, pickReferences, referencesBri
 import { putVideo, putImage, getImage } from "./videostore";
 import { CINEMATIC_PROMPT } from "../skills/cinematic-prompt";
 import { styleLines, withStyle, type StylePicks } from "./styles";
+import { userMessage } from "../../server/errors";
 import { USD_PER_CREDIT } from "../../server/pricing";
 
 /** A video model as GET /api/video/models describes it (server/videos.ts). */
@@ -156,16 +157,18 @@ export interface ImageModel { id: string; name: string; desc: string; created: n
 interface RawImageModel { id?: string; name?: string; description?: string; created?: number; supported_parameters?: Record<string, { type?: string; values?: string[]; min?: number; max?: number } | undefined> }
 export const imageCatalog: { list: ImageModel[]; state: "idle" | "loading" | "ready" | "error" } = { list: [], state: "idle" };
 /** Menu order: the top picks first, then every other model, newest first. */
-const IMAGE_ORDER = ["meta/muse-image-2", "bytedance-seed/seedream-5-5", "openai/gpt-image-2.6-sunburst", "openai/gpt-image-2.6-flare", "google/gemini-nano-banana-3", "google/gemini-nano-banana-2.1",
+const IMAGE_ORDER = ["bytedance-seed/seedream-5-5", "openai/gpt-image-2.6-sunburst", "openai/gpt-image-2.6-flare", "google/gemini-nano-banana-3", "google/gemini-nano-banana-2.1",
   "minimax/minimax-h3-image", "minimax/minimax-h3-image-highspeed", "bytedance-seed/seedream-5-0-lite", "bytedance-seed/seedream-5-0-flash", "bytedance-seed/seedream-4.5", "google/gemini-3-pro-image",
   "google/gemini-3.1-flash-lite-image", "black-forest-labs/flux-3-1-image", "black-forest-labs/flux-3-image", "recraft/recraft-v4.1", "recraft/recraft-v4.1-pro", "recraft/recraft-v4.1-vector"];
 /** Not general picture models: utilities and edit-only models that need a source picture. */
 const NOT_IMAGE_GEN = /remove-background|upscal|panorama/i;
+/** Models we don't offer at all (Meta's Muse family). */
+const HIDDEN_MODELS = /^meta\/muse/i;
 export function parseImageModels(j: unknown): ImageModel[] {
   const data = ((j as { data?: RawImageModel[] })?.data || []).filter(x => x && typeof x.id === "string" && !x.id.includes(":"));
   const out = data.flatMap(x => {
     const p = x.supported_parameters || {}, refs = p.input_references;
-    if (NOT_IMAGE_GEN.test(x.id!) || (refs?.min ?? 0) >= 1) return [];
+    if (NOT_IMAGE_GEN.test(x.id!) || HIDDEN_MODELS.test(x.id!) || (refs?.min ?? 0) >= 1) return [];
     const chat = MODELS.find(m => m.id === x.id);
     return [{ id: x.id!, name: String(x.name || x.id).replace(/^[^:]+:\s*/, "").replace(/\s*\((Gemini|GPT)[^)]*\)\s*$/, ""), desc: String(x.description || "").replace(/\s+/g, " ").slice(0, 90),
       created: x.created || 0, aspects: p.aspect_ratio?.values || [], resolutions: p.resolution?.values || [], refMax: refs?.max ?? 0, img: (refs?.max ?? 0) > 0, pimg: chat?.pimg, pout: chat?.pout || 0 }];
@@ -187,7 +190,7 @@ export const imageCredits = (m: { pimg?: number; pout: number }) => { const usd 
 /** The picture models: from the Image API, or — if it can't be read — the chat models that make pictures. */
 export function imageModels(): ImageModel[] {
   if (imageCatalog.list.length) return imageCatalog.list;
-  return MODELS.filter(m => m.imgOut && !m.id.includes(":") && !m.id.startsWith("openrouter/"))
+  return MODELS.filter(m => m.imgOut && !m.id.includes(":") && !m.id.startsWith("openrouter/") && !HIDDEN_MODELS.test(m.id))
     .map(m => ({ id: m.id, name: m.name.replace(/^[^:]+:\s*/, "").replace(/\s*\((Gemini|GPT)[^)]*\)\s*$/, ""), desc: "", created: m.created, aspects: [], resolutions: [], refMax: m.img ? 4 : 0, img: m.img, pimg: m.pimg, pout: m.pout }))
     .sort((a, b) => b.created - a.created);
 }
@@ -220,7 +223,7 @@ export function ready(): boolean {
   return true;
 }
 export const orError = async (r: Response) => { try { const j = await r.json(); return j.error?.message || (typeof j.error === "string" ? j.error : ""); } catch { return ""; } };
-export const friendly = (status: number, msg: string) => status === 402 ? "Not enough credits left this month — top up on Plans & credits." : msg || `Something went wrong (${status}). Please try again.`;
+export const friendly = (status: number, msg: string) => userMessage(status, msg);
 
 type Part = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
 /** One answer from Claude (Sonnet) on the plan key: enhancing a prompt, planning an episode, describing a reference. */

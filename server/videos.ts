@@ -4,6 +4,7 @@
    monthly credits like any chat. Rendering takes 1–3 minutes; the app polls GET /api/video/:id, then downloads the MP4
    through GET /api/video/:id/content. */
 import { HttpError, decrypt, orGetKey, activeSubOf, loadSub, rateLimit, record, type Deps, type SubRecord } from "./core";
+import { isCreditsError, isServiceBalance, userMessage } from "./errors";
 import { USD_PER_CREDIT } from "./pricing";
 import { MAX_REFERENCES } from "../src/lib/media";
 
@@ -29,7 +30,7 @@ const either = (xs: (string | number)[]) => xs.length < 2 ? String(xs[0] ?? "") 
     a model whose price can't be worked out up front is left out rather than guessed. Kling models are added by name
     (KLING) as soon as OpenRouter lists them, right after the top picks. */
 export const VIDEO_MODELS = ["alibaba/happywan", "alibaba/happywan-prime", "bytedance/seedance-2.5", "bytedance/seedance-2.6",
-  "meta/muse-video-2", "google/gemini-omni-1.2-flash", "google/veo-3.1-fast", "bytedance/seedance-2.5-flash", "alibaba/wan-3.0-prime", "google/veo-3.1", "google/veo-3.1-lite",
+  "google/gemini-omni-1.2-flash", "google/veo-3.1-fast", "bytedance/seedance-2.5-flash", "alibaba/wan-3.0-prime", "google/veo-3.1", "google/veo-3.1-lite",
   "bytedance/seedance-2.0", "bytedance/seedance-2.0-fast", "bytedance/seedance-2.0-mini",
   "minimax/hailuo-3", "minimax/hailuo-3-max", "black-forest-labs/flux-3-1-video", "black-forest-labs/flux-3-video",
   "x-ai/grok-imagine-video-1.5-lite", "x-ai/grok-imagine-video-1.5", "x-ai/grok-imagine-video", "alibaba/happyhorse-1.1", "alibaba/happyhorse-1.0", "alibaba/wan-3.0"];
@@ -37,7 +38,7 @@ export const VIDEO_MODELS = ["alibaba/happywan", "alibaba/happywan-prime", "byte
 export const TOP_VIDEO_MODELS = ["alibaba/happywan", "alibaba/happywan-prime", "bytedance/seedance-2.5", "bytedance/seedance-2.6"];
 /** Top models go first in the menu; any Kling model counts as one. */
 export const isTopVideoModel = (id: string, name = "") => TOP_VIDEO_MODELS.includes(id) || /kling/i.test(id + " " + name);
-const KLING = /kling/i, NOT_GENERAL = /avatar|edit|upscal|lip-?sync|aleph/i, KLING_MAX = 3;
+const KLING = /kling/i, NOT_GENERAL = /avatar|edit|upscal|lip-?sync|aleph|^meta\/muse/i, KLING_MAX = 3; // Meta's Muse family isn't offered at all
 /** Models documented to take reference images (input_references); every listed model takes first/last frames. */
 const REFERENCE_MODELS = new Set(["alibaba/wan-3.0", "minimax/hailuo-3"]);
 export interface VideoModelInfo {
@@ -182,8 +183,10 @@ async function orJson(d: Deps, url: string, key: string, init: RequestInit = {})
   const r = await d.fetch(url, { ...init, headers: { Authorization: "Bearer " + key, "Content-Type": "application/json", "X-Title": "Perri", ...(init.headers || {}) } });
   const j = await r.json().catch(() => ({})) as Record<string, unknown> & { error?: { message?: string } | string };
   if (!r.ok) {
-    const msg = typeof j.error === "string" ? j.error : j.error?.message || `OpenRouter error ${r.status}`;
-    throw new HttpError(r.status === 402 ? 402 : r.status === 429 ? 429 : r.status >= 500 ? 502 : 400, msg);
+    const raw = (typeof j.error === "string" ? j.error : j.error?.message) || "";
+    console.error(`[perri] Video API ${r.status}:`, raw.slice(0, 300)); // the provider's own words stay in our logs, never shown to customers
+    const status = isServiceBalance(raw) ? 503 : isCreditsError(raw) || r.status === 402 ? 402 : r.status === 429 ? 429 : r.status >= 500 ? 502 : 400;
+    throw new HttpError(status, userMessage(status === 503 ? 0 : status, raw));
   }
   return j;
 }
@@ -260,7 +263,7 @@ export async function handleVideoStatus(d: Deps, userId: string, id: string) {
   let job = await ownJob(d, userId, id);
   if (job.status === "pending" || job.status === "in_progress") {
     const j = await orJson(d, `${OR}/${encodeURIComponent(id)}`, await keyForJob(d, job)) as { status?: Status; unsigned_urls?: string[]; usage?: { cost?: number }; error?: { message?: string } | string };
-    const error = typeof j.error === "string" ? j.error : j.error?.message;
+    const rawError = typeof j.error === "string" ? j.error : j.error?.message, error = rawError ? userMessage(0, rawError) : undefined;
     job = { ...job, status: j.status || job.status, updatedAt: now(d), ...(j.unsigned_urls?.[0] ? { contentUrl: j.unsigned_urls[0] } : {}),
       ...(typeof j.usage?.cost === "number" ? { cost: j.usage.cost } : {}), ...(error ? { error } : {}) };
     if (job.status === "completed" && !job.recorded) {
@@ -269,7 +272,7 @@ export async function handleVideoStatus(d: Deps, userId: string, id: string) {
     }
     await d.store.set(K.job(id), job);
   }
-  return { jobId: id, status: job.status, ready: job.status === "completed", cost: job.cost, error: job.error,
+  return { jobId: id, status: job.status, ready: job.status === "completed", cost: job.cost, error: job.error ? userMessage(0, job.error) : undefined, // also cleans errors saved before this check
     ...(job.status === "failed" && !job.error ? { error: "The video couldn't be made. You weren't charged — try a different description." } : {}) };
 }
 

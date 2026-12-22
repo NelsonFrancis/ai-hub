@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { hmacHex, handleSubscribe, handleActivate, type SubRecord } from "../core";
+import { hmacHex, handleSubscribe, handleActivate, HttpError, type SubRecord } from "../core";
 import { handleCreateVideo, handleVideoStatus, videoContent, videoCostCredits, videoCostUsd, VIDEO_MODEL, parseVideoModels, usdPerSecond, estimateVideoUsd, videoModels, tokenUsdPerSecond, frameSize, rateFor, videoModelBlurb } from "../videos";
 import { startEmailLogin, verifyEmailLogin, type AppDeps } from "../auth";
 import { memoryStore, memoryChats } from "../memory";
@@ -16,6 +16,8 @@ interface Key { hash: string; key: string; limit: number; usage: number; disable
 function world(catalog?: unknown) {
   const keys = new Map<string, Key>(), jobs = new Map<string, { status: string; body: Record<string, unknown>; auth: string }>(); let n = 0;
   const calls: { url: string; auth: string; body?: Record<string, unknown> }[] = [];
+  /** Set to make the provider refuse the next video submissions with this status and message. */
+  const refuse: { status?: number; message?: string } = {};
   const fetchFn = (async (url: string | URL, init?: RequestInit) => {
     const u = String(url), method = init?.method || "GET", body = init?.body ? JSON.parse(String(init.body)) : undefined;
     const auth = String((init?.headers as Record<string, string> | undefined)?.Authorization || "");
@@ -26,6 +28,7 @@ function world(catalog?: unknown) {
     if (u.endsWith("/api/v1/keys") && method === "POST") { const k: Key = { hash: "h" + (++n), key: "sk-or-v1-cust" + n, limit: body.limit, usage: 0, disabled: false }; keys.set(k.hash, k); return Response.json({ data: { hash: k.hash }, key: k.key }); }
     const km = u.match(/\/api\/v1\/keys\/(.+)$/);
     if (km) { const k = keys.get(decodeURIComponent(km[1]))!; if (method === "PATCH") Object.assign(k, body); return Response.json({ data: { ...k } }); }
+    if (u === "https://openrouter.ai/api/v1/videos" && method === "POST" && refuse.status) return Response.json({ error: { message: refuse.message } }, { status: refuse.status });
     if (u === "https://openrouter.ai/api/v1/videos" && method === "POST") { const id = "vid_" + (++n); jobs.set(id, { status: "pending", body, auth }); return Response.json({ id, polling_url: u + "/" + id, status: "pending" }, { status: 202 }); }
     const vm = u.match(/^https:\/\/openrouter\.ai\/api\/v1\/videos\/(vid_\d+)(\/content.*)?$/);
     if (vm) {
@@ -48,7 +51,7 @@ function world(catalog?: unknown) {
     await handleActivate(d, { subscriptionId, paymentId: "pay_P0000001", signature: hmacHex("rzp_secret", "pay_P0000001|" + subscriptionId) });
     const s = (await d.store.get<SubRecord>("sub:" + subscriptionId))!; return { s, key: [...keys.values()].find(k => k.hash === s.keyHash)! };
   };
-  return { d, records, keys, jobs, calls, signUp, plan };
+  return { d, records, keys, jobs, calls, signUp, plan, refuse };
 }
 const PROMPT = "An old man in a grey coat walks to his office through light rain, slow tracking shot, warm streetlights, soft ambient city sound.";
 
@@ -99,6 +102,23 @@ test("videos: refused without a plan, over budget, with bad settings, or for som
   await assert.rejects(videoContent(w.d, u.id, r.jobId), /isn't ready/);
   w.jobs.get(r.jobId)!.status = "failed";
   const st = await handleVideoStatus(w.d, u.id, r.jobId); assert.equal(st.status, "failed"); assert.equal(st.error, "content policy");
+});
+
+test("videos: the provider's own refusals never reach the customer — over its limit it's a plain 'not enough credits' (402)", async () => {
+  const w = world(); const u = await w.signUp("a@b.co"); await w.plan(u.id);
+  const log = console.error; console.error = () => undefined; // the raw message is logged for us; keep test output clean
+  try {
+    w.refuse.status = 403; w.refuse.message = "Key limit exceeded (total limit). Manage it using https://openrouter.ai/workspaces/default/keys/ba7e96f6d532 $5.07 of $4.67 used; does not reset. Limit: Per-API key limit.";
+    const e = await handleCreateVideo(w.d, u.id, { prompt: PROMPT, duration: 5, resolution: "480p" }).catch(x => x as HttpError);
+    assert.ok(e instanceof HttpError); assert.equal(e.status, 402); assert.match(e.message, /^Not enough credits/);
+    assert.doesNotMatch(e.message, /openrouter|https?:|\$/i);
+    w.refuse.status = 400; w.refuse.message = "Bad request, see https://openrouter.ai/docs";
+    const g = await handleCreateVideo(w.d, u.id, { prompt: PROMPT, duration: 5, resolution: "480p" }).catch(x => x as HttpError);
+    assert.equal(g.status, 400); assert.doesNotMatch(g.message, /openrouter|https?:/i);
+    w.refuse.status = 402; w.refuse.message = "Insufficient balance: add more credits to your account";
+    const s = await handleCreateVideo(w.d, u.id, { prompt: PROMPT, duration: 5, resolution: "480p" }).catch(x => x as HttpError);
+    assert.equal(s.status, 503, "Perri's own balance is empty: not the customer's credits"); assert.match(s.message, /briefly unavailable/);
+  } finally { console.error = log; }
 });
 
 test("videos: at most 30 a hour per person", async () => {
@@ -261,9 +281,8 @@ test("video models: every general model is listed (newest after the curated ones
     { id: "black-forest-labs/flux-video-edit", name: "Black Forest Labs: FLUX Video Edit", created: 42, supported_resolutions: ["1080p"], supported_aspect_ratios: ["16:9"], supported_durations: [5], pricing_skus: { cents_per_second_output: "10" } },
   ] };
   const ms = parseVideoModels(cat), by = (id: string) => ms.find(m => m.id === id)!;
-  assert.deepEqual(ms.map(m => m.id), ["alibaba/happywan", "meta/muse-video-2", "black-forest-labs/flux-3-1-video", "x-ai/grok-imagine-video-1.5", "tbc/mischief-1"], "curated first, then the rest; avatar and edit models left out");
+  assert.deepEqual(ms.map(m => m.id), ["alibaba/happywan", "black-forest-labs/flux-3-1-video", "x-ai/grok-imagine-video-1.5", "tbc/mischief-1"], "curated first, then the rest; avatar, edit and Meta Muse models left out");
   assert.equal(by("alibaba/happywan").durations.at(-1), 45, "HappyWan keeps its 45 s");
-  assert.equal(usdPerSecond(by("meta/muse-video-2"), "720p"), 0.08);
   assert.equal(usdPerSecond(by("black-forest-labs/flux-3-1-video"), "1080p"), 0.15, "the high tier, in dollars");
   assert.equal(usdPerSecond(by("x-ai/grok-imagine-video-1.5"), "720p"), 0.07);
   assert.equal(usdPerSecond(by("tbc/mischief-1"), "480p"), 0.03);

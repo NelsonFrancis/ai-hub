@@ -1,7 +1,7 @@
 /* Admin panel API (perri.in/admin). Read-only. Who may use it: a normal Perri sign-in whose email is in ADMIN_EMAILS,
    signed in within the last 12 hours. Every request is written to the admin_log collection.
    Figures are computed here from the reporting collections (users / subscriptions / payments) — one place, unit-tested. */
-import { HttpError, loadSub, saveSub, orGetKey, orUpdateKey, addExtraCredits, cancelAtCycleEnd, activeSubOf, rzpCall, type SubRecord } from "./core";
+import { HttpError, loadSub, saveSub, orGetKey, orUpdateKey, addExtraCredits, cancelAtCycleEnd, activeSubOf, rzpCall, syncSubscription, syncAllSubscriptions, type SubRecord } from "./core";
 import { sessionInfo, type AppDeps } from "./auth";
 import { USD_PER_CREDIT, TRIAL_MESSAGES } from "./pricing";
 import { readBalance } from "./balance";
@@ -235,6 +235,12 @@ export async function adminAction(d: AppDeps, token: string | undefined, action:
     if (s.keyHash) await orUpdateKey(d, s.keyHash, { disabled: true });
     await log(s.subscriptionId, {});
     return { ok: true, status: "cancelled" };
+  }
+  if (action === "sync") { // check with Razorpay: missed renewals, cancellations made outside Perri
+    if (b.subscriptionId) { const r = await syncSubscription(d, await sub(b.subscriptionId)); await log(r.subscriptionId, r); return { ok: true, ...r }; }
+    const r = await syncAllSubscriptions(d, true);
+    await log("all", { checked: r.checked, failed: r.failed, changed: r.changed.map(c => c.subscriptionId) });
+    return { ok: true, ...r };
   }
   if (action === "refund") {
     const paymentId = String(b.paymentId || "");

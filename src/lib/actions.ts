@@ -11,6 +11,7 @@ import { imagesIn, mediaRequest, parseVideoPlan, VIDEO_BRIEF, VIDEO_WRITER } fro
 import { putVideo, clearVideos } from "./videostore";
 import { resumeCreations } from "./create";
 import { spendTrial, trialMode } from "./trial";
+import { userMessage } from "../../server/errors";
 import { TRIAL_REPLY_TOKENS } from "../../server/pricing";
 import { appVisible } from "./gate";
 import { wantsWeb, sourcesIn, mergeSources, WEB_BRIEF } from "./web";
@@ -132,7 +133,7 @@ async function stream(model: string, messages: ApiMsg[], target: Target, onUpdat
         throw new Error("You've used all of this month's credits. They refresh on your next renewal — or top up on Plans & credits.");
       }
       if (S().plan && (res.status === 401 || res.status === 403)) { S().plan!.status = "halted"; save(); throw new Error("Your Perri plan isn't active right now — the payment may be pending or the plan was cancelled. Open Plans & credits to renew."); }
-      throw new Error(res.status === 401 || res.status === 402 ? "Cloud AI isn't available on this device right now. Open Plans & credits to check your plan." : res.status === 429 ? "Rate limited — wait a moment and retry." : (t || `Request failed (${res.status}).`));
+      throw new Error(res.status === 401 || res.status === 402 ? "Cloud AI isn't available on this device right now. Open Plans & credits to check your plan." : userMessage(res.status, t));
     }
     const reader = res.body!.getReader(), dec = new TextDecoder(); let buf = "";
     for (;;) {
@@ -143,7 +144,7 @@ async function stream(model: string, messages: ApiMsg[], target: Target, onUpdat
         if (!line.startsWith("data:")) continue; const data = line.slice(5).trim(); if (data === "[DONE]") continue;
         let j: { error?: { message?: string }; choices?: { delta?: { content?: string; images?: { image_url?: { url?: string } }[] }; message?: { images?: { image_url?: { url?: string } }[] } }[]; usage?: { cost?: number } };
         try { j = JSON.parse(data); } catch { continue; }
-        if (j.error) throw new Error(j.error.message || "The model returned an error.");
+        if (j.error) throw new Error(j.error.message ? userMessage(0, j.error.message) : "The model returned an error.");
         const d = j.choices?.[0]?.delta?.content; if (d) { target.content += d; target.rev = (target.rev || 0) + 1; onUpdate(); }
         const found = web ? sourcesIn(j) : []; if (found.length) { target.sources = mergeSources(target.sources, found); target.rev = (target.rev || 0) + 1; onUpdate(); }
         for (const url of imagesIn(j)) { // a created picture (image models): keep it with the reply
@@ -159,7 +160,7 @@ async function stream(model: string, messages: ApiMsg[], target: Target, onUpdat
     if (err.name === "AbortError") target.content += target.content ? "\n\n_Stopped._" : "_Stopped._";
     else {
       target.error = true; const net = e instanceof TypeError || /failed to fetch|network/i.test(err.message || "");
-      target.content = net ? (local ? `Couldn't reach your local AI at ${localBase()}. Open the Ollama app (or LM Studio's server) and try again. First time? Open Settings → Local AI → setup guide.` : "Couldn't reach OpenRouter. Check your internet connection and try again.") : (err.message || "Something went wrong.");
+      target.content = net ? (local ? `Couldn't reach your local AI at ${localBase()}. Open the Ollama app (or LM Studio's server) and try again. First time? Open Settings → Local AI → setup guide.` : "Couldn't reach Perri's AI service. Check your internet connection and try again.") : (err.message || "Something went wrong.");
     }
   } finally {
     target.streaming = false; target.ms = Math.round(performance.now() - t0); target.rev = (target.rev || 0) + 1;
