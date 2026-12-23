@@ -251,21 +251,23 @@ async function generateVideo() {
   if (prompt.length < 10) { toast(draft.multi ? "Describe at least one shot." : "Describe your video first."); return; }
   if (!ready() || draft.busy) return;
   draft.busy = true; emit();
+  // what this Generate was set up with: the composer can change for the next one while this one starts
+  const set = { elements: [...draft.elements], style: { ...draft.style }, count: draft.count, resolution: draft.resolution, aspect: draft.aspect, audio: draft.audio };
   try {
     // references: pictures only where the model takes them; words always
-    const refs = await referencesFor(draft.elements, prompt, m.references ? MAX_REFERENCES : 0);
-    const full = composePrompt(refs.clean, styleLines(draft.style, "video"), refs.brief);
-    const want = Math.min(4, Math.max(1, draft.count));
+    const refs = await referencesFor(set.elements, prompt, m.references ? MAX_REFERENCES : 0);
+    const full = composePrompt(refs.clean, styleLines(set.style, "video"), refs.brief);
+    const want = Math.min(4, Math.max(1, set.count));
     let started = 0, error = "";
     for (let k = 0; k < want; k++) { // one render each; the server checks credits for every one
       try {
         const r = await api<{ jobId: string; status: string }>("/api/video", {
-          model: m.id, prompt: full, duration: seconds, resolution: draft.resolution, aspectRatio: draft.aspect,
-          ...(m.audio ? { generateAudio: draft.audio } : {}),
+          model: m.id, prompt: full, duration: seconds, resolution: set.resolution, aspectRatio: set.aspect,
+          ...(m.audio ? { generateAudio: set.audio } : {}),
           ...(refs.images.length ? { references: refs.images } : {}),
         });
         const c: Creation = { id: uid(), kind: "video", prompt, model: m.id, createdAt: Date.now(), status: r.status === "in_progress" ? "in_progress" : "pending",
-          duration: seconds, resolution: draft.resolution, aspectRatio: draft.aspect, audio: m.audio ? draft.audio : undefined, jobId: r.jobId };
+          duration: seconds, resolution: set.resolution, aspectRatio: set.aspect, audio: m.audio ? set.audio : undefined, jobId: r.jobId };
         creations().unshift(c); save(); emit(); started++;
         void follow(c.id);
       } catch (e) { error = (e as Error).message; break; }
@@ -308,7 +310,14 @@ export async function downloadVideo(jobId: string): Promise<string | null> {
 }
 /** After a reload: keep following videos that were still rendering. */
 export function resumeCreations() {
-  for (const c of S().creations || []) if (c.kind === "video" && c.jobId && (c.status === "pending" || c.status === "in_progress")) void follow(c.id);
+  let changed = false;
+  for (const c of S().creations || []) {
+    if (c.kind === "video" && c.jobId && (c.status === "pending" || c.status === "in_progress")) void follow(c.id);
+    // pictures are made in the page itself: one still pending well after it started was cut off by closing the page
+    // (not one another device is making right now — that one is younger than this)
+    if (c.kind === "image" && c.status === "pending" && Date.now() - c.createdAt > 10 * 60_000) { c.status = "failed"; c.error = "Interrupted — the page was closed before it finished. Try again."; changed = true; }
+  }
+  if (changed) { save(); emit(); }
 }
 
 /** Enhance: turn a rough idea (or the shots) into one production-ready video prompt, with Claude and Perri's
@@ -338,39 +347,45 @@ async function generateImages() {
   if (!m) { toast("No image models are available right now."); return; }
   if (prompt.length < 3) { toast("Describe the picture first."); return; }
   if (!ready() || draft.busy) return;
-  draft.busy = true; emit();
-  const c: Creation = { id: uid(), kind: "image", prompt, model: m.id, createdAt: Date.now(), status: "pending", aspectRatio: draft.imgAspect, count: 0 };
-  creations().unshift(c); save(); emit();
-  const refs = await referencesFor(draft.imgElements, prompt, Math.max(0, Math.min(4, m.refMax)));
-  const text = composePrompt(refs.clean, styleLines(draft.imgStyle, "image"), refs.brief);
-  const viaImagesApi = imageCatalog.list.some(x => x.id === m.id);
-  const content = refs.images.length ? [{ type: "text", text }, ...refs.images.map(url => ({ type: "image_url", image_url: { url } }))] : text;
-  const one = async () => {
-    const headers = { Authorization: "Bearer " + S().apiKey, "Content-Type": "application/json", "X-Title": "Perri" };
-    if (viaImagesApi) { // the Image API: every model on the menu, references as input_references
-      const pics = refs.images.slice(0, m.refMax);
-      const r = await fetch(API + "/images", { method: "POST", headers, body: JSON.stringify({ model: m.id, prompt: text,
-        ...(!m.aspects.length || m.aspects.includes(draft.imgAspect) ? { aspect_ratio: draft.imgAspect } : {}),
-        ...(pics.length ? { input_references: pics.map(url => ({ type: "image_url", image_url: { url } })) } : {}) }) });
-      if (!r.ok) throw new Error(friendly(r.status, await orError(r)));
-      return imagesFrom(await r.json());
-    }
-    const r = await fetch(API + "/chat/completions", { method: "POST", headers,
-      body: JSON.stringify({ model: m.id, modalities: ["image", "text"], image_config: { aspect_ratio: draft.imgAspect }, messages: [{ role: "user", content }] }) });
-    if (!r.ok) throw new Error(friendly(r.status, await orError(r)));
-    return imagesIn(await r.json());
-  };
+  if (makingImages >= MAX_IMAGE_SETS) { toast(`${MAX_IMAGE_SETS} pictures are already being made — wait for one to finish.`); return; }
+  // what this Generate was set up with: Generate is free again at once, and the next prompt may change the settings
+  const set = { aspect: draft.imgAspect, count: Math.min(4, Math.max(1, draft.imgCount)), style: { ...draft.imgStyle }, elements: [...draft.imgElements] };
+  const c: Creation = { id: uid(), kind: "image", prompt, model: m.id, createdAt: Date.now(), status: "pending", aspectRatio: set.aspect, count: 0 };
+  creations().unshift(c); save();
+  makingImages++; draft.busy = true; emit();
+  setTimeout(() => { draft.busy = false; emit(); }, 600); // just long enough that a double-click doesn't start two
   try {
-    const got = await Promise.allSettled(Array.from({ length: Math.min(4, Math.max(1, draft.imgCount)) }, one));
-    const urls = got.flatMap(g => (g.status === "fulfilled" ? g.value : []));
-    for (const [i, u] of urls.entries()) await putImage(`${c.id}:${i}`, u);
-    c.count = urls.length;
-    if (urls.length) c.status = "completed";
-    else { c.status = "failed"; const err = got.find(g => g.status === "rejected") as PromiseRejectedResult | undefined; c.error = (err?.reason as Error)?.message || "The model didn't return a picture — try rewording it."; }
-    refreshCredits();
+    const refs = await referencesFor(set.elements, prompt, Math.max(0, Math.min(4, m.refMax)));
+    const text = composePrompt(refs.clean, styleLines(set.style, "image"), refs.brief);
+    const viaImagesApi = imageCatalog.list.some(x => x.id === m.id);
+    const content = refs.images.length ? [{ type: "text", text }, ...refs.images.map(url => ({ type: "image_url", image_url: { url } }))] : text;
+    const one = async () => {
+      const headers = { Authorization: "Bearer " + S().apiKey, "Content-Type": "application/json", "X-Title": "Perri" };
+      if (viaImagesApi) { // the Image API: every model on the menu, references as input_references
+        const pics = refs.images.slice(0, m.refMax);
+        const r = await fetch(API + "/images", { method: "POST", headers, body: JSON.stringify({ model: m.id, prompt: text,
+          ...(!m.aspects.length || m.aspects.includes(set.aspect) ? { aspect_ratio: set.aspect } : {}),
+          ...(pics.length ? { input_references: pics.map(url => ({ type: "image_url", image_url: { url } })) } : {}) }) });
+        if (!r.ok) throw new Error(friendly(r.status, await orError(r)));
+        return imagesFrom(await r.json());
+      }
+      const r = await fetch(API + "/chat/completions", { method: "POST", headers,
+        body: JSON.stringify({ model: m.id, modalities: ["image", "text"], image_config: { aspect_ratio: set.aspect }, messages: [{ role: "user", content }] }) });
+      if (!r.ok) throw new Error(friendly(r.status, await orError(r)));
+      return imagesIn(await r.json());
+    };
+      const got = await Promise.allSettled(Array.from({ length: set.count }, one));
+      const urls = got.flatMap(g => (g.status === "fulfilled" ? g.value : []));
+      for (const [i, u] of urls.entries()) await putImage(`${c.id}:${i}`, u);
+      c.count = urls.length;
+      if (urls.length) c.status = "completed";
+      else { c.status = "failed"; const err = got.find(g => g.status === "rejected") as PromiseRejectedResult | undefined; c.error = (err?.reason as Error)?.message || "The model didn't return a picture — try rewording it."; }
+      refreshCredits();
   } catch (e) { c.status = "failed"; c.error = (e as Error).message; }
-  finally { draft.busy = false; save(); emit(); }
+  finally { makingImages--; save(); emit(); }
 }
+const MAX_IMAGE_SETS = 4;
+let makingImages = 0;
 
 /* ---------- the list ---------- */
 export function removeCreation(id: string) {
