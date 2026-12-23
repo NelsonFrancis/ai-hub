@@ -3,9 +3,10 @@
    out-of-credit errors become one clear message (the app adds a Top up button), anything else naming the provider or
    carrying a link becomes a generic one. Plain model answers (e.g. a content refusal) pass through unchanged. */
 
-/** The customer's plan can't pay for this request: this month's credits are used up, or it needs more than is left. */
+/** The customer's plan can't pay for this request: this month's credits are used up, or it needs more than is left.
+    Only messages about the key's spending limit or credits — not other limits (picture size, references, prompt length). */
 export const isCreditsError = (text: string) => !isRateLimit(text) &&
-  /key limit|limit (?:exceeded|reached)|exceeded .*limit|can only afford|fewer max_tokens|not enough credits|insufficient credits|needs ≈ [\d,]+ credits/i.test(text);
+  /key limit|(?:spend|spending|credit|usage|budget) limit|can only afford|fewer max_tokens|not enough credits|insufficient credits|needs ≈ [\d,]+ credits/i.test(text);
 /** Too many requests: "rate limit exceeded" isn't about credits. */
 export const isRateLimit = (text: string) => /rate.?limit|too many requests/i.test(text);
 /** Perri's own provider balance is empty: not the customer's fault, their credits are untouched. */

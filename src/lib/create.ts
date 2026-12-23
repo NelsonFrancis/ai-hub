@@ -10,7 +10,7 @@ import { imagesIn, multiShotPrompt, nearestLength, pickReferences, referencesBri
 import { putVideo, putImage, getImage, mediaKeys, forgetUnused } from "./videostore";
 import { CINEMATIC_PROMPT } from "../skills/cinematic-prompt";
 import { styleLines, withStyle, type StylePicks } from "./styles";
-import { userMessage } from "../../server/errors";
+import { userMessage, isCreditsError } from "../../server/errors";
 import { USD_PER_CREDIT } from "../../server/pricing";
 
 /** A video model as GET /api/video/models describes it (server/videos.ts). */
@@ -201,11 +201,11 @@ export async function makePicture(m: ImageModel, prompt: string, aspect: string)
   const headers = { Authorization: "Bearer " + S().apiKey, "Content-Type": "application/json", "X-Title": "Perri" };
   if (imageCatalog.list.some(x => x.id === m.id)) {
     const r = await fetch(API + "/images", { method: "POST", headers, body: JSON.stringify({ model: m.id, prompt, ...(!m.aspects.length || m.aspects.includes(aspect) ? { aspect_ratio: aspect } : {}) }) });
-    if (!r.ok) throw new Error(friendly(r.status, await orError(r)));
+    if (!r.ok) throw new Error(pictureError(m, r.status, await orError(r)));
     return imagesFrom(await r.json())[0] || null;
   }
   const r = await fetch(API + "/chat/completions", { method: "POST", headers, body: JSON.stringify({ model: m.id, modalities: ["image", "text"], image_config: { aspect_ratio: aspect }, messages: [{ role: "user", content: prompt }] }) });
-  if (!r.ok) throw new Error(friendly(r.status, await orError(r)));
+  if (!r.ok) throw new Error(pictureError(m, r.status, await orError(r)));
   return imagesIn(await r.json())[0] || null;
 }
 /** Pictures in an Image API answer as data URLs (b64_json, or a URL as given). */
@@ -225,6 +225,15 @@ export function ready(): boolean {
 }
 export const orError = async (r: Response) => { try { const j = await r.json(); return j.error?.message || (typeof j.error === "string" ? j.error : ""); } catch { return ""; } };
 export const friendly = (status: number, msg: string) => userMessage(status, msg);
+/** A picture model refused: the customer-safe message. The provider's own words go to the console only (to diagnose).
+    A refusal that reads like "out of credits" while the plan clearly has enough for this picture is the model's problem
+    (some models refuse for other reasons), so it says so instead of asking to top up. */
+function pictureError(m: { name: string; pimg?: number; pout: number }, status: number, raw: string) {
+  console.warn("[perri] picture model error", m.name, status, raw);
+  const msg = friendly(status, raw), left = ui.credits?.left;
+  if (isCreditsError(msg) && left != null && left > 5 * (imageCredits(m) ?? 90)) return `${m.name} couldn't make this picture right now — try another model. You weren't charged.`;
+  return msg;
+}
 
 type Part = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
 /** One answer from Claude (Sonnet) on the plan key: enhancing a prompt, planning an episode, describing a reference. */
@@ -366,12 +375,12 @@ async function generateImages() {
         const r = await fetch(API + "/images", { method: "POST", headers, body: JSON.stringify({ model: m.id, prompt: text,
           ...(!m.aspects.length || m.aspects.includes(set.aspect) ? { aspect_ratio: set.aspect } : {}),
           ...(pics.length ? { input_references: pics.map(url => ({ type: "image_url", image_url: { url } })) } : {}) }) });
-        if (!r.ok) throw new Error(friendly(r.status, await orError(r)));
+        if (!r.ok) throw new Error(pictureError(m, r.status, await orError(r)));
         return imagesFrom(await r.json());
       }
       const r = await fetch(API + "/chat/completions", { method: "POST", headers,
         body: JSON.stringify({ model: m.id, modalities: ["image", "text"], image_config: { aspect_ratio: set.aspect }, messages: [{ role: "user", content }] }) });
-      if (!r.ok) throw new Error(friendly(r.status, await orError(r)));
+      if (!r.ok) throw new Error(pictureError(m, r.status, await orError(r)));
       return imagesIn(await r.json());
     };
       const got = await Promise.allSettled(Array.from({ length: set.count }, one));

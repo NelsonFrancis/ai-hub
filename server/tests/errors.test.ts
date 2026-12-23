@@ -19,6 +19,10 @@ test("errors: our own budget message (with the numbers) is kept, and still count
 test("errors: Perri's own empty balance, rate limits, provider names and links are all replaced", () => {
   assert.equal(userMessage(402, "Insufficient balance: add more credits"), SERVICE_MESSAGE);
   assert.equal(userMessage(429, "Rate limit exceeded upstream"), BUSY_MESSAGE);
+  // other limits aren't about credits: the model's own message is shown
+  for (const m of ["Reference image size limit exceeded", "Prompt exceeded the maximum length limit", "Too many input images: limit reached"]) {
+    assert.ok(!isCreditsError(m), m); assert.equal(userMessage(400, m), m);
+  }
   for (const raw of ["OpenRouter error 500", "See https://example.com/docs", "", "Upstream error from www.provider.com"]) {
     const m = userMessage(500, raw); assert.doesNotMatch(m, /openrouter|https?:|www\./i); assert.match(m, /^Something went wrong on our side/);
   }
